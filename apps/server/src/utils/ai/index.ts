@@ -59,13 +59,14 @@ export async function listAiModels() {
 
 export function publicAiMessage(configured: ConfiguredModel, message: AssistantMessage, usageKnown = true) {
   if (!configured.route) return message;
-  const priceQuote = usageKnown && configured.execution ? modelGateway.quote(configured.execution, message.usage) : undefined;
+  const usage = message.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+  const priceQuote = usageKnown && configured.execution ? modelGateway.quote(configured.execution, usage) : undefined;
   return {
     role: message.role, content: message.content, api: message.api,
     provider: configured.publicProviderId, model: configured.publicModelId,
     usage: {
-      input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead,
-      cacheWrite: message.usage.cacheWrite, totalTokens: message.usage.totalTokens,
+      input: usage.input, output: usage.output, cacheRead: usage.cacheRead,
+      cacheWrite: usage.cacheWrite, totalTokens: usage.totalTokens,
       // ACT: SDK cost 默认按美元解释；平台报价单独携带币种和精确金额，不将它伪装成上游 cost 或结算记录。
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },

@@ -35,7 +35,7 @@
       @openCanvas="switchPanel('canvas')" />
     <workspaceMenu class="workspaceMenu" @openSettings="settingsVisible = true" @openLauncher="router.push('/launcher')" />
     <div class="workspaceTools">
-      <el-segmented :modelValue="activePanel" class="panelSwitcher" :options="panelOptions" size="small" aria-label="切换面板" @change="switchPanel">
+      <el-segmented :modelValue="activePanel" class="panelSwitcher" :options="panelOptions" size="small" aria-label="切换面板" @update:modelValue="switchPanel">
         <template #default="{ item }">
           <span class="panelOption">
             <component :is="item.icon" :size="15" aria-hidden="true" />
@@ -234,12 +234,12 @@ onBeforeRouteLeave(async () => {
 async function switchPanel(value: string | number | boolean) {
   if (value !== "canvas" && value !== "workbench" && value !== "document") return false;
   try {
-    if (activePanel.value === "document") await documentPanelRef.value?.flushSave();
-    if (activePanel.value === "canvas") await canvasPanelRef.value?.flushSave();
-    if (activePanel.value === "workbench") await productionPanelRef.value?.flushSave();
-    const changed = activePanel.value !== value;
+    const previousPanel = activePanel.value;
+    if (previousPanel === "document") await documentPanelRef.value?.flushSave();
+    if (previousPanel === "workbench") await productionPanelRef.value?.flushSave();
     activePanel.value = value;
     await nextTick();
+    // ACT: 画布切换后仍保持挂载并继续自动保存，不在切换动作里强制刷新节点。
     return true;
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : "文本保存失败");

@@ -53,7 +53,8 @@ function headers(instance: RuntimeComfyInstance, json = false) {
 
 async function request(instance: RuntimeComfyInstance, path: string, init: RequestInit = {}) {
   const url = endpointUrl(instance, path);
-  const signal = init.signal ?? AbortSignal.timeout(instance.connectionTimeoutMs);
+  const timeout = AbortSignal.timeout(instance.connectionTimeoutMs);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   return fetch(url, { ...init, headers: { ...headers(instance, typeof init.body === "string"), ...(init.headers as Record<string, string> | undefined) }, redirect: "error", signal });
 }
 
@@ -168,7 +169,14 @@ export async function submitWorkflow(instance: RuntimeComfyInstance, workflow: R
   const response = await request(instance, "prompt", {
     method: "POST", body: JSON.stringify({ prompt, client_id: `solodrama-${randomUUID()}` }),
   });
-  if (!response.ok) throw Object.assign(new Error(errorForStatus(response.status)), { status: response.status });
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => "")).trim().slice(0, 4000);
+    const message = detail ? `${errorForStatus(response.status)}：${detail}` : errorForStatus(response.status);
+    const error = Object.assign(new Error(message), { status: response.status }) as Error & { notSubmitted?: boolean };
+    // ACT: 4xx（408 除外）和 429 表示请求在接单前被明确拒绝；5xx/408 仍可能是已处理但响应丢失。
+    if (response.status >= 400 && response.status < 500 && response.status !== 408 || response.status === 429) error.notSubmitted = true;
+    throw error;
+  }
   const payload = await json(response);
   if (typeof payload.prompt_id !== "string" || !payload.prompt_id) throw Object.assign(new Error("ComfyUI 提交响应缺少 prompt_id"), { status: 502, code: "MEDIA_TASK_FAILED" });
   return payload.prompt_id;
@@ -269,7 +277,7 @@ export async function waitForResult(instance: RuntimeComfyInstance, promptId: st
             if (!files.length) throw Object.assign(new Error("ComfyUI 任务完成但没有返回可用媒体"), { code: "MEDIA_TASK_FAILED" });
             const assets: MediaAsset[] = [];
             for (const file of files) {
-              const downloaded = await fetch(file.url, { headers: headers(instance), redirect: "error", signal });
+              const downloaded = await fetch(file.url, { headers: headers(instance), redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(instance.connectionTimeoutMs)]) : AbortSignal.timeout(instance.connectionTimeoutMs) });
               if (!downloaded.ok) throw Object.assign(new Error(errorForStatus(downloaded.status)), { status: downloaded.status });
               assets.push({ mediaType: expected, type: "binary", data: new Uint8Array(await downloaded.arrayBuffer()), mimeType: downloaded.headers.get("content-type") || `${expected}/octet-stream`, name: file.filename });
             }

@@ -68,7 +68,13 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
     requireWorkspace();
     const [snapshot] = await mediaTasks.status(cwd, [taskId], true, actor);
     if (snapshot?.state === "succeeded" && snapshot.result?.data) return snapshot.result.data;
-    if (snapshot?.state === "failed" || snapshot?.state === "cancelled") throw Object.assign(new Error(snapshot.result?.message ?? "媒体任务失败"), { status: snapshot.result?.code ?? 500, taskId });
+    if (snapshot?.state === "failed" || snapshot?.state === "cancelled") {
+      const notSubmitted = snapshot.state === "failed" && snapshot.submissionState !== "unknown"
+        && snapshot.submissionState !== "accepted" && !snapshot.providerData && snapshot.result?.code !== 200;
+      throw Object.assign(new Error(snapshot.result?.message ?? "媒体任务失败"), {
+        status: snapshot.result?.code ?? 500, taskId, submissionState: snapshot.submissionState, notSubmitted,
+      });
+    }
     return mediaTasks.wait(cwd, taskId, actor, signal);
   }
   const resolvePath = async (path: string, readOnly = false) => {
@@ -172,6 +178,9 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       confirmEntity: (expectedRevision, targetType, targetId, confirmed) => production.confirmProductionEntity(cwd, expectedRevision, targetType, targetId, confirmed),
       attachReference: (expectedRevision, input) => production.attachReference(cwd, expectedRevision, input),
       selectTake: (expectedRevision, shotId, takeId) => production.selectProductionTake(cwd, expectedRevision, shotId, takeId),
+      mutate: (expectedRevision, action, mutate) => production.mutateProduction(cwd, expectedRevision, action, mutate),
+      listCanvasSources: () => production.previewCanvasSources(cwd),
+      importCanvasSource: (expectedRevision, sourceId, options) => production.importCanvasSource(cwd, expectedRevision, sourceId, options),
     } : undefined,
     sdk: {
       defineTool, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition,

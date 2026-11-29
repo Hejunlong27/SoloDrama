@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import type { MediaGenerationRequest, MediaModel, MediaReference, ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaPlan, DramaJob } from "./types";
-import { renderCover, renderEpisode } from "./render";
+import { probeMedia, renderCover, renderEpisode, type EpisodeClip } from "./render";
+import { buildH3VideoPrompt } from "./videoPrompt";
 
 type ModelType = "image" | "video" | "audio";
 
@@ -13,12 +15,20 @@ export type DramaProgress = {
   props: Record<string, string>;
   episodes: Record<string, { shots: Record<string, string>; videos?: Record<string, string>; finalPath?: string; srtPath?: string }>;
   tasks?: Record<string, { taskId: string }>;
+  videoSeed?: number;
   coverPath?: string;
+  referenceVersion?: number;
+  videoGroupVersion?: number;
 };
 
 type MediaRunState = { key: string; progress: DramaProgress; save: () => Promise<void> };
 
 const progressName = ".solodrama/tiktokDramaCenter/progress.json";
+const referenceVersion = 2;
+const referenceLongEdge = 2048;
+const native2kAttempts = 3;
+const videoGroupVersion = 1;
+const maxVideoReferences = 4;
 
 function pathJoin(...parts: string[]) {
   return parts.filter(Boolean).map(part => part.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "")).join("/");
@@ -67,30 +77,86 @@ async function imageReference(context: ToolContext, path: string): Promise<Media
   return { path, mimeType };
 }
 
+async function probeImage(context: ToolContext, path: string, signal?: AbortSignal) {
+  const metadata = await probeMedia(context, await context.resolvePath(path, true), signal);
+  return { width: metadata.width, height: metadata.height };
+}
+
+async function is2KReference(context: ToolContext, path: string, signal?: AbortSignal) {
+  if (!await exists(context, path)) return false;
+  try {
+    const { width, height } = await probeImage(context, path, signal);
+    return Math.max(width, height) >= referenceLongEdge;
+  } catch {
+    return false;
+  }
+}
+
+async function upscaleImageTo2K(context: ToolContext, path: string, signal?: AbortSignal) {
+  const source = await context.resolvePath(path, true);
+  const normalized = path.replaceAll("\\", "/");
+  const slash = normalized.lastIndexOf("/");
+  const dot = normalized.lastIndexOf(".");
+  const stem = dot > slash ? normalized.slice(0, dot) : normalized;
+  const outputPath = `${stem}-2k-${crypto.randomUUID()}.png`;
+  const output = await context.resolvePath(outputPath);
+  await context.files.mkdir(dirname(output), true);
+  let failure: Error | undefined;
+  await context.executeFfmpeg({
+    directory: context.cwd,
+    requestId: crypto.randomUUID(),
+    options: { cwd: context.cwd },
+    calls: [
+      { method: "input", args: [source] },
+      { method: "videoFilters", args: ["scale='if(gt(iw,ih),2048,-1)':'if(gt(iw,ih),-1,2048)'"] },
+      { method: "outputOptions", args: ["-frames:v", "1"] },
+      { method: "output", args: [output] },
+    ],
+    operation: { method: "run", args: [] },
+  }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
+  if (failure) throw failure;
+  await context.files.access(output).catch(() => { throw new Error("2K 保底放大结束但没有找到输出文件"); });
+  const { width, height } = await probeImage(context, outputPath, signal);
+  if (Math.max(width, height) < referenceLongEdge) throw new Error(`2K 保底放大失败：${width}x${height}`);
+  return outputPath;
+}
+
 async function generateImage(context: ToolContext, model: MediaModel, prompt: string, outputDirectory: string, references: string[], negativePrompt = "", signal?: AbortSignal, instanceId?: string, task?: MediaRunState) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const images = await Promise.all(references.map(path => imageReference(context, path)));
-  const request: MediaGenerationRequest = { providerId: model.providerId, modelId: model.modelId, prompt, outputDirectory,
+  const request: MediaGenerationRequest = { providerId: model.providerId, modelId: model.modelId, prompt, outputDirectory, size: "2048x2048",
     images: images.length ? images : undefined, other: { ...(negativePrompt ? { negativePrompt } : {}), ...(instanceId ? { instanceId } : {}) } };
-  const files = await runMediaTask(context, "image", request, task, signal);
-  const image = files.find(item => item.mediaType === "image");
-  if (!image) throw new Error("图片工作流没有返回图片结果");
-  return image.path.replaceAll("\\", "/");
+  let lastPath = "";
+  for (let attempt = 1; attempt <= native2kAttempts; attempt += 1) {
+    const attemptTask = task ? { ...task, key: `${task.key}:2k:${attempt}` } : undefined;
+    const files = await runMediaTask(context, "image", request, attemptTask, signal);
+    const image = files.find(item => item.mediaType === "image");
+    if (!image) throw new Error("图片工作流没有返回图片结果");
+    lastPath = image.path.replaceAll("\\", "/");
+    if (await is2KReference(context, lastPath, signal)) return lastPath;
+  }
+  // ACT: 先做 3 次原生 2K 重生成；供应商仍不达标时用无损放大兜底，避免 2K 校验让整条流水线停摆。
+  if (!lastPath) throw new Error("图片工作流没有返回可校验的图片");
+  return upscaleImageTo2K(context, lastPath, signal);
 }
-
-async function generateVideo(context: ToolContext, config: BatchConfig, model: MediaModel, prompt: string, negativePrompt: string, firstFrame: string | undefined, lastFrame: string | undefined, referenceImages: string[], outputDirectory: string, signal?: AbortSignal, instanceId?: string, task?: MediaRunState) {
+async function generateVideo(context: ToolContext, config: BatchConfig, model: MediaModel, prompt: string, negativePrompt: string, firstFrame: string | undefined, lastFrame: string | undefined, referenceImages: string[], outputDirectory: string, duration: number, seed: number, signal?: AbortSignal, instanceId?: string, task?: MediaRunState) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const images = await Promise.all(referenceImages.map(path => imageReference(context, path)));
   const first = firstFrame ? await imageReference(context, firstFrame) : undefined;
   const last = lastFrame ? await imageReference(context, lastFrame) : undefined;
   const request: MediaGenerationRequest = { providerId: model.providerId, modelId: model.modelId, prompt, outputDirectory,
-    ratio: config.videoRatio, duration: config.videoDuration, ...(config.videoResolution ? { resolution: config.videoResolution } : {}),
+    ratio: config.videoRatio, duration, ...(config.videoResolution ? { resolution: config.videoResolution } : {}),
     ...(images.length ? { images } : {}), ...(first ? { firstFrame: first } : {}), ...(last ? { lastFrame: last } : {}),
-    other: { ...(negativePrompt ? { negativePrompt } : {}), ...(instanceId ? { instanceId } : {}) } };
+    other: { ...(negativePrompt ? { negativePrompt } : {}), seed, ...(instanceId ? { instanceId } : {}) } };
   const files = await runMediaTask(context, "video", request, task, signal);
   const video = files.find(item => item.mediaType === "video");
   if (!video) throw new Error("视频工作流没有返回视频结果");
   return video.path.replaceAll("\\", "/");
+}
+
+function dramaVideoSeed(plan: DramaPlan) {
+  const digest = createHash("sha256").update(plan.slug || plan.title).digest("hex");
+  return Number.parseInt(digest.slice(0, 8), 16) & 0x7fffffff;
 }
 
 function characterPrompt(plan: DramaPlan, key: string, sheet = false) {
@@ -129,7 +195,7 @@ async function mapConcurrent<T>(items: T[], limit: number, action: (item: T, ind
   if (failure) throw failure;
 }
 
-async function loadProgress(context: ToolContext, directory: string): Promise<DramaProgress> {
+export async function loadProgress(context: ToolContext, directory: string): Promise<DramaProgress> {
   const path = pathJoin(directory, progressName);
   try {
     const value = JSON.parse((await context.files.readFile(await context.resolvePath(path, true), true, { maxBytes: 32 * 1024 * 1024 })).toString("utf8")) as DramaProgress;
@@ -142,6 +208,42 @@ async function saveProgress(context: ToolContext, directory: string, progress: D
   await writeJson(context, pathJoin(directory, progressName), progress);
 }
 
+export async function resetDramaAssets(context: ToolContext, directory: string) {
+  const progress = await loadProgress(context, directory);
+  const previousAssets = Object.keys(progress.characters).length + Object.keys(progress.locations).length + Object.keys(progress.props).length;
+  progress.characters = {};
+  progress.locations = {};
+  progress.props = {};
+  progress.episodes = {};
+  progress.tasks = {};
+  delete progress.coverPath;
+  await saveProgress(context, directory, progress);
+  return { previousAssets, videoSeed: progress.videoSeed };
+}
+
+export async function resetDramaMediaProgress(context: ToolContext, directory: string, episodeNumbers?: number[]) {
+  const progress = await loadProgress(context, directory);
+  const keys = episodeNumbers?.length ? episodeNumbers.map(String) : Object.keys(progress.episodes);
+  for (const key of keys) {
+    delete progress.episodes[key];
+    for (const taskKey of Object.keys(progress.tasks ?? {})) if (taskKey.startsWith(`episodes:${key}:`)) delete progress.tasks![taskKey];
+  }
+  delete progress.coverPath;
+  if (progress.tasks) delete progress.tasks.cover;
+  await saveProgress(context, directory, progress);
+  return { episodeNumbers: keys.map(Number), videoSeed: progress.videoSeed, retainedTasks: Object.keys(progress.tasks ?? {}).length };
+}
+
+export async function clearDramaTask(context: ToolContext, directory: string, taskKey: string, taskId: string) {
+  const progress = await loadProgress(context, directory);
+  const existing = progress.tasks?.[taskKey];
+  if (!existing) throw new Error(`断点任务不存在：${taskKey}`);
+  if (existing.taskId !== taskId) throw new Error(`断点任务 ID 不匹配：${taskKey}`);
+  delete progress.tasks![taskKey];
+  await saveProgress(context, directory, progress);
+  return { taskKey, taskId, retainedTasks: Object.keys(progress.tasks ?? {}).length };
+}
+
 async function runMediaTask(context: ToolContext, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, task: MediaRunState | undefined, signal?: AbortSignal) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   if (context.media.startTask && context.media.waitTask) {
@@ -151,9 +253,15 @@ async function runMediaTask(context: ToolContext, mediaType: "image" | "video" |
         return await context.media.waitTask(existing.taskId, signal);
       } catch (error) {
         if (signal?.aborted) throw error;
-        if (task) {
+        const mediaError = error as { notSubmitted?: boolean; cancelled?: boolean } | null;
+        if (task && (mediaError?.notSubmitted === true || mediaError?.cancelled === true)) {
+          // ACT: 预提交失败和明确取消都是已知终态，可以换新 taskId；unknown/interrupted 任务永远保留原 taskId。
           delete task.progress.tasks![task.key];
           await task.save();
+        } else {
+          const label = task?.key ?? mediaType;
+          const message = error instanceof Error ? error.message : String(error);
+          throw new Error(`${label} taskId=${existing.taskId}：${message}`, { cause: error });
         }
       }
     }
@@ -170,7 +278,42 @@ async function runMediaTask(context: ToolContext, mediaType: "image" | "video" |
   return context.media.generateAudio(request, signal);
 }
 
-export async function generateDramaMedia(context: ToolContext, job: DramaJob, plan: DramaPlan, config: BatchConfig, onStage: (stage: DramaJob["status"]) => Promise<void>, signal?: AbortSignal) {
+type VideoReferenceInfo = { key: string; label: string; path: string; role: "character" | "scene" | "prop" };
+type ShotGroup = { key: string; shots: DramaPlan["episodes"][number]["shots"] };
+
+function videoReferencesForShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress) {
+  const references: VideoReferenceInfo[] = [
+    ...shots.flatMap(shot => shot.locationKey && progress.locations[shot.locationKey]
+      ? [{ key: shot.locationKey, label: plan.locations.find(item => item.key === shot.locationKey)?.name || shot.locationKey, path: progress.locations[shot.locationKey]!, role: "scene" as const }]
+      : []),
+    ...shots.flatMap(shot => shot.characterKeys.flatMap(key => progress.characters[key]?.basePath
+      ? [{ key, label: plan.characters.find(item => item.key === key)?.name || key, path: progress.characters[key]!.basePath!, role: "character" as const }]
+      : [])),
+    ...shots.flatMap(shot => shot.propKeys.flatMap(key => progress.props[key]
+      ? [{ key, label: plan.props.find(item => item.key === key)?.name || key, path: progress.props[key]!, role: "prop" as const }]
+      : [])),
+  ];
+  return [...new Map(references.map(reference => [`${reference.role}:${reference.key}`, reference])).values()].slice(0, maxVideoReferences);
+}
+
+function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress, maxShots: number) {
+  const groups: ShotGroup[] = [];
+  let offset = 0;
+  while (offset < shots.length) {
+    const groupShots: typeof shots = [shots[offset]!];
+    while (groupShots.length < maxShots && offset + groupShots.length < shots.length) {
+      const candidate = [...groupShots, shots[offset + groupShots.length]!];
+      if (videoReferencesForShots(plan, candidate, progress).length > maxVideoReferences) break;
+      groupShots.push(shots[offset + groupShots.length]!);
+    }
+    const start = groupShots[0]!.number;
+    const end = groupShots.at(-1)!.number;
+    groups.push({ key: `${start}-${end}`, shots: groupShots });
+    offset += groupShots.length;
+  }
+  return groups;
+}
+export async function generateDramaMedia(context: ToolContext, job: DramaJob, plan: DramaPlan, config: BatchConfig, onStage: (stage: DramaJob["status"]) => Promise<void>, signal?: AbortSignal, onEpisodeComplete?: () => Promise<void>) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const textToImage = await resolveMediaModel(context, config.textToImageModel, "image");
   const imageEdit = await resolveMediaModel(context, config.imageEditModel, "image");
@@ -178,20 +321,44 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
   let dispatchIndex = 0;
   const nextInstance = () => config.instanceIds.length ? config.instanceIds[dispatchIndex++ % config.instanceIds.length] : undefined;
   const progress = await loadProgress(context, job.directory);
+  const videoSeed = progress.videoSeed ?? dramaVideoSeed(plan);
+  progress.videoSeed = videoSeed;
   const save = () => saveProgress(context, job.directory, progress);
-  const mediaTask = (key: string): MediaRunState => ({ key, progress, save });
+  const mediaTask = (key: string): MediaRunState => ({ key: `${key}:refv${referenceVersion}`, progress, save });
+  if (progress.referenceVersion !== referenceVersion) {
+    // ACT: 资产规格升级后只切换断点版本，不删除旧文件和旧 taskId；旧视频因此不会被当作 2K 素材继续交付。
+    progress.referenceVersion = referenceVersion;
+    for (const episodeProgress of Object.values(progress.episodes)) {
+      episodeProgress.shots = {};
+      delete episodeProgress.videos;
+      delete episodeProgress.finalPath;
+      delete episodeProgress.srtPath;
+    }
+    delete progress.coverPath;
+    await save();
+  }
+  if (progress.videoGroupVersion !== videoGroupVersion) {
+    // ACT: 视频任务分组升级只切换视频断点，不删除旧文件和 taskId；已完成旧镜头文件保留供诊断。
+    progress.videoGroupVersion = videoGroupVersion;
+    for (const episodeProgress of Object.values(progress.episodes)) {
+      delete episodeProgress.videos;
+      delete episodeProgress.finalPath;
+      delete episodeProgress.srtPath;
+    }
+    await save();
+  }
   await ensureDramaStructure(context, job.directory);
   await onStage("generating");
 
   for (const character of plan.characters) {
     signal?.throwIfAborted();
     const entry = progress.characters[character.key] ?? {};
-    if (!entry.basePath || !await exists(context, entry.basePath)) {
+    if (!entry.basePath || !await is2KReference(context, entry.basePath, signal)) {
       entry.basePath = await generateImage(context, textToImage, characterPrompt(plan, character.key), pathJoin(job.directory, "04-资产/characters/base"), [], character.negativePrompt, signal, nextInstance(), mediaTask(`characters:${character.key}:base`));
       progress.characters[character.key] = entry;
       await saveProgress(context, job.directory, progress);
     }
-    if (!entry.sheetPath || !await exists(context, entry.sheetPath)) {
+    if (!entry.sheetPath || !await is2KReference(context, entry.sheetPath, signal)) {
       entry.sheetPath = await generateImage(context, imageEdit, characterPrompt(plan, character.key, true), pathJoin(job.directory, "04-资产/characters/sheet"), [entry.basePath], character.negativePrompt, signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`));
       progress.characters[character.key] = entry;
       await saveProgress(context, job.directory, progress);
@@ -199,13 +366,13 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
   }
 
   await mapConcurrent(plan.locations, config.concurrency, async location => {
-    if (progress.locations[location.key] && await exists(context, progress.locations[location.key]!)) return;
+    if (progress.locations[location.key] && await is2KReference(context, progress.locations[location.key]!, signal)) return;
     progress.locations[location.key] = await generateImage(context, textToImage, locationPrompt(plan, location.key), pathJoin(job.directory, "04-资产/scenes"), [], location.negativePrompt, signal, nextInstance(), mediaTask(`locations:${location.key}`));
     await saveProgress(context, job.directory, progress);
   }, signal);
 
   await mapConcurrent(plan.props, config.concurrency, async prop => {
-    if (progress.props[prop.key] && await exists(context, progress.props[prop.key]!)) return;
+    if (progress.props[prop.key] && await is2KReference(context, progress.props[prop.key]!, signal)) return;
     progress.props[prop.key] = await generateImage(context, textToImage, propPrompt(plan, prop.key), pathJoin(job.directory, "04-资产/props"), [], prop.negativePrompt, signal, nextInstance(), mediaTask(`props:${prop.key}`));
     await saveProgress(context, job.directory, progress);
   }, signal);
@@ -218,54 +385,73 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     const orderedShots = [...episode.shots].sort((left, right) => left.number - right.number);
     const imagePaths = new Map<number, string>();
 
-    await mapConcurrent(orderedShots, config.concurrency, async shot => {
+    // ACT: imageReferences 视频直接消费角色/场景/道具多参，不再为每个视频镜头生成无用的首帧分镜图。
+    if (config.videoMode !== "imageReferences") await mapConcurrent(orderedShots, config.concurrency, async shot => {
       const existing = episodeProgress.shots[String(shot.number)];
       if (existing && await exists(context, existing)) { imagePaths.set(shot.number, existing); return; }
-      const refs = [
+      // ACT: 默认 Qwen 图像编辑工作流只有 4 个参考图槽；角色优先，其次场景，最后道具，避免提交 5 张图导致整集中断。
+      const refs = [...new Set([
         ...shot.characterKeys.flatMap(key => progress.characters[key]?.sheetPath ? [progress.characters[key]!.sheetPath!] : []),
         ...(shot.locationKey && progress.locations[shot.locationKey] ? [progress.locations[shot.locationKey]!] : []),
         ...shot.propKeys.flatMap(key => progress.props[key] ? [progress.props[key]!] : []),
-      ];
+      ])].slice(0, 4);
       const prompt = [plan.stylePrompt, shot.prompt, shot.camera, shot.action].filter(Boolean).join("\n");
       const outputDirectory = pathJoin(job.directory, `05-分镜/${String(episode.number).padStart(2, "0")}`);
       const generated = refs.length
-        ? await generateImage(context, imageEdit, prompt, outputDirectory, refs, shot.negativePrompt, signal, nextInstance())
-        : await generateImage(context, textToImage, prompt, outputDirectory, [], shot.negativePrompt, signal, nextInstance());
+        ? await generateImage(context, imageEdit, prompt, outputDirectory, refs, shot.negativePrompt, signal, nextInstance(), mediaTask(`episodes:${episode.number}:shots:${shot.number}:image`))
+        : await generateImage(context, textToImage, prompt, outputDirectory, [], shot.negativePrompt, signal, nextInstance(), mediaTask(`episodes:${episode.number}:shots:${shot.number}:image`));
       episodeProgress.shots[String(shot.number)] = generated;
       imagePaths.set(shot.number, generated);
       await saveProgress(context, job.directory, progress);
     }, signal);
 
-    const videoPaths = new Map<number, string>();
-    await mapConcurrent(orderedShots, config.concurrency, async shot => {
-      const existing = episodeProgress.videos?.[String(shot.number)];
-      if (existing && await exists(context, existing)) { videoPaths.set(shot.number, existing); return; }
-      const currentIndex = orderedShots.findIndex(item => item.number === shot.number);
-      const next = orderedShots[currentIndex + 1];
-      const firstFrame = imagePaths.get(shot.number) ?? episodeProgress.shots[String(shot.number)];
-      if (!firstFrame) throw new Error(`镜头 ${shot.number} 缺少首帧图`);
-      const lastFrame = config.videoMode === "firstLastFrame" && next ? imagePaths.get(next.number) ?? episodeProgress.shots[String(next.number)] : undefined;
-      const referenceImages = shot.characterKeys.flatMap(key => progress.characters[key]?.sheetPath ? [progress.characters[key]!.sheetPath!] : []);
-      const prompt = [plan.stylePrompt, shot.prompt, shot.action, shot.dialogue ? `${config.language === "es" ? "Diálogo" : "Dialogue"}: ${shot.dialogue}` : ""].filter(Boolean).join("\n");
-      const generated = await generateVideo(context, config, video, prompt, shot.negativePrompt,
-        config.videoMode === "text" ? undefined : firstFrame, lastFrame,
-        config.videoMode === "imageReferences" ? [...new Set([firstFrame, ...referenceImages])] : [],
-        pathJoin(job.directory, `07-成片/${String(episode.number).padStart(2, "0")}/shots`), signal, nextInstance(), mediaTask(`episodes:${episode.number}:shots:${shot.number}:video`));
+    const shotGroups: ShotGroup[] = config.videoMode === "imageReferences"
+      ? groupEpisodeShots(plan, orderedShots, progress, config.shotsPerVideoTask)
+      : orderedShots.map(shot => ({ key: String(shot.number), shots: [shot] }));
+    const groupPaths = new Map<string, string>();
+    await mapConcurrent(shotGroups, config.concurrency, async group => {
+      const existing = episodeProgress.videos?.[group.key];
+      if (existing && await exists(context, existing)) { groupPaths.set(group.key, existing); return; }
+      const firstShot = group.shots[0]!;
+      const nextShot = orderedShots[orderedShots.findIndex(shot => shot.number === group.shots.at(-1)!.number) + 1];
+      const firstFrame = imagePaths.get(firstShot.number) ?? episodeProgress.shots[String(firstShot.number)];
+      if (config.videoMode !== "imageReferences" && config.videoMode !== "text" && !firstFrame) throw new Error(`镜头 ${firstShot.number} 缺少首帧图`);
+      const lastFrame = config.videoMode === "firstLastFrame" && nextShot ? imagePaths.get(nextShot.number) ?? episodeProgress.shots[String(nextShot.number)] : undefined;
+      const uniqueVideoReferences = videoReferencesForShots(plan, group.shots, progress);
+      const videoReferences = uniqueVideoReferences.map(reference => reference.path);
+      const videoPrompt = buildH3VideoPrompt({ plan, episode, shots: group.shots, language: config.language, references: uniqueVideoReferences });
+      const rangeLabel = group.key.replace("-", "To");
+      await writeText(context, pathJoin(job.directory, `06-提示词/视频/Episode${String(episode.number).padStart(2, "0")}/Group${rangeLabel.padStart(7, "0")}.txt`), videoPrompt);
+      const firstFrameInput = config.videoMode === "text" || config.videoMode === "imageReferences" ? undefined : firstFrame;
+      const totalDuration = group.shots.reduce((sum, shot) => sum + shot.duration, 0);
+      const negativePrompt = [...new Set(group.shots.map(shot => shot.negativePrompt.trim()).filter(Boolean))].join("\n");
+      const generated = await generateVideo(context, config, video, videoPrompt, negativePrompt,
+        firstFrameInput, lastFrame,
+        config.videoMode === "imageReferences" ? videoReferences : [],
+        pathJoin(job.directory, `07-成片/${String(episode.number).padStart(2, "0")}/shots`), totalDuration, videoSeed, signal, nextInstance(), mediaTask(`episodes:${episode.number}:groups:${group.key}:video:groupv${videoGroupVersion}`));
       episodeProgress.videos ??= {};
-      episodeProgress.videos[String(shot.number)] = generated;
-      videoPaths.set(shot.number, generated);
+      episodeProgress.videos[group.key] = generated;
+      groupPaths.set(group.key, generated);
       await saveProgress(context, job.directory, progress);
     }, signal);
-
     await onStage("assembling");
     const episodeDir = pathJoin(job.directory, "07-成片", String(episode.number).padStart(2, "0"));
     const finalPath = pathJoin(episodeDir, `Episode${String(episode.number).padStart(2, "0")}.mp4`);
     const srtPath = pathJoin(episodeDir, `Episode${String(episode.number).padStart(2, "0")}.srt`);
-    if (!await exists(context, finalPath)) await renderEpisode(context, config, episode, orderedShots.map(shot => videoPaths.get(shot.number)!), finalPath, srtPath, signal);
+    if (!episodeProgress.finalPath || !await exists(context, finalPath)) {
+      await context.files.remove(await context.resolvePath(finalPath, true)).catch(() => {});
+      const clips: EpisodeClip[] = shotGroups.map(group => {
+        const path = groupPaths.get(group.key);
+        if (!path) throw new Error(`第 ${episode.number} 集缺少 ${group.key} 视频片段`);
+        return { path, shotNumbers: group.shots.map(shot => shot.number) };
+      });
+      await renderEpisode(context, config, episode, clips, finalPath, srtPath, signal);
+    }
     const releasePath = pathJoin(job.directory, "09-发行/剧集", `Episode${String(episode.number).padStart(2, "0")}.mp4`);
-    if (!await exists(context, releasePath)) await context.files.copyFile(await context.resolvePath(finalPath, true), await context.resolvePath(releasePath));
+    await context.files.copyFile(await context.resolvePath(finalPath, true), await context.resolvePath(releasePath));
     episodeProgress.finalPath = finalPath;
     episodeProgress.srtPath = srtPath;
+    await onEpisodeComplete?.();
     await saveProgress(context, job.directory, progress);
   }
 

@@ -34,8 +34,18 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     return added;
   }
 
+  async function ensureAssetsDirectory(directory: string) {
+    // ACT: 动态导入避免 workspaceFiles 与本 Store 的初始化循环；assets 是画布和素材库的保留目录。
+    const { default: useWorkspaceFiles } = await import("@/lib/workspaceFiles");
+    await useWorkspaceFiles(directory).mkdir("assets").catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
+      if (error.response?.data?.data?.code !== "EEXIST") throw error;
+    });
+  }
+
   async function openProject(path: string, previousDirectory = path, signal?: AbortSignal, name?: string) {
-    project.value = await addProject(path, name, signal, previousDirectory);
+    const added = await addProject(path, name, signal, previousDirectory);
+    await ensureAssetsDirectory(added.directory);
+    project.value = added;
     pendingAgentMessage.value = null;
   }
 

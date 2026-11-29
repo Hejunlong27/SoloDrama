@@ -2,7 +2,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Rule } from "@form-create/element-ui";
 import type { BrowserFfmpegRequest, FfmpegFactory, FfmpegRemoteEvent } from "@solodrama/ffmpeg/types";
 import type { Stats } from "@solodrama/file";
-import type { ProductionDocument, ScriptUnderstanding } from "@solodrama/production";
+import type { ProductionCanvasBinding, ProductionDocument, ScriptUnderstanding } from "@solodrama/production";
 import { z } from "zod";
 
 export type { ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -217,6 +217,14 @@ export type ProductionGenerationRequest = {
   continueFromPreviousShot?: boolean;
 };
 
+export type ProductionCanvasSource = {
+  id: string;
+  label: string;
+  kind: "script" | "image" | "video" | "audio";
+  suggestedTarget: "episode" | "character" | "location" | "prop" | "shot" | "asset";
+  binding?: ProductionCanvasBinding;
+};
+
 export interface ProductionContext {
   get(): Promise<ProductionDocument>;
   applyUnderstanding(expectedRevision: number, result: ScriptUnderstanding, source: {
@@ -227,6 +235,9 @@ export interface ProductionContext {
   confirmEntity(expectedRevision: number, targetType: string, targetId: string | undefined, confirmed: boolean): Promise<ProductionDocument>;
   attachReference(expectedRevision: number, input: { targetType: "character" | "location" | "prop"; targetId: string; assetId: string; kind?: string; confirmed?: boolean }): Promise<ProductionDocument>;
   selectTake(expectedRevision: number, shotId: string, takeId: string): Promise<ProductionDocument>;
+  mutate(expectedRevision: number, action: string, mutate: (document: ProductionDocument) => void | Promise<void>): Promise<ProductionDocument>;
+  listCanvasSources(): Promise<{ sources: ProductionCanvasSource[]; canvasCount: number; boundCount: number; skippedFiles: number }>;
+  importCanvasSource(expectedRevision: number, sourceId: string, options: { targetType?: ProductionCanvasSource["suggestedTarget"]; targetId?: string }): Promise<{ document: ProductionDocument; binding?: ProductionCanvasBinding }>;
 }
 export interface SkillContext {
   list(scope?: SkillScope): { name: string; description: string; scope: SkillScope; filePath: string; disableModelInvocation: boolean }[];

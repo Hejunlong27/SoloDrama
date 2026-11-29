@@ -272,10 +272,11 @@ export async function generateMedia(
       submitted = true;
     });
   } catch (cause) {
-    // ACT: 只有宿主在调用供应商前标记的失败才能证明未提交；供应商错误码不能伪造此证据。
-    if (!task || submitted) throw cause;
+    // ACT: 供应商显式标记的预提交失败，以及宿主在调用供应商前标记的失败，才能证明未提交。
     const failure = cause instanceof Error ? cause : new Error(String(cause));
-    notSubmittedFailures.add(failure);
+    if (task && (!submitted || (cause && typeof cause === "object" && (cause as { notSubmitted?: boolean }).notSubmitted === true))) {
+      notSubmittedFailures.add(failure);
+    }
     throw failure;
   }
 }

@@ -4,8 +4,9 @@ import { z } from "zod";
 import type { ToolDefinition, ToolPlugin, ToolContext } from "@solodrama/tools-scaffold/runtime";
 import { createBatchState, editBatchState, loadBatchState, requireBatchState, saveBatchState } from "./batch";
 import { themeListText, themeSkills, findTheme } from "./themeSkills";
-import { dramaPlanSchema, batchConfigSchema, type DramaPlan } from "./types";
-import { ensureDramaStructure, generateDramaMedia, resolveMediaModel } from "./production";
+import { dramaPlanSchema, dramaEpisodeSchema, batchConfigSchema, videoModeSchema, type DramaPlan } from "./types";
+import { clearDramaTask, ensureDramaStructure, generateDramaMedia, loadProgress, resetDramaAssets, resetDramaMediaProgress, resolveMediaModel } from "./production";
+import { syncDramaToWorkbench } from "./workbenchSync";
 import { packageDramaRelease, writeDramaDocuments } from "./release";
 
 const configSchema = z.strictObject({
@@ -13,7 +14,8 @@ const configSchema = z.strictObject({
   defaultDramaCount: z.number().int().min(1).max(100).default(30),
   defaultEpisodesPerDrama: z.number().int().min(1).max(100).default(30),
   defaultEpisodeSeconds: z.number().int().min(15).max(600).default(60),
-  defaultShotsPerEpisode: z.number().int().min(4).max(60).default(12),
+  defaultShotsPerEpisode: z.number().int().min(10).max(60).default(20),
+  defaultShotsPerVideoTask: z.number().int().min(2).max(3).default(3),
   defaultConcurrency: z.number().int().min(1).max(32).default(2),
   defaultWidth: z.number().int().min(240).max(7680).default(1080),
   defaultHeight: z.number().int().min(240).max(7680).default(1920),
@@ -28,6 +30,7 @@ const startSchema = z.strictObject({
   episodesPerDrama: z.number().int().min(1).max(100).optional(),
   episodeSeconds: z.number().int().min(15).max(600).optional(),
   shotsPerEpisode: z.number().int().min(4).max(60).optional(),
+  shotsPerVideoTask: z.number().int().min(2).max(3).optional(),
   outputDirectory: z.string().trim().min(1).max(4096).optional(),
   textToImageModel: z.string().trim().min(1).max(512).optional(),
   imageEditModel: z.string().trim().min(1).max(512).optional(),
@@ -46,8 +49,26 @@ const planRequestSchema = z.strictObject({
 });
 
 const runSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional() });
+const syncWorkbenchSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional() });
+const getPlanSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional() });
+const getEpisodesSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional(), from: z.number().int().positive(), to: z.number().int().positive() }).refine(value => value.to >= value.from, "结束集数不能小于开始集数");
+const saveEpisodesSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional(), episodes: z.array(dramaEpisodeSchema).min(1).max(10) });
+const splitShotsSchema = z.strictObject({
+  dramaIndex: z.number().int().positive().optional(),
+  targetSeconds: z.number().min(2).max(3).default(3),
+  maxSeconds: z.number().min(2).max(6).default(6),
+});
+const clearTaskSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional(), taskKey: z.string().trim().min(1).max(512), taskId: z.uuid() });
 const rightsSchema = z.strictObject({ path: z.string().trim().min(1).max(4096) });
 const instancesSchema = z.strictObject({ instanceIds: z.array(z.string().trim().min(1).max(128)).max(64) });
+const modelsSchema = z.strictObject({
+  textToImageModel: z.string().trim().min(1).max(512).optional(),
+  imageEditModel: z.string().trim().min(1).max(512).optional(),
+  videoModel: z.string().trim().min(1).max(512).optional(),
+  videoMode: videoModeSchema.optional(),
+}).refine(value => !!(value.textToImageModel || value.imageEditModel || value.videoModel || value.videoMode), "至少指定一条工作流或视频模式");
+const resetMediaSchema = z.strictObject({ episodeNumbers: z.array(z.number().int().positive()).max(100).optional() });
+const videoGroupingSchema = z.strictObject({ shotsPerVideoTask: z.number().int().min(2).max(3).default(3) });
 const emptySchema = z.strictObject({});
 
 const controllers = new Map<string, AbortController>();
@@ -55,7 +76,7 @@ const controllers = new Map<string, AbortController>();
 const defaultWorkflowKeys = {
   textToImageModel: "solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002",
   imageEditModel: "solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002",
-  videoModel: "solodramaComfyHub::f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081",
+  videoModel: "solodramaComfyHub::7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57",
 } as const;
 
 function languageFromText(value: unknown): "en" | "es" | undefined {
@@ -104,6 +125,7 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
         { field: "outputDirectory", title: "输出目录（工作区相对路径）", type: "input", placeholder: defaults.defaultOutputDirectory },
         { field: "videoMode", title: "视频输入模式", type: "select", options: ["首帧图生视频", "首尾帧", "多参考图", "文生视频"], required: true },
         { field: "videoDuration", title: "单段视频秒数", type: "inputNumber", placeholder: String(defaults.defaultVideoDuration) },
+        { field: "shotsPerVideoTask", title: "每个视频任务合并镜头数", type: "inputNumber", placeholder: String(defaults.defaultShotsPerVideoTask) },
         { field: "concurrency", title: "并行任务数", type: "inputNumber", placeholder: String(defaults.defaultConcurrency) },
         { field: "signedRightsPath", title: "已盖章权利声明路径（可留空）", type: "input" },
       ],
@@ -136,6 +158,7 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
     episodesPerDrama: request.episodesPerDrama ?? toNumber(values.episodesPerDrama, defaults.defaultEpisodesPerDrama),
     episodeSeconds: request.episodeSeconds ?? defaults.defaultEpisodeSeconds,
     shotsPerEpisode: request.shotsPerEpisode ?? defaults.defaultShotsPerEpisode,
+    shotsPerVideoTask: request.shotsPerVideoTask ?? toNumber(values.shotsPerVideoTask, defaults.defaultShotsPerVideoTask),
     outputDirectory,
     textToImageModel,
     imageEditModel,
@@ -165,6 +188,89 @@ async function readPlanFile(context: ToolContext, path: string) {
   return dramaPlanSchema.parse(JSON.parse((await context.files.readFile(absolute, true, { maxBytes: 64 * 1024 * 1024 })).toString("utf8")));
 }
 
+function validateEpisode(episode: DramaPlan["episodes"][number], config: z.infer<typeof batchConfigSchema>) {
+  if (episode.shots.length < 10) throw new Error(`第 ${episode.number} 集至少需要 10 个镜头`);
+  const duration = episode.shots.reduce((sum, shot) => sum + shot.duration, 0);
+  if (Math.abs(duration - config.episodeSeconds) > 0.5) throw new Error(`第 ${episode.number} 集镜头总时长为 ${duration} 秒，必须等于 ${config.episodeSeconds} 秒`);
+  if (episode.shots.some(shot => shot.duration > 6)) throw new Error(`第 ${episode.number} 集存在超过 6 秒的镜头`);
+  const average = duration / episode.shots.length;
+  if (average < 2 || average > 3) throw new Error(`第 ${episode.number} 集平均镜头时长为 ${average.toFixed(2)} 秒，必须在 2-3 秒之间`);
+  const first = episode.shots[0];
+  if (!first?.prompt.trim() || !first.action.trim() || !first.camera.trim()) throw new Error(`第 ${episode.number} 集第 1 镜必须同时填写 prompt、action 和 camera，确保开场有可见钩子`);
+  const wideShot = /(?:wide shot|wide angle|establishing shot|full shot|long shot|distant (?:figure|character|face)|远景|全景|大全景|拉远|广角)/i;
+  for (const shot of episode.shots) {
+    if (wideShot.test(`${shot.prompt}\n${shot.camera}\n${shot.action}`)) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜包含远景/全景/广角描述，请改成近景或中近景`);
+  }
+}
+
+function splitText(value: string, parts: number) {
+  const words = value.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return Array.from({ length: parts }, () => "");
+  const result: string[] = [];
+  let offset = 0;
+  for (let index = 0; index < parts; index++) {
+    const remainingWords = words.length - offset;
+    const remainingParts = parts - index;
+    const take = Math.ceil(remainingWords / remainingParts);
+    result.push(words.slice(offset, offset + take).join(" "));
+    offset += take;
+  }
+  return result;
+}
+
+function sanitizeShotText(value: string) {
+  return value
+    .replace(/\bwide shot\b/gi, "close-up")
+    .replace(/\bwide angle\b/gi, "tight lens")
+    .replace(/\bestablishing shot\b/gi, "reaction shot")
+    .replace(/\bfull shot\b/gi, "medium close-up")
+    .replace(/\blong shot\b/gi, "medium close-up")
+    .replace(/\bwide\b/gi, "tight")
+    .replace(/远景|全景|大全景|广角|拉远/g, "近景");
+}
+
+function splitEpisodeShots(episode: DramaPlan["episodes"][number], targetSeconds: number, maxSeconds: number) {
+  const microShots: DramaPlan["episodes"][number]["shots"] = [];
+  const cameraBeats = [
+    "50mm close-up, hard snap focus on the immediate reaction.",
+    "85mm over-shoulder medium close-up, face large in frame.",
+    "macro insert on the key object and hands, then snap focus to the speaker's eyes.",
+    "35mm handheld medium close-up, quick reaction cut.",
+    "50mm close-up on the emotional turn, fast rack focus.",
+  ];
+  for (const source of episode.shots) {
+    const parts = Math.max(1, Math.ceil(source.duration / Math.min(targetSeconds, maxSeconds)));
+    const baseDuration = source.duration / parts;
+    const dialogueParts = splitText(source.dialogue, parts);
+    const actionParts = splitText(source.action, parts);
+    for (let index = 0; index < parts; index++) {
+      const duration = Number(baseDuration.toFixed(3));
+      if (duration > maxSeconds + 0.001) throw new Error(`第 ${episode.number} 集镜头拆分后仍超过 ${maxSeconds} 秒`);
+      const beat = index === 0 ? "immediate hook" : index === parts - 1 ? "reaction cliffhanger" : `escalation beat ${index + 1}`;
+      microShots.push({
+        number: microShots.length + 1,
+        duration,
+        prompt: `${sanitizeShotText(source.prompt)} Micro-shot ${index + 1}/${parts}: ${beat}; tight close-up or medium close-up, faces large and readable, compressed action, no text, no watermark.`,
+        negativePrompt: [source.negativePrompt, "no wide shot", "no establishing shot", "no full-body shot", "no distant figures", "no tiny faces", "no deformed faces", "no extra limbs", "no text", "no watermark"].filter(Boolean).join(", "),
+        dialogue: dialogueParts[index] ?? "",
+        subtitle: dialogueParts[index] ?? "",
+        camera: cameraBeats[index % cameraBeats.length],
+        action: `${sanitizeShotText(actionParts[index] || source.action)} ${beat}.`,
+        characterKeys: source.characterKeys,
+        locationKey: source.locationKey,
+        propKeys: source.propKeys,
+      });
+    }
+  }
+  let cursor = 0;
+  const script = microShots.map(shot => {
+    const start = cursor;
+    cursor += shot.duration;
+    return `SHOT ${shot.number} (${start.toFixed(2)}-${cursor.toFixed(2)}s): ${shot.dialogue || shot.action}`;
+  }).join("\n");
+  return { ...episode, script, shots: microShots };
+}
+
 function batchSummary(state: Awaited<ReturnType<typeof requireBatchState>>) {
   return {
     id: state.id,
@@ -174,7 +280,14 @@ function batchSummary(state: Awaited<ReturnType<typeof requireBatchState>>) {
     dramaCount: state.config.dramaCount,
     episodesPerDrama: state.config.episodesPerDrama,
     episodeSeconds: state.config.episodeSeconds,
+    shotsPerEpisode: state.config.shotsPerEpisode,
     outputDirectory: state.config.outputDirectory,
+    textToImageModel: state.config.textToImageModel,
+    imageEditModel: state.config.imageEditModel,
+    videoModel: state.config.videoModel,
+    videoMode: state.config.videoMode,
+    concurrency: state.config.concurrency,
+    instanceIds: state.config.instanceIds,
     rightsStatus: state.config.signedRightsPath ? "provided" : "unsigned",
     currentIndex: state.currentIndex,
     dramas: state.dramas.map(item => ({ index: item.index, title: item.title, status: item.status, directory: item.directory, error: item.error })),
@@ -237,7 +350,9 @@ const plugin: ToolPlugin = {
         const theme = resolveTheme(request.themeId);
         if (!theme) throw new Error(`无法识别题材：${request.themeId}`);
         const language = request.language === "es" ? "拉美西语" : "美式英语";
-        const override = `# TikTok Drama Center 强制覆盖\n\n- 本剧只生产一种语言：${language}。所有剧名、人物名、对白、字幕、封面和文案都使用该语言。\n- 第一季 ${request.episodesPerDrama} 集，每集约 ${request.episodeSeconds} 秒，9:16 竖屏，1080×1920，30fps。\n- 每集拆成适合 5 秒左右单段视频的镜头，镜头时长合计必须回到 ${request.episodeSeconds} 秒；不要沿用原 Skill 的 4 分钟和 24fps 默认值。\n- 生成文本必须同时产出结构化制作数据，字段为 title、slug、logline、synopsis、audience、stylePrompt、coverPrompt、coverTitle、coverSubtitle、descriptionShort、descriptionMedium、descriptionLong、tags、aigcDisclosure、characters、locations、props、episodes。\n- characters 必须有 key、name、basePrompt；locations 必须有 key、name、prompt；episodes 必须有 number、title、synopsis、script、shots；shots 必须有 number、duration、prompt、dialogue、subtitle、action、camera、characterKeys、locationKey、propKeys。\n- 不要逐集等待用户确认。完成整部结构化制作数据后直接保存，然后启动媒体生产。\n- 所有内容原创，不模仿真实人物或已有作品。AI 生成内容必须保留披露。\n\n---\n\n`;
+        const override = `# TikTok Drama Center 强制覆盖\n\n- 本剧只生产一种语言：${language}。所有剧名、人物名、对白、字幕、封面和文案都使用该语言。\n- 第一季 ${request.episodesPerDrama} 集，每集约 ${request.episodeSeconds} 秒，9:16 竖屏，1080×1920，30fps。\n- 单集镜头必须切成 20-30 个快节奏短镜，每个镜头不超过 6 秒，平均 2-3 秒；镜头时长合计必须严格回到 ${request.episodeSeconds} 秒。禁止远景、全景、广角、大全景、建立镜头、拉远和人物过小；优先用近景、中近景、过肩、手部特写、道具特写、反应镜头和快速正反打。不要沿用原 Skill 的 4 分钟和 24fps 默认值。
+- 每集必须执行“强钩子—升级—反打—悬念”四拍结构：前 3 秒内出现具体威胁、羞辱、背叛、利益冲突或异常事件，并在前 6 秒建立主角目标与代价；随后每 2-3 秒用一个新信息或动作推进，阻碍持续升级，逼主角连续做出选择，结尾用新信息、身份揭露、危险逼近或关键抉择形成 cliffhanger；禁止散步、空镜、缓慢推镜、环境展示或纯铺垫凑时长。
+- 每集 synopsis 前两句必须写清本集钩子和结尾悬念；每个镜头必须有可见动作、人物关系冲突和可执行的运镜，prompt/action 不得只写氛围。第 1 集前 6 秒必须完成“钩子、目标、阻碍、代价”四件事。\n- 生成文本必须同时产出结构化制作数据，字段为 title、slug、logline、synopsis、audience、stylePrompt、coverPrompt、coverTitle、coverSubtitle、descriptionShort、descriptionMedium、descriptionLong、tags、aigcDisclosure、characters、locations、props、episodes。\n- characters 必须有 key、name、basePrompt；locations 必须有 key、name、prompt；episodes 必须有 number、title、synopsis、script、shots；shots 必须有 number、duration、prompt、dialogue、subtitle、action、camera、characterKeys、locationKey、propKeys。\n- 不要逐集等待用户确认。完成整部结构化制作数据后直接保存，然后启动媒体生产。\n- 所有内容原创，不模仿真实人物或已有作品。AI 生成内容必须保留披露。\n\n---\n\n`;
         return { content: [{ type: "text", text: `${override}${theme.content}` }], details: { themeId: theme.id, title: theme.title, language: request.language, episodesPerDrama: request.episodesPerDrama, episodeSeconds: request.episodeSeconds } };
       },
     }];
@@ -250,6 +365,83 @@ export default plugin;
 
 function createProductionTools(context: ToolContext, defaults: z.infer<typeof configSchema>): ToolDefinition[] {
   return [{
+    name: "getTikTokDramaPlan",
+    label: "读取单部短剧制作计划",
+    description: "读取当前批次中指定短剧的完整结构化计划，用于在保留角色、场景和道具资产的前提下重写剧情、镜头和节奏。",
+    parameters: z.toJSONSchema(getPlanSchema, { io: "input", target: "draft-07" }),
+    async execute(_id, params) {
+      const request = getPlanSchema.parse(params);
+      const state = await requireBatchState(context);
+      const job = request.dramaIndex ? state.dramas.find(item => item.index === request.dramaIndex) : state.dramas.find(item => item.planPath && item.status !== "delivered");
+      if (!job?.planPath) throw new Error("没有可读取的短剧计划");
+      return { content: [{ type: "text", text: JSON.stringify(await readPlanFile(context, job.planPath)) }], details: { job, planPath: job.planPath } };
+    },
+  }, {
+    name: "getTikTokDramaEpisodes",
+    label: "读取指定集计划",
+    description: "按集数范围读取当前短剧的剧集结构，供分批改写；不会返回角色、场景、道具等大段资产字段。",
+    parameters: z.toJSONSchema(getEpisodesSchema, { io: "input", target: "draft-07" }),
+    async execute(_id, params) {
+      const request = getEpisodesSchema.parse(params);
+      const state = await requireBatchState(context);
+      const job = request.dramaIndex ? state.dramas.find(item => item.index === request.dramaIndex) : state.dramas.find(item => item.planPath && item.status !== "delivered");
+      if (!job?.planPath) throw new Error("没有可读取的短剧计划");
+      const plan = await readPlanFile(context, job.planPath);
+      const episodes = plan.episodes.filter(episode => episode.number >= request.from && episode.number <= request.to);
+      return { content: [{ type: "text", text: JSON.stringify({ title: plan.title, slug: plan.slug, stylePrompt: plan.stylePrompt, characters: plan.characters.map(item => ({ key: item.key, name: item.name })), locations: plan.locations.map(item => ({ key: item.key, name: item.name })), props: plan.props.map(item => ({ key: item.key, name: item.name })), episodes }, null, 2) }], details: { job, from: request.from, to: request.to, count: episodes.length } };
+    },
+  }, {
+    name: "saveTikTokDramaEpisodes",
+    label: "分批保存剧集改写",
+    description: "替换当前计划中指定集数的剧集内容，保留其他集和全部资产定义；每批最多 10 集，用于避免一次输出过长。",
+    parameters: z.toJSONSchema(saveEpisodesSchema, { io: "input", target: "draft-07" }),
+    executionMode: "sequential",
+    async execute(_id, params) {
+      const request = saveEpisodesSchema.parse(params);
+      const state = await requireBatchState(context);
+      const job = request.dramaIndex ? state.dramas.find(item => item.index === request.dramaIndex) : state.dramas.find(item => item.planPath && item.status !== "delivered");
+      if (!job?.planPath) throw new Error("没有可保存的短剧计划");
+      if (job.status === "delivered") throw new Error("已交付的剧不能覆盖制作计划");
+      const plan = await readPlanFile(context, job.planPath);
+      const known = new Set(plan.episodes.map(item => item.number));
+      const incoming = new Map<number, DramaPlan["episodes"][number]>();
+      for (const episode of request.episodes) {
+        if (!known.has(episode.number)) throw new Error(`计划中不存在第 ${episode.number} 集`);
+        if (incoming.has(episode.number)) throw new Error(`第 ${episode.number} 集重复`);
+        validateEpisode(episode, state.config);
+        incoming.set(episode.number, episode);
+      }
+      const episodes = plan.episodes.map(episode => incoming.get(episode.number) ?? episode);
+      const nextPlan = dramaPlanSchema.parse({ ...plan, episodes });
+      await writePlanFile(context, job.directory, nextPlan);
+      await writeDramaDocuments(context, job.directory, nextPlan, state.config);
+      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, updatedEpisodes: [...incoming.keys()], totalEpisodes: episodes.length, totalShots: episodes.reduce((sum, episode) => sum + episode.shots.length, 0) }, null, 2) }], details: { job, updatedEpisodes: [...incoming.keys()] } };
+    },
+  }, {
+    name: "splitTikTokDramaShots",
+    label: "拆分 2-3 秒短镜",
+    description: "把当前计划的长镜头自动拆成平均 2-3 秒的短镜，单镜不超过 6 秒，并强制改为近景/中近景/特写；同时重置媒体断点，保留资产。",
+    parameters: z.toJSONSchema(splitShotsSchema, { io: "input", target: "draft-07" }),
+    executionMode: "sequential",
+    async execute(_id, params) {
+      const request = splitShotsSchema.parse(params);
+      const state = await requireBatchState(context);
+      const job = request.dramaIndex ? state.dramas.find(item => item.index === request.dramaIndex) : state.dramas.find(item => item.planPath && item.status !== "delivered");
+      if (!job?.planPath) throw new Error("没有可拆分的短剧计划");
+      const plan = await readPlanFile(context, job.planPath);
+      const previousShotCount = plan.episodes.reduce((sum, episode) => sum + episode.shots.length, 0);
+      const episodes = plan.episodes.map(episode => splitEpisodeShots(episode, request.targetSeconds, request.maxSeconds));
+      const nextConfig = batchConfigSchema.parse({ ...state.config, shotsPerEpisode: Math.max(...episodes.map(item => item.shots.length)) });
+      for (const episode of episodes) validateEpisode(episode, nextConfig);
+      const nextPlan = dramaPlanSchema.parse({ ...plan, episodes });
+      await writePlanFile(context, job.directory, nextPlan);
+      await writeDramaDocuments(context, job.directory, nextPlan, nextConfig);
+      const reset = await resetDramaMediaProgress(context, job.directory);
+      const updated = await editBatchState(context, next => { next.config = nextConfig; });
+      const shotCount = episodes.reduce((sum, episode) => sum + episode.shots.length, 0);
+      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, previousShotCount, shotCount, shotsPerEpisode: updated.config.shotsPerEpisode, averageSeconds: Number((episodes.reduce((sum, episode) => sum + episode.shots.reduce((value, shot) => value + shot.duration, 0), 0) / shotCount).toFixed(3)), maxSeconds: Math.max(...episodes.flatMap(episode => episode.shots.map(shot => shot.duration))), reset }, null, 2) }], details: { job, previousShotCount, shotCount, reset } };
+    },
+  }, {
     name: "saveTikTokDramaPlan",
     label: "保存单部短剧制作计划",
     description: "把 Agent 根据题材 Skill 生成的结构化制作计划写入当前剧目录，生成 00-创作、03-剧本、05-分镜和 06-提示词文件。每部剧调用一次。",
@@ -263,7 +455,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       if (!job) throw new Error("没有可保存计划的待制作剧集");
       if (job.status === "delivered") throw new Error("已交付的剧不能覆盖制作计划");
       if (request.plan.episodes.length !== state.config.episodesPerDrama) throw new Error(`制作计划必须包含 ${state.config.episodesPerDrama} 集，当前为 ${request.plan.episodes.length} 集`);
-      for (const episode of request.plan.episodes) if (episode.shots.length < 4) throw new Error(`第 ${episode.number} 集至少需要 4 个镜头`);
+      for (const episode of request.plan.episodes) validateEpisode(episode, state.config);
       const slug = (request.plan.slug || request.plan.title).trim().toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "drama";
       const directory = `${state.config.outputDirectory.replaceAll("\\", "/").replace(/\/+$/, "")}/${String(job.index).padStart(3, "0")}-${slug}`;
       await ensureDramaStructure(context, directory);
@@ -283,10 +475,26 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: saved.index, title: saved.title, directory: saved.directory, planPath: saved.planPath }, null, 2) }], details: { job: saved, planPath } };
     },
   }, {
+    name: "syncTikTokDramaWorkbench",
+    label: "同步制作内容到工作台",
+    description: "把当前短剧计划、剧本、角色、场景、道具、分镜、视频分组 Take 和画布索引同步到工作台 Production 文档。不启动媒体生成，不删除资产或 taskId。",
+    parameters: z.toJSONSchema(syncWorkbenchSchema, { io: "input", target: "draft-07" }),
+    executionMode: "sequential",
+    async execute(_id, params) {
+      const request = syncWorkbenchSchema.parse(params);
+      const state = await requireBatchState(context);
+      const job = request.dramaIndex ? state.dramas.find(item => item.index === request.dramaIndex) : state.dramas.find(item => item.planPath && item.status !== "delivered");
+      if (!job?.planPath) throw new Error("没有可同步的短剧计划");
+      const plan = await readPlanFile(context, job.planPath);
+      const progress = await loadProgress(context, job.directory);
+      const result = await syncDramaToWorkbench(context, job, plan, state.config, progress);
+      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, title: plan.title, ...result }, null, 2) }], details: { job, plan, sync: result } };
+    },
+  }, {
     name: "runTikTokDramaProduction",
     label: "生产一部短剧",
-    description: "读取当前剧的制作计划，调用三条 ComfyUI 工作流生成资产、分镜首帧、镜头视频、字幕、逐集母版和封面。任务按批次并发数派发，成功的镜头会写入断点状态。",
-    promptSnippet: "保存计划后立即调用；完成后继续下一部，不要等待用户逐部验收。",
+    description: "先同步当前剧计划到工作台，再调用 ComfyUI 工作流生成资产、分镜、分组视频、字幕、逐集母版和封面；每集完成后回写工作台 Take 和画布索引。任务按批次并发数派发，成功结果写入断点状态。",
+    promptSnippet: "计划保存后先调用 syncTikTokDramaWorkbench 让工作台显示正式内容，再调用本工具；完成后继续下一部，不要等待用户逐部验收。",
     parameters: z.toJSONSchema(runSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
     async execute(_id, params, signal) {
@@ -296,6 +504,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       if (!job?.planPath) throw new Error("没有可生产的短剧计划，请先保存制作计划");
       if (job.status === "delivered") return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, title: job.title, status: "delivered" }) }], details: { job } };
       const controller = new AbortController();
+      let stage = "initializing";
       controllers.set(state.id, controller);
       const activeSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const plan = await readPlanFile(context, job.planPath);
@@ -308,14 +517,21 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
           current.updatedAt = Date.now();
           next.status = "running";
         });
+        stage = "sync-workbench";
+        await syncDramaToWorkbench(context, job, plan, state.config, await loadProgress(context, job.directory));
+        stage = "generate-media";
         const result = await generateDramaMedia(context, job, plan, state.config, async stage => {
           await editBatchState(context, next => {
             const current = next.dramas.find(item => item.index === job.index)!;
             current.status = stage;
             current.updatedAt = Date.now();
           });
-        }, activeSignal);
+        }, activeSignal, async () => {
+          await syncDramaToWorkbench(context, job, plan, state.config, await loadProgress(context, job.directory));
+        });
+        stage = "package-release";
         const release = await packageDramaRelease(context, job.directory, plan, state.config, result.progress, activeSignal);
+        await syncDramaToWorkbench(context, job, plan, state.config, result.progress);
         state = await editBatchState(context, next => {
           const current = next.dramas.find(item => item.index === job.index)!;
           current.status = "delivered";
@@ -329,6 +545,11 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       } catch (error) {
         const aborted = activeSignal.aborted;
         const message = error instanceof Error ? error.message : String(error);
+        try {
+          const diagnosticPath = ".solodrama/tiktokDramaCenter/lastError.json";
+          await context.files.mkdir(await context.resolvePath(".solodrama/tiktokDramaCenter"), true);
+          await writeAtomic(await context.resolvePath(diagnosticPath), `${JSON.stringify({ stage, message, stack: error instanceof Error ? error.stack : undefined, at: Date.now() }, null, 2)}\n`);
+        } catch {}
         state = await editBatchState(context, next => {
           const current = next.dramas.find(item => item.index === job.index);
           if (current) { current.status = aborted ? "planning" : "failed"; current.error = aborted ? "生产已停止，可重新运行继续" : message; current.updatedAt = Date.now(); }
@@ -376,6 +597,81 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       const request = instancesSchema.parse(params);
       const state = await editBatchState(context, next => { next.config.instanceIds = [...new Set(request.instanceIds)]; });
       return { content: [{ type: "text", text: JSON.stringify({ instanceIds: state.config.instanceIds }, null, 2) }], details: { instanceIds: state.config.instanceIds } };
+    },
+  }, {
+    name: "setTikTokDramaModels",
+    label: "切换当前批次工作流",
+    description: "切换当前批次后续任务使用的文生图、图像编辑或视频工作流，不改动已生成资产和计划。传入 providerId::modelId，工具会校验工作流类型。",
+    parameters: z.toJSONSchema(modelsSchema, { io: "input", target: "draft-07" }),
+    executionMode: "sequential",
+    async execute(_id, params) {
+      const request = modelsSchema.parse(params);
+      await requireBatchState(context);
+      const textToImage = request.textToImageModel ? await resolveMediaModel(context, request.textToImageModel, "image") : undefined;
+      const imageEdit = request.imageEditModel ? await resolveMediaModel(context, request.imageEditModel, "image") : undefined;
+      const video = request.videoModel ? await resolveMediaModel(context, request.videoModel, "video") : undefined;
+      const patch = {
+        ...(textToImage ? { textToImageModel: `${textToImage.providerId}::${textToImage.modelId}` } : {}),
+        ...(imageEdit ? { imageEditModel: `${imageEdit.providerId}::${imageEdit.modelId}` } : {}),
+        ...(video ? { videoModel: `${video.providerId}::${video.modelId}` } : {}),
+        ...(request.videoMode ? { videoMode: request.videoMode } : {}),
+      };
+      const updated = await editBatchState(context, next => { next.config = batchConfigSchema.parse({ ...next.config, ...patch }); });
+      return { content: [{ type: "text", text: JSON.stringify({ textToImageModel: updated.config.textToImageModel, imageEditModel: updated.config.imageEditModel, videoModel: updated.config.videoModel, videoMode: updated.config.videoMode }, null, 2) }], details: { config: updated.config } };
+    },
+  }, {
+    name: "setTikTokDramaVideoGrouping",
+    label: "设置视频任务分组",
+    description: "设置当前批次每个 H3 视频任务合并的相邻镜头数（2-3）。只更新配置；下一次生产会切换到新的视频分组断点，保留资产、旧文件和全部 taskId。",
+    parameters: z.toJSONSchema(videoGroupingSchema, { io: "input", target: "draft-07" }),
+    executionMode: "sequential",
+    async execute(_id, params) {
+      const request = videoGroupingSchema.parse(params);
+      const updated = await editBatchState(context, next => {
+        next.config = batchConfigSchema.parse({ ...next.config, shotsPerVideoTask: request.shotsPerVideoTask });
+      });
+      return { content: [{ type: "text", text: JSON.stringify({ shotsPerVideoTask: updated.config.shotsPerVideoTask }, null, 2) }], details: { config: updated.config } };
+    },
+  }, {
+    name: "resetTikTokDramaAssets",
+    label: "重置 2K 资产断点",
+    description: "清除角色、场景、道具和全部媒体断点，用于按新的 2K 参考图规格重新生成；保留制作计划和旧文件。",
+    parameters: z.toJSONSchema(emptySchema, { io: "input", target: "draft-07" }),
+    executionMode: "sequential",
+    async execute() {
+      const state = await requireBatchState(context);
+      const job = state.dramas.find(item => item.planPath && item.status !== "delivered");
+      if (!job) throw new Error("没有可重置资产的短剧");
+      const result = await resetDramaAssets(context, job.directory);
+      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, ...result }, null, 2) }], details: { job, ...result } };
+    },
+  }, {
+    name: "resetTikTokDramaMediaProgress",
+    label: "重置单部媒体断点",
+    description: "清除当前剧指定集或全部集的镜头图、视频、成片和封面断点，保留角色、场景、道具资产及任务记录；旧文件不删除。用于更换工作流或重写剧本后避免混用旧内容。",
+    parameters: z.toJSONSchema(resetMediaSchema, { io: "input", target: "draft-07" }),
+    executionMode: "sequential",
+    async execute(_id, params) {
+      const request = resetMediaSchema.parse(params);
+      const state = await requireBatchState(context);
+      const job = state.dramas.find(item => item.planPath && item.status !== "delivered");
+      if (!job) throw new Error("没有可重置断点的短剧");
+      const result = await resetDramaMediaProgress(context, job.directory, request.episodeNumbers);
+      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, ...result }, null, 2) }], details: { job, ...result } };
+    },
+  }, {
+    name: "clearTikTokDramaTask",
+    label: "核对后清理单个任务断点",
+    description: "仅在已人工核对供应商队列和历史、确认任务没有 promptId 且未接单时，按 taskKey 和 taskId 删除单个媒体断点。不会删除已生成文件或资产。",
+    parameters: z.toJSONSchema(clearTaskSchema, { io: "input", target: "draft-07" }),
+    executionMode: "sequential",
+    async execute(_id, params) {
+      const request = clearTaskSchema.parse(params);
+      const state = await requireBatchState(context);
+      const job = request.dramaIndex ? state.dramas.find(item => item.index === request.dramaIndex) : state.dramas.find(item => item.planPath && item.status !== "delivered");
+      if (!job) throw new Error("没有可清理断点的短剧");
+      const result = await clearDramaTask(context, job.directory, request.taskKey, request.taskId);
+      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, ...result }, null, 2) }], details: { job, ...result } };
     },
   }, {
     name: "stopTikTokDramaBatch",

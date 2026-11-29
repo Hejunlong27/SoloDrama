@@ -210,17 +210,38 @@ function buildWorkflow(workflow: RuntimeComfyWorkflow, request: HubRequest, inst
   return { workflow: parsed, mapping, images: request.images?.length ? request.images : request.firstFrame ? [request.firstFrame, ...(request.lastFrame ? [request.lastFrame] : [])] : [] };
 }
 
+function markNotSubmitted(error: unknown) {
+  if (!error || typeof error !== "object") return error;
+  try {
+    Object.assign(error, { notSubmitted: true });
+    return error;
+  } catch {
+    // 有些运行时错误对象不可扩展；包装后保留原始 cause 和消息，避免掩盖真正的预提交错误。
+    const wrapped = new Error(error instanceof Error ? error.message : String(error), { cause: error }) as Error & { notSubmitted?: boolean };
+    wrapped.notSubmitted = true;
+    return wrapped;
+  }
+}
+
 export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskData) => Promise<void>, observe?: (observation: ComfyHubGenerationObservation) => void) {
   return {
     async generate(mediaType: "image" | "video" | "audio", input: Record<string, unknown>, signal?: AbortSignal) {
       const request = input as HubRequest;
-      const workflow = await comfyHubStore.getWorkflow(request.model, typeof request.other?.workflowVersion === "number" ? request.other.workflowVersion : undefined);
       const activeSignal = signal ?? new AbortController().signal;
-      const selected = await selectInstance(request, workflow, activeSignal);
+      let selected: RuntimeComfyInstance;
+      let workflow: RuntimeComfyWorkflow;
+      let prepared: ReturnType<typeof buildWorkflow>;
       const deadline = Date.now() + Math.max(1, Number(request.other?.timeoutMinutes) || 30) * 60000;
-      const prepared = buildWorkflow(workflow, request, selected, activeSignal);
-      const imagePlan = await prepareImages(prepared.workflow, prepared.mapping, prepared.images, selected, activeSignal);
-      observe?.(imagePlan);
+      try {
+        workflow = await comfyHubStore.getWorkflow(request.model, typeof request.other?.workflowVersion === "number" ? request.other.workflowVersion : undefined);
+        selected = await selectInstance(request, workflow, activeSignal);
+        prepared = buildWorkflow(workflow, request, selected, activeSignal);
+        const imagePlan = await prepareImages(prepared.workflow, prepared.mapping, prepared.images, selected, activeSignal);
+        observe?.(imagePlan);
+      } catch (error) {
+        console.error("ComfyHub 预提交阶段异常", error);
+        throw markNotSubmitted(error);
+      }
       let promptId = "";
       const taskData: HubTaskData = { kind: "solodramaComfyHub", promptId: "", instanceId: selected.id, baseUrl: selected.endpoint, mediaType, deadline };
       try {
@@ -229,6 +250,7 @@ export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskDa
         await saveTaskData?.(taskData);
         return await waitForResult(selected, promptId, deadline, mediaType, activeSignal);
       } catch (error) {
+        console.error("ComfyHub 提交或等待阶段异常", error);
         if (activeSignal.aborted && promptId) await cancelQueuedPrompt(selected, promptId).catch(() => {});
         throw error;
       }

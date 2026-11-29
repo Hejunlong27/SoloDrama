@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaEpisode } from "./types";
+export type EpisodeClip = { path: string; shotNumbers: number[] };
 
 function escapeFilterPath(path: string) {
   return path.replaceAll("\\", "/").replaceAll(":", "\\:").replaceAll("'", "\\'");
@@ -60,7 +61,7 @@ async function ensureTextFile(context: ToolContext, relativePath: string, conten
   return absolute;
 }
 
-async function probeMedia(context: ToolContext, absolutePath: string, signal?: AbortSignal) {
+export async function probeMedia(context: ToolContext, absolutePath: string, signal?: AbortSignal) {
   let result: Record<string, unknown> | undefined;
   let failure: Error | undefined;
   await context.executeFfmpeg({
@@ -76,14 +77,17 @@ async function probeMedia(context: ToolContext, absolutePath: string, signal?: A
   if (failure) throw failure;
   const format = result?.format && typeof result.format === "object" ? result.format as Record<string, unknown> : {};
   const streams = Array.isArray(result?.streams) ? result.streams as Record<string, unknown>[] : [];
+  const video = streams.find(stream => stream.codec_type === "video");
   return {
     duration: Number(format.duration),
     hasAudio: streams.some(stream => stream.codec_type === "audio"),
+    width: Number(video?.width),
+    height: Number(video?.height),
   };
 }
 
-export async function renderEpisode(context: ToolContext, config: BatchConfig, episode: DramaEpisode, clips: string[], outputPath: string, srtPath: string, signal?: AbortSignal) {
-  const clipPaths = await Promise.all(clips.map(path => context.resolvePath(path, true)));
+export async function renderEpisode(context: ToolContext, config: BatchConfig, episode: DramaEpisode, clips: EpisodeClip[], outputPath: string, srtPath: string, signal?: AbortSignal) {
+  const clipPaths = await Promise.all(clips.map(clip => context.resolvePath(clip.path, true)));
   const subtitlePath = await context.resolvePath(srtPath);
   const srt = makeSrt(episode, config.episodeSeconds);
   await context.files.mkdir(dirname(subtitlePath), true);
@@ -93,7 +97,9 @@ export async function renderEpisode(context: ToolContext, config: BatchConfig, e
   const partial = `${absoluteOutput}.partial.mp4`;
   await context.files.remove(partial).catch(() => {});
   const media = await Promise.all(clipPaths.map(path => probeMedia(context, path, signal)));
-  const durations = normalizedDurations(episode, config.episodeSeconds);
+  const normalized = normalizedDurations(episode, config.episodeSeconds);
+  const shotDurations = new Map(episode.shots.map((shot, index) => [shot.number, normalized[index] ?? 0]));
+  const durations = clips.map(clip => clip.shotNumbers.reduce((sum, number) => sum + (shotDurations.get(number) ?? 0), 0));
   const calls: { method: string; args: unknown[] }[] = [];
   clipPaths.forEach(path => calls.push({ method: "input", args: [path] }));
   const filters: string[] = [];

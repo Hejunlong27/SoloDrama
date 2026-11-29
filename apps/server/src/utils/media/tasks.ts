@@ -388,6 +388,7 @@ async function execute(task: MediaTask, resume: boolean) {
       await persist(task);
     });
   } catch (cause) {
+    console.error("媒体任务异常", cause);
     try {
       await locked(task.key, async () => {
         if (record.state !== "running") return;
@@ -399,7 +400,9 @@ async function execute(task: MediaTask, resume: boolean) {
           || !!record.checkpoint.files?.length || record.checkpoint.submissionState === "accepted";
         if (!notSubmitted && !taskFailed && !accepted) {
           record.checkpoint.submissionState = "unknown";
-          result.message = "供应商提交结果未知，任务可能已接单或扣费。请先核对供应商任务；不要直接重复提交。";
+          const detail = result.message && result.message !== "供应商提交结果未知，任务可能已接单或扣费。请先核对供应商任务；不要直接重复提交。"
+            ? `（原始错误：${result.message}）` : "";
+          result.message = `供应商提交结果未知，任务可能已接单或扣费。请先核对供应商任务；不要直接重复提交。${detail}`;
         }
         const details = result.data && typeof result.data === "object" ? result.data as Record<string, unknown> : {};
         record.result = {
@@ -637,7 +640,7 @@ export async function wait(cwd: string, taskId: string, owner?: AuthIdentity | n
     signal?.throwIfAborted();
     const result = task.record.result;
     if (task.record.state === "succeeded" && result?.data) return result.data;
-    throw Object.assign(new Error(result?.message ?? "媒体生成失败"), { status: result?.code ?? 500, taskId });
+    throw Object.assign(new Error(result?.message ?? "媒体生成失败"), { status: result?.code ?? 500, taskId, cancelled: task.record.state === "cancelled" });
   } finally { if (abort) signal?.removeEventListener("abort", abort); }
 }
 

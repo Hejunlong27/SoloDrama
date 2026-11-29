@@ -44,14 +44,13 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
   let send: ((event: AgentEvent) => void) | undefined;
   let unregister = () => {};
   const finished = Promise.withResolvers<void>();
-  const close = () => { clearInterval(heartbeat); bridge?.dispose(); questions?.dispose(); controller.abort(); };
-  const stop = () => { controller.abort(new DOMException("已停止生成", "AbortError")); close(); };
-  res.once("close", close);
-  req.once("aborted", close);
-  req.socket.once("close", close);
+  // ACT: 页面刷新、切换面板或短暂断网只关闭实时推送；持续生产任务必须留在服务端继续运行，显式停止仍走 stopAgentRuns。
+  const disconnect = () => { clearInterval(heartbeat); };
+  const stop = () => { controller.abort(new DOMException("已停止生成", "AbortError")); disconnect(); };
+  res.once("close", disconnect);
+  req.once("aborted", disconnect);
+  req.socket.once("close", disconnect);
   try {
-    if (req.aborted || res.destroyed || req.socket.destroyed) close();
-    controller.signal.throwIfAborted();
     const workspace = u.workspace.resolveWorkspace(req, directory);
     const run = { runId, directory: workspace.then(cwd => cwd, () => undefined), abort: stop, finished: finished.promise };
     unregister = u.agent.registerAgentRun(run);
@@ -78,13 +77,13 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     send?.({ type: "error", message: error instanceof Error ? translateError(error) : translateMessage("Agent 运行失败") });
   } finally {
     clearInterval(heartbeat);
-    res.off("close", close);
-    req.off("aborted", close);
-    req.socket.off("close", close);
+    res.off("close", disconnect);
+    req.off("aborted", disconnect);
+    req.socket.off("close", disconnect);
     bridge?.dispose();
     questions?.dispose();
     unregister();
     finished.resolve();
-    if (res.headersSent && !res.writableEnded) res.end();
+    if (res.headersSent && !res.destroyed && !res.writableEnded) res.end();
   }
 });

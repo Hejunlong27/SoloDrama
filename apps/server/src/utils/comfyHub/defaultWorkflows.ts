@@ -1,5 +1,6 @@
 import { parseComfyJsonWithReport } from "@solodrama/providers/comfyWorkflow";
 import type { RuntimeComfyWorkflow } from "./store";
+import pikaSourceWorkflow from "./defaultPikaWorkflow";
 
 const mossSourceWorkflow: Record<string, unknown> = {
   "id": "87ca06ba-464b-4ce1-9f8b-1c0344ca7cfa",
@@ -4891,6 +4892,7 @@ const minimaxSourceWorkflow: Record<string, unknown> = {
   "version": 0.4
 };
 const minimaxParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSourceWorkflow));
+const pikaParsed = parseComfyJsonWithReport(JSON.stringify(pikaSourceWorkflow));
 
 const mossParsed = parseComfyJsonWithReport(JSON.stringify(mossSourceWorkflow));
 
@@ -4931,6 +4933,16 @@ const minimaxMapping = {
   height: ["136", "height"],
   duration: ["132", "value"],
   seed: ["129", "noise_seed"],
+  prefix: ["156", "filename_prefix"],
+};
+
+const pikaMapping = {
+  prompt: ["136", "prompt"],
+  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"]],
+  width: ["136", "width"],
+  height: ["136", "height"],
+  duration: ["132", "value"],
+  seed: ["295", "value"],
   prefix: ["156", "filename_prefix"],
 };
 
@@ -4987,6 +4999,25 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: [],
     sourceType: "local",
     sourceRef: "SoloDrama 默认工作流",
+    version: 1,
+    versions: [],
+    createdAt: seededAt,
+    updatedAt: seededAt,
+  },
+  {
+    id: "7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57",
+    name: "MiniMax H3 短剧视频 Pika 2采（种子锁定版）",
+    description: "MiniMax H3 + Pika 2采参考图生视频工作流。支持提示词、最多 6 张参考图、9:16 竖屏、时长、固定 Seed 和输出前缀；同一部剧使用同一 Seed。",
+    category: "默认工作流",
+    type: "video",
+    format: "ui",
+    apiWorkflow: JSON.stringify(pikaParsed.workflow, null, 2),
+    sourceWorkflow: JSON.stringify(pikaSourceWorkflow, null, 2),
+    mapping: JSON.stringify(pikaMapping, null, 2),
+    requiredNodes: nodeTypes(pikaParsed.workflow),
+    requiredModels: [],
+    sourceType: "local",
+    sourceRef: "用户提供：MiniMax_H3_drama-pika 2采",
     version: 1,
     versions: [],
     createdAt: seededAt,
