@@ -12,6 +12,34 @@ export type { FileHandle } from "node:fs/promises";
 const retryOptions = { timeout: 5000, interval: 100 };
 const useExclusiveRename = process.platform === "win32" && Boolean(process.versions.bun)
   || process.platform === "android" || (process.platform === "linux" && process.env.SOLODRAMA_PLATFORM === "ohos");
+const linkFallbackCodes = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP"]);
+
+async function commitExclusive(temporary: string, path: string) {
+  try { await promises.link(temporary, path); }
+  catch (error) {
+    if (!linkFallbackCodes.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    // ACT: WebDAV/FUSE volumes may reject hard links. Keep the exclusive check, then publish with rename.
+    const existing = await promises.lstat(path).catch((cause: NodeJS.ErrnoException) => {
+      if (cause.code === "ENOENT") return null;
+      throw cause;
+    });
+    if (existing) throw Object.assign(new Error("EEXIST: target already exists: " + path), { code: "EEXIST", path });
+    await stubborn.retry.rename(retryOptions)(temporary, path);
+  }
+}
+
+function commitExclusiveSync(temporary: string, path: string) {
+  try { native.linkSync(temporary, path); }
+  catch (error) {
+    if (!linkFallbackCodes.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    let existing = true;
+    try { native.lstatSync(path); }
+    catch (cause) { if ((cause as NodeJS.ErrnoException).code === "ENOENT") existing = false; else throw cause; }
+    if (existing) throw Object.assign(new Error("EEXIST: target already exists: " + path), { code: "EEXIST", path });
+    stubborn.retry.renameSync(retryOptions)(temporary, path);
+  }
+}
+
 
 // 元数据查询不持有长期句柄；保留标准 API 的重载和错误语义。
 export const access = promises.access;
@@ -165,7 +193,7 @@ export async function writeAtomic(path: string, content: string | Uint8Array, op
       }
       if (options.exclusive) {
         if (useExclusiveRename) require("./renameExclusive.ts").renameExclusive(temporary, path);
-        else await promises.link(temporary, path);
+        else await commitExclusive(temporary, path);
       }
       else await stubborn.retry.rename(retryOptions)(temporary, path);
     } finally {
@@ -197,7 +225,7 @@ export function writeAtomicSync(path: string, content: string | Uint8Array, opti
       }
       if (options.exclusive) {
         if (useExclusiveRename) require("./renameExclusive.ts").renameExclusive(temporary, path);
-        else native.linkSync(temporary, path);
+        else commitExclusiveSync(temporary, path);
       }
       else stubborn.retry.renameSync(retryOptions)(temporary, path);
     } finally {
