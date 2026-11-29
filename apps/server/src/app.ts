@@ -141,6 +141,7 @@ export async function createApp({
   if (dataDirectory && skillsRoot) await initializePlugins(resolve(dataDirectory, "skills"), skillsRoot, undefined, builtinRevision);
   if (dataDirectory && agentsRoot) await initializePlugins(resolve(dataDirectory, "agents"), agentsRoot);
   const app = express();
+  app.set("trust proxy", 1);
   if (!!basicAuthUser !== !!basicAuthPassword) throw new Error("基础认证用户名和密码必须同时设置");
   if (basicAuthUser && basicAuthPassword) {
     const expected = Buffer.from(`Basic ${Buffer.from(`${basicAuthUser}:${basicAuthPassword}`).toString("base64")}`);
