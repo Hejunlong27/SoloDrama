@@ -1,0 +1,152 @@
+import { z } from "zod";
+
+const relativePath = z.string().trim().min(1).max(4096).refine(value => {
+  const normalized = value.replaceAll("\\", "/");
+  return !normalized.startsWith("/") && !/^[a-z][a-z\d+.-]*:/i.test(normalized) && !normalized.split("/").includes("..");
+}, "必须使用工作区内的相对路径");
+
+const modelKey = z.string().trim().min(1).max(512).describe("providerId::modelId；也接受可唯一匹配的 modelId");
+const prompt = z.string().max(100000);
+
+export const languageSchema = z.enum(["en", "es"]);
+export const videoModeSchema = z.enum(["firstFrame", "firstLastFrame", "imageReferences", "text"]);
+
+export const batchConfigSchema = z.strictObject({
+  themeId: z.string().trim().min(1).max(128),
+  language: languageSchema.describe("en 为英语，es 为拉美西语"),
+  dramaCount: z.number().int().min(1).max(100).default(30),
+  episodesPerDrama: z.number().int().min(1).max(100).default(30),
+  episodeSeconds: z.number().int().min(15).max(600).default(60),
+  shotsPerEpisode: z.number().int().min(4).max(60).default(12),
+  outputDirectory: relativePath.default("tiktokDramaCenter"),
+  textToImageModel: modelKey,
+  imageEditModel: modelKey,
+  videoModel: modelKey,
+  videoMode: videoModeSchema.default("firstFrame"),
+  videoDuration: z.number().positive().max(60).default(5),
+  videoRatio: z.string().trim().min(1).max(32).default("9:16"),
+  videoResolution: z.string().trim().max(32).optional(),
+  width: z.number().int().min(240).max(7680).default(1080),
+  height: z.number().int().min(240).max(7680).default(1920),
+  fps: z.number().int().min(1).max(120).default(30),
+  concurrency: z.number().int().min(1).max(32).default(2),
+  instanceIds: z.array(z.string().trim().min(1).max(128)).max(64).default([]),
+  signedRightsPath: relativePath.optional(),
+  fontPath: z.string().trim().max(4096).optional(),
+});
+
+export const dramaCharacterSchema = z.strictObject({
+  key: z.string().trim().min(1).max(96),
+  name: z.string().trim().min(1).max(200),
+  role: z.string().trim().max(500).default(""),
+  basePrompt: prompt,
+  negativePrompt: prompt.default(""),
+  sheetPrompt: prompt.default(""),
+});
+
+export const dramaLocationSchema = z.strictObject({
+  key: z.string().trim().min(1).max(96),
+  name: z.string().trim().min(1).max(200),
+  prompt: prompt,
+  negativePrompt: prompt.default(""),
+});
+
+export const dramaPropSchema = z.strictObject({
+  key: z.string().trim().min(1).max(96),
+  name: z.string().trim().min(1).max(200),
+  prompt: prompt,
+  negativePrompt: prompt.default(""),
+});
+
+export const dramaShotSchema = z.strictObject({
+  number: z.number().int().positive(),
+  duration: z.number().positive().max(60),
+  prompt: prompt,
+  negativePrompt: prompt.default(""),
+  dialogue: z.string().max(20000).default(""),
+  subtitle: z.string().max(20000).default(""),
+  camera: z.string().max(2000).default(""),
+  action: z.string().max(20000).default(""),
+  characterKeys: z.array(z.string().trim().min(1).max(96)).max(24).default([]),
+  locationKey: z.string().trim().max(96).optional(),
+  propKeys: z.array(z.string().trim().min(1).max(96)).max(24).default([]),
+});
+
+export const dramaEpisodeSchema = z.strictObject({
+  number: z.number().int().positive(),
+  title: z.string().trim().min(1).max(200),
+  synopsis: z.string().max(20000).default(""),
+  script: z.string().max(2000000).default(""),
+  shots: z.array(dramaShotSchema).min(1).max(200),
+});
+
+export const dramaPlanSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  slug: z.string().trim().max(120).optional(),
+  logline: z.string().max(10000).default(""),
+  synopsis: z.string().max(100000).default(""),
+  audience: z.string().max(10000).default(""),
+  stylePrompt: z.string().max(10000).default(""),
+  coverPrompt: z.string().max(10000).default(""),
+  coverTitle: z.string().trim().min(1).max(120),
+  coverSubtitle: z.string().trim().max(240).default(""),
+  descriptionShort: z.string().max(10000).default(""),
+  descriptionMedium: z.string().max(30000).default(""),
+  descriptionLong: z.string().max(100000).default(""),
+  tags: z.array(z.string().trim().min(1).max(100)).max(100).default([]),
+  aigcDisclosure: z.string().max(2000).default("AI-generated content. Characters and events are fictional."),
+  characters: z.array(dramaCharacterSchema).min(1).max(80),
+  locations: z.array(dramaLocationSchema).min(1).max(120),
+  props: z.array(dramaPropSchema).max(200).default([]),
+  episodes: z.array(dramaEpisodeSchema).min(1).max(100),
+});
+
+export const documentEntrySchema = z.strictObject({
+  path: relativePath,
+  content: z.string().max(4000000),
+});
+
+export const dramaJobSchema = z.object({
+  index: z.number().int().positive(),
+  id: z.uuid(),
+  title: z.string().max(200).default(""),
+  slug: z.string().max(120).default(""),
+  directory: relativePath,
+  status: z.enum(["pending", "planning", "generating", "assembling", "packaging", "delivered", "failed"]).default("pending"),
+  planPath: relativePath.optional(),
+  error: z.string().max(10000).optional(),
+  startedAt: z.number().finite().nonnegative().optional(),
+  deliveredAt: z.number().finite().nonnegative().optional(),
+  updatedAt: z.number().finite().nonnegative(),
+});
+
+export const batchStateSchema = z.object({
+  version: z.literal(1),
+  id: z.uuid(),
+  status: z.enum(["ready", "running", "paused", "completed", "failed"]).default("ready"),
+  config: batchConfigSchema,
+  dramas: z.array(dramaJobSchema),
+  currentIndex: z.number().int().nonnegative().default(0),
+  createdAt: z.number().finite().nonnegative(),
+  updatedAt: z.number().finite().nonnegative(),
+});
+
+export type Language = z.infer<typeof languageSchema>;
+export type VideoMode = z.infer<typeof videoModeSchema>;
+export type BatchConfig = z.infer<typeof batchConfigSchema>;
+export type DramaEpisode = z.infer<typeof dramaEpisodeSchema>;
+export type DramaPlan = z.infer<typeof dramaPlanSchema>;
+export type DramaJob = z.infer<typeof dramaJobSchema>;
+export type BatchState = z.infer<typeof batchStateSchema>;
+export type DocumentEntry = z.infer<typeof documentEntrySchema>;
+
+export function normalizeRelativePath(value: string) {
+  return value.trim().replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
+}
+
+export function safeSlug(value: string) {
+  return value.trim().toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "drama";
+}
+
+
+

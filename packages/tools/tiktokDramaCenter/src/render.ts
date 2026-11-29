@@ -1,0 +1,199 @@
+import { dirname } from "node:path";
+import { writeAtomic } from "@solodrama/file";
+import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
+import type { BatchConfig, DramaEpisode } from "./types";
+
+function escapeFilterPath(path: string) {
+  return path.replaceAll("\\", "/").replaceAll(":", "\\:").replaceAll("'", "\\'");
+}
+
+function wrapText(value: string, width: number) {
+  const paragraphs = value.replaceAll("\r\n", "\n").split("\n");
+  const lines: string[] = [];
+  for (const paragraph of paragraphs) {
+    let line = "";
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      if (!line) line = word;
+      else if (`${line} ${word}`.length <= width) line += ` ${word}`;
+      else {
+        lines.push(line);
+        line = word;
+      }
+    }
+    if (line) lines.push(line);
+  }
+  return lines.join("\n");
+}
+
+function srtTime(seconds: number) {
+  const total = Math.max(0, seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = Math.floor(total % 60);
+  const millis = Math.round((total - Math.floor(total)) * 1000);
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")},${String(millis).padStart(3, "0")}`;
+}
+
+function normalizedDurations(episode: DramaEpisode, targetSeconds: number) {
+  const total = episode.shots.reduce((sum, shot) => sum + shot.duration, 0);
+  const scale = total > 0 ? targetSeconds / total : 1;
+  return episode.shots.map(shot => Math.max(0.2, Number((shot.duration * scale).toFixed(3))));
+}
+
+function makeSrt(episode: DramaEpisode, targetSeconds: number) {
+  let cursor = 0;
+  const blocks: string[] = [];
+  const durations = normalizedDurations(episode, targetSeconds);
+  for (const [index, shot] of episode.shots.entries()) {
+    const duration = durations[index]!;
+    const text = (shot.subtitle || shot.dialogue).trim();
+    if (text) blocks.push(`${blocks.length + 1}\n${srtTime(cursor)} --> ${srtTime(cursor + duration)}\n${text}\n`);
+    cursor += duration;
+  }
+  return blocks.join("\n");
+}
+
+async function ensureTextFile(context: ToolContext, relativePath: string, content: string) {
+  const absolute = await context.resolvePath(relativePath);
+  await context.files.mkdir(dirname(absolute), true);
+  await writeAtomic(absolute, content);
+  return absolute;
+}
+
+async function probeMedia(context: ToolContext, absolutePath: string, signal?: AbortSignal) {
+  let result: Record<string, unknown> | undefined;
+  let failure: Error | undefined;
+  await context.executeFfmpeg({
+    directory: context.cwd,
+    requestId: crypto.randomUUID(),
+    options: { cwd: context.cwd },
+    calls: [{ method: "input", args: [absolutePath] }],
+    operation: { method: "ffprobe", args: [{ options: [], json: true }] },
+  }, event => {
+    if (event.event === "result") result = event.args[0] as Record<string, unknown>;
+    if (event.event === "error") failure = event.args[0] as Error;
+  }, signal);
+  if (failure) throw failure;
+  const format = result?.format && typeof result.format === "object" ? result.format as Record<string, unknown> : {};
+  const streams = Array.isArray(result?.streams) ? result.streams as Record<string, unknown>[] : [];
+  return {
+    duration: Number(format.duration),
+    hasAudio: streams.some(stream => stream.codec_type === "audio"),
+  };
+}
+
+export async function renderEpisode(context: ToolContext, config: BatchConfig, episode: DramaEpisode, clips: string[], outputPath: string, srtPath: string, signal?: AbortSignal) {
+  const clipPaths = await Promise.all(clips.map(path => context.resolvePath(path, true)));
+  const subtitlePath = await context.resolvePath(srtPath);
+  const srt = makeSrt(episode, config.episodeSeconds);
+  await context.files.mkdir(dirname(subtitlePath), true);
+  await writeAtomic(subtitlePath, srt);
+  const absoluteOutput = await context.resolvePath(outputPath);
+  await context.files.mkdir(dirname(absoluteOutput), true);
+  const partial = `${absoluteOutput}.partial.mp4`;
+  await context.files.remove(partial).catch(() => {});
+  const media = await Promise.all(clipPaths.map(path => probeMedia(context, path, signal)));
+  const durations = normalizedDurations(episode, config.episodeSeconds);
+  const calls: { method: string; args: unknown[] }[] = [];
+  clipPaths.forEach(path => calls.push({ method: "input", args: [path] }));
+  const filters: string[] = [];
+  const videoLabels: string[] = [];
+  const audioLabels: string[] = [];
+  for (const [index, path] of clipPaths.entries()) {
+    const duration = durations[index] ?? config.videoDuration;
+    filters.push(`[${index}:v]scale=${config.width}:${config.height}:force_original_aspect_ratio=decrease,pad=${config.width}:${config.height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=${config.fps},setsar=1,tpad=stop_mode=clone:stop_duration=${duration},trim=duration=${duration},setpts=PTS-STARTPTS[v${index}]`);
+    videoLabels.push(`[v${index}]`);
+    if (media[index]?.hasAudio) filters.push(`[${index}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${duration},asetpts=PTS-STARTPTS[a${index}]`);
+    else filters.push(`anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=${duration},asetpts=PTS-STARTPTS[a${index}]`);
+    audioLabels.push(`[a${index}]`);
+  }
+  filters.push(`${videoLabels.join("")}concat=n=${videoLabels.length}:v=1:a=0[basev]`);
+  if (srt.trim()) filters.push(`[basev]subtitles='${escapeFilterPath(subtitlePath)}':force_style='FontName=Arial,FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,MarginV=90,Alignment=2'[outv]`);
+  else filters.push(`[basev]null[outv]`);
+  filters.push(`${audioLabels.join("")}concat=n=${audioLabels.length}:v=0:a=1[outa]`);
+  calls.push({ method: "complexFilter", args: [filters.join(";")] });
+  calls.push({ method: "videoCodec", args: ["libx264"] });
+  calls.push({ method: "audioCodec", args: ["aac"] });
+  calls.push({ method: "outputOptions", args: ["-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-map", "[outv]", "-map", "[outa]", "-shortest"] });
+  calls.push({ method: "output", args: [partial] });
+  let failure: Error | undefined;
+  await context.executeFfmpeg({
+    directory: context.cwd,
+    requestId: crypto.randomUUID(),
+    options: { cwd: context.cwd },
+    calls,
+    operation: { method: "run", args: [] },
+  }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
+  if (failure) throw failure;
+  await context.files.access(partial).catch(() => { throw new Error("FFmpeg 已结束，但没有找到剧集输出文件"); });
+  await context.files.rename(partial, absoluteOutput);
+  return { outputPath: outputPath.replaceAll("\\", "/"), srtPath: srtPath.replaceAll("\\", "/"), duration: durations.reduce((sum, item) => sum + item, 0) };
+}
+
+export async function renderCover(context: ToolContext, config: BatchConfig, backgroundPath: string, title: string, subtitle: string, outputPath: string, signal?: AbortSignal) {
+  const background = await context.resolvePath(backgroundPath, true);
+  const output = await context.resolvePath(outputPath);
+  await context.files.mkdir(dirname(output), true);
+  const titlePath = await ensureTextFile(context, `.solodrama/tiktokDramaCenter/tmp/${crypto.randomUUID()}-title.txt`, wrapText(title, 18));
+  const subtitlePath = await ensureTextFile(context, `.solodrama/tiktokDramaCenter/tmp/${crypto.randomUUID()}-subtitle.txt`, wrapText(subtitle, 30));
+  const font = config.fontPath?.trim() ? `fontfile='${escapeFilterPath(await context.resolvePath(config.fontPath, true).catch(() => config.fontPath!))}'` : "font='Arial'";
+  const filters = [
+    `scale=${config.width}:${config.height}:force_original_aspect_ratio=increase`,
+    `crop=${config.width}:${config.height}`,
+    `drawbox=x=0:y=${Math.round(config.height * 0.58)}:w=iw:h=${Math.round(config.height * 0.36)}:color=black@0.66:t=fill`,
+    `drawtext=${font}:textfile='${escapeFilterPath(titlePath)}':fontcolor=white:fontsize=${Math.max(36, Math.round(config.width * 0.095))}:line_spacing=12:x=(w-text_w)/2:y=${Math.round(config.height * 0.64)}:borderw=4:bordercolor=black@0.75`,
+    `drawtext=${font}:textfile='${escapeFilterPath(subtitlePath)}':fontcolor=#F0E8D8:fontsize=${Math.max(20, Math.round(config.width * 0.040))}:line_spacing=8:x=(w-text_w)/2:y=${Math.round(config.height * 0.80)}:borderw=2:bordercolor=black@0.70`,
+  ];
+  let failure: Error | undefined;
+  await context.executeFfmpeg({
+    directory: context.cwd,
+    requestId: crypto.randomUUID(),
+    options: { cwd: context.cwd },
+    calls: [
+      { method: "input", args: [background] },
+      { method: "videoFilters", args: [filters.join(",")] },
+      { method: "outputOptions", args: ["-frames:v", "1"] },
+      { method: "output", args: [output] },
+    ],
+    operation: { method: "run", args: [] },
+  }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
+  await Promise.all([context.files.remove(titlePath).catch(() => {}), context.files.remove(subtitlePath).catch(() => {})]);
+  if (failure) throw failure;
+  await context.files.access(output).catch(() => { throw new Error("封面合成结束但没有找到输出文件"); });
+  return outputPath.replaceAll("\\", "/");
+}
+
+export async function renderEvidenceBoard(context: ToolContext, resultImagePath: string, prompt: string, title: string, outputPath: string, signal?: AbortSignal) {
+  const image = await context.resolvePath(resultImagePath, true);
+  const output = await context.resolvePath(outputPath);
+  await context.files.mkdir(dirname(output), true);
+  const token = crypto.randomUUID();
+  const titlePath = await ensureTextFile(context, `.solodrama/tiktokDramaCenter/tmp/${token}-evidence-title.txt`, title);
+  const promptPath = await ensureTextFile(context, `.solodrama/tiktokDramaCenter/tmp/${token}-evidence-prompt.txt`, wrapText(prompt, 45));
+  const filters = [
+    `[0:v]scale=960:860:force_original_aspect_ratio=decrease,pad=960:860:(ow-iw)/2:(oh-ih)/2:color=black[img]`,
+    `color=c=#0F1115:s=1920x1080:d=1[bg]`,
+    `[bg][img]overlay=x=900:y=110[board]`,
+    `[board]drawtext=font='Arial':textfile='${escapeFilterPath(titlePath)}':fontcolor=white:fontsize=36:x=60:y=45:borderw=1:bordercolor=black[withTitle]`,
+    `[withTitle]drawtext=font='Arial':textfile='${escapeFilterPath(promptPath)}':fontcolor=#DCE7F5:fontsize=22:line_spacing=9:x=60:y=150:borderw=1:bordercolor=black[outv]`,
+  ];
+  let failure: Error | undefined;
+  await context.executeFfmpeg({
+    directory: context.cwd,
+    requestId: crypto.randomUUID(),
+    options: { cwd: context.cwd },
+    calls: [
+      { method: "input", args: [image] },
+      { method: "complexFilter", args: [filters.join(";")] },
+      { method: "outputOptions", args: ["-frames:v", "1", "-map", "[outv]"] },
+      { method: "output", args: [output] },
+    ],
+    operation: { method: "run", args: [] },
+  }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
+  await Promise.all([context.files.remove(titlePath).catch(() => {}), context.files.remove(promptPath).catch(() => {})]);
+  if (failure) throw failure;
+  await context.files.access(output).catch(() => { throw new Error("AI 生成过程证据图合成结束但没有找到输出文件"); });
+  return outputPath.replaceAll("\\", "/");
+}
+
+

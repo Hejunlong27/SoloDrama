@@ -963,6 +963,18 @@
         "@solodrama/tools-scaffold": "workspace:*",
       },
     },
+    "packages/tools/tiktokDramaCenter": {
+      "name": "@solodrama/tool-tiktok-drama-center",
+      "version": "1.0.0",
+      "dependencies": {
+        "@solodrama/file": "workspace:*",
+        "fflate": "^0.8.3",
+        "zod": "^4.6.2",
+      },
+      "devDependencies": {
+        "@solodrama/tools-scaffold": "workspace:*",
+      },
+    },
     "packages/tools/webFetch": {
       "name": "@solodrama/tool-web-fetch",
       "version": "2.0.0",
@@ -1584,6 +1596,8 @@
     "@solodrama/tool-sandbox": ["@solodrama/tool-sandbox@workspace:packages/tools/sandbox"],
 
     "@solodrama/tool-skill-operator": ["@solodrama/tool-skill-operator@workspace:packages/tools/skillOperator"],
+
+    "@solodrama/tool-tiktok-drama-center": ["@solodrama/tool-tiktok-drama-center@workspace:packages/tools/tiktokDramaCenter"],
 
     "@solodrama/tool-web-fetch": ["@solodrama/tool-web-fetch@workspace:packages/tools/webFetch"],
 

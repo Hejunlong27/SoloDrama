@@ -1,0 +1,13 @@
+{
+  "name": "@solodrama/tool-tiktok-drama-center",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "bun build.ts", "typecheck": "tsc" },
+  "dependencies": {
+    "@solodrama/file": "workspace:*",
+    "fflate": "^0.8.3",
+    "zod": "^4.6.2"
+  },
+  "devDependencies": { "@solodrama/tools-scaffold": "workspace:*" }
+}
