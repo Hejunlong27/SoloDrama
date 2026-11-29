@@ -4,7 +4,10 @@ import config from "../../../electrobun.config";
 
 const startTime = Date.now();
 const realPort = Number(process.env.SOLODRAMA_SERVER_PORT || 3000);
+const authUser = process.env.SOLODRAMA_BASIC_AUTH_USER ?? "";
+const authPassword = process.env.SOLODRAMA_BASIC_AUTH_PASSWORD ?? "";
 if (!Number.isInteger(realPort) || realPort < 1 || realPort > 65535) throw new Error("SOLODRAMA_SERVER_PORT 必须是 1–65535 之间的整数");
+if (!!authUser !== !!authPassword) throw new Error("SOLODRAMA_BASIC_AUTH_USER 和 SOLODRAMA_BASIC_AUTH_PASSWORD 必须同时设置");
 // 源码位于 apps/server/src，生产构建位于 build/server，均从文件位置定位根目录。
 const fromSource = import.meta.path.endsWith(".ts");
 const appDirectory = resolve(import.meta.dirname, fromSource ? "../../.." : "../..");
@@ -20,6 +23,8 @@ const app = await createApp({
   // agentsRoot: resolve(appDirectory, "build/agents"),
   providersRoot: resolve(appDirectory, fromSource ? "packages/providers/src" : "build/providers"),
   skillsRoot: resolve(appDirectory, fromSource ? "packages/skills" : "build/skills"),
+  basicAuthUser: authUser,
+  basicAuthPassword: authPassword,
 });
 const { initializeMcpRuntime } = await import("./utils/mcp/runtime");
 

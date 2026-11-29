@@ -1,7 +1,7 @@
 import logger from "morgan";
 import express from "express";
 import cors from "cors";
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { lstat, readFile, readdir, unlink } from "@solodrama/file";
 import type { Request, Response, NextFunction } from "express";
@@ -60,6 +60,8 @@ export async function createApp({
   skillsRoot,
   agentsRoot,
   pluginRevision,
+  basicAuthUser = "",
+  basicAuthPassword = "",
 }: {
   webRoot: string;
   appVersion?: string;
@@ -71,6 +73,8 @@ export async function createApp({
   skillsRoot?: string;
   agentsRoot?: string;
   pluginRevision?: string;
+  basicAuthUser?: string;
+  basicAuthPassword?: string;
 }) {
   // conf 由下方的路由动态加载，必须先确定整个进程共用的数据目录。
   if (dataDirectory) process.env.SOLODRAMA_DATA_DIR = resolve(dataDirectory);
@@ -137,6 +141,20 @@ export async function createApp({
   if (dataDirectory && skillsRoot) await initializePlugins(resolve(dataDirectory, "skills"), skillsRoot, undefined, builtinRevision);
   if (dataDirectory && agentsRoot) await initializePlugins(resolve(dataDirectory, "agents"), agentsRoot);
   const app = express();
+  if (!!basicAuthUser !== !!basicAuthPassword) throw new Error("基础认证用户名和密码必须同时设置");
+  if (basicAuthUser && basicAuthPassword) {
+    const expected = Buffer.from(`Basic ${Buffer.from(`${basicAuthUser}:${basicAuthPassword}`).toString("base64")}`);
+    app.use((request, response, next) => {
+      const actual = Buffer.from(request.headers.authorization ?? "");
+      if (actual.length === expected.length && timingSafeEqual(actual, expected)) {
+        response.locals.cloudAdmin = true;
+        next();
+        return;
+      }
+      response.setHeader("WWW-Authenticate", 'Basic realm="SoloDrama", charset="UTF-8"');
+      response.status(401).send("Authentication required");
+    });
+  }
   app.locals.appVersion = appVersion;
   // ACT: 内置身份取自当前发行包的目录，不依赖作者或安装记录；更新后的同名插件仍属于内置插件。
   app.locals.builtinPlugins = Object.fromEntries(await Promise.all(

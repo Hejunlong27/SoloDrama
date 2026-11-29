@@ -6,11 +6,16 @@ import { getMobileLinkConfig, isMobileLinkRequest } from "@/utils/mobileLink";
 import { getRuntimePlatform } from "@/lib/platform";
 
 export function isLocalHostRequest(req: Request) {
+  if (req.res?.locals.cloudAdmin === true) return true;
   if (isMobileLinkRequest(req) || req.res?.locals.multiTenantWeb || req.res?.locals.multiTenantUser?.role === "user") return false;
   if (conf.get("settings", {}).multiTenantEnabled === true && req.res?.locals.multiTenantUser?.role !== "admin") return false;
   const localAddress = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "") && req.get("x-solodrama-local-client") !== "0";
   const localHost = ["localhost", "127.0.0.1", "[::1]"].includes(req.hostname);
   return localAddress && localHost;
+}
+
+function configuredWorkspaceRoot() {
+  return resolve(process.env.SOLODRAMA_WORKSPACES_DIR || resolve(dirname(conf.path), "workspaces"));
 }
 
 export async function getWorkspaceRoot(req: Request) {
@@ -19,8 +24,16 @@ export async function getWorkspaceRoot(req: Request) {
   if (user?.role === "user" && !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(user.id)) {
     throw Object.assign(new Error("账号工作区身份无效"), { status: 403 });
   }
+  if (!user) {
+    const workspaceRoot = configuredWorkspaceRoot();
+    try { await mkdir(workspaceRoot, { recursive: true, mode: 0o700 }); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    const info = await lstat(workspaceRoot);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw Object.assign(new Error("工作区目录必须是普通目录"), { status: 403 });
+    return realpath(workspaceRoot);
+  }
   let root = await realpath(dirname(conf.path));
-  const parts = user?.role === "user" ? ["multiTenant", "workspaces", user.id] : ["workspaces"];
+  const parts = user.role === "user" ? ["multiTenant", "workspaces", user.id] : [];
   for (const part of parts) {
     const path = resolve(root, part);
     try { await mkdir(path, { mode: 0o700 }); }
@@ -75,7 +88,7 @@ export async function resolveWorkspace(req: Request, path: string) {
     }
   }
 
-  const root = await realpath(resolve(dirname(conf.path), "workspaces")).catch((err: NodeJS.ErrnoException) => {
+  const root = await realpath(configuredWorkspaceRoot()).catch((err: NodeJS.ErrnoException) => {
     if (err.code === "ENOENT") return null;
     throw err;
   });
