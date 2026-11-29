@@ -27,6 +27,7 @@ import { IconSparkles } from "@tabler/icons-vue";
 import { getNodeModelKey, useNodeAi, useNodeModelSelection, useNodeToolsContext, type NodeMediaModel, type NodeMediaValue } from "@solodrama/nodes-scaffold/runtime";
 import { groupNodeModels } from "@solodrama/node-shared/groupNodeModels";
 import modelLabel from "@solodrama/node-shared/modelLabel";
+import { defaultImageRatios, defaultImageSizes } from "@solodrama/node-shared/useModelForm";
 import { showNodeError } from "@solodrama/node-shared/showNodeError";
 import { useImageVariationNode } from "../useImageVariationNode";
 
@@ -51,8 +52,8 @@ const modelsLoading = ref(false);
 const busy = computed(() => props.disabled || generating.value);
 const modelGroups = computed(() => groupNodeModels(models.value));
 const selectedModel = useNodeModelSelection(models, computed({ get: () => props.settings.model, set: value => { props.settings.model = value; } }));
-const sizeOptions = computed(() => selectedModel.value?.imageSizes?.length ? selectedModel.value.imageSizes : ["2K"]);
-const ratioOptions = computed(() => selectedModel.value?.imageRatios?.length ? selectedModel.value.imageRatios : ["16:9"]);
+const sizeOptions = computed(() => selectedModel.value?.imageSizes?.length ? selectedModel.value.imageSizes : defaultImageSizes);
+const ratioOptions = computed(() => selectedModel.value?.imageRatios?.length ? selectedModel.value.imageRatios : defaultImageRatios);
 let generationController: AbortController | undefined;
 let disposed = false;
 let inheritModelConfig = true;

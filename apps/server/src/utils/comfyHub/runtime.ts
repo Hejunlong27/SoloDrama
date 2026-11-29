@@ -3,6 +3,7 @@ import type { ProviderTaskData } from "@solodrama/providers";
 import { assertProviderUrl } from "@/utils/media/providerUrl";
 import { cancelQueuedPrompt, probeInstance, queueLoad, submitWorkflow, uploadImage, waitForResult } from "./connector";
 import { comfyHubStore, type RuntimeComfyInstance, type RuntimeComfyWorkflow } from "./store";
+import { ensureComfyInstance } from "./launcher";
 
 type Target = [string, string] | { nodeId: string; field: string };
 type Mapping = Record<string, unknown> & {
@@ -20,6 +21,7 @@ type Mapping = Record<string, unknown> & {
   extra?: Record<string, Target | Target[]>;
 };
 type HubTaskData = { kind: "solodramaComfyHub"; promptId: string; instanceId: string; baseUrl: string; mediaType: "image" | "video" | "audio"; deadline: number };
+export type ComfyHubGenerationObservation = { imageSlotCount: number; imageCount: number; closedNodeIds: string[] };
 type HubRequest = {
   model: string;
   prompt?: string;
@@ -37,7 +39,7 @@ type HubRequest = {
   other?: Record<string, unknown>;
 };
 
-const healthCache = new Map<string, { expires: number; nodes: Set<string>; online: boolean; queue: number }>();
+const healthCache = new Map<string, { expires: number; nodes: Set<string>; online: boolean; queue: number; error?: string }>();
 
 function targets(value: unknown): Target[] {
   if (value === undefined) return [];
@@ -60,6 +62,42 @@ function applyTarget(workflow: Record<string, unknown>, target: Target, value: u
 function applyTargets(workflow: Record<string, unknown>, targetValue: unknown, value: unknown) {
   for (const target of targets(targetValue)) applyTarget(workflow, target, value);
 }
+function targetNodeId(target: Target) {
+  return Array.isArray(target) ? target[0] : target.nodeId;
+}
+function detachNodeReferences(workflow: Record<string, unknown>, nodeId: string) {
+  for (const node of Object.values(workflow)) {
+    if (!node || typeof node !== "object" || Array.isArray(node)) continue;
+    const inputs = (node as Record<string, unknown>).inputs;
+    if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) continue;
+    for (const [field, value] of Object.entries(inputs)) {
+      if (Array.isArray(value) && value[0] === nodeId) delete (inputs as Record<string, unknown>)[field];
+    }
+  }
+}
+function nodeIsReferenced(workflow: Record<string, unknown>, nodeId: string) {
+  return Object.values(workflow).some(node => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return false;
+    const inputs = (node as Record<string, unknown>).inputs;
+    return !!inputs && typeof inputs === "object" && !Array.isArray(inputs)
+      && Object.values(inputs).some(value => Array.isArray(value) && value[0] === nodeId);
+  });
+}
+function closeUnusedImageSlots(workflow: Record<string, unknown>, slots: Target[], usedCount: number) {
+  const unused = slots.slice(usedCount);
+  for (const target of unused) detachNodeReferences(workflow, targetNodeId(target));
+  const closed: string[] = [];
+  for (const target of unused) {
+    const nodeId = targetNodeId(target);
+    const node = workflow[nodeId];
+    if (!node || typeof node !== "object" || Array.isArray(node) || nodeIsReferenced(workflow, nodeId)) continue;
+    const classType = (node as Record<string, unknown>).class_type;
+    if (typeof classType !== "string" || !/(?:LoadImage|ImageLoader|Load.*Image)/i.test(classType)) continue;
+    delete workflow[nodeId];
+    if (!closed.includes(nodeId)) closed.push(nodeId);
+  }
+  return closed;
+}
 function mappingOf(workflow: RuntimeComfyWorkflow): Mapping {
   try {
     const value: unknown = JSON.parse(workflow.mapping || "{}");
@@ -77,41 +115,67 @@ async function mediaBytes(input: MediaInput, signal: AbortSignal) {
 }
 async function prepareImages(workflow: Record<string, unknown>, mapping: Mapping, inputs: MediaInput[] | undefined, instance: RuntimeComfyInstance, signal: AbortSignal) {
   const slots = targets(mapping.images);
-  if (!slots.length || !inputs?.length) return;
-  for (let index = 0; index < slots.length; index++) {
-    const input = inputs[Math.min(index, inputs.length - 1)]!;
+  const images = inputs ?? [];
+  if (images.length && !slots.length) throw new Error("当前工作流没有配置参考图输入映射");
+  if (images.length > slots.length) throw new Error(`工作流最多支持 ${slots.length} 张参考图，本次收到 ${images.length} 张`);
+  for (let index = 0; index < images.length; index++) {
     signal.throwIfAborted();
-    const media = await mediaBytes(input, signal);
+    const media = await mediaBytes(images[index]!, signal);
     applyTarget(workflow, slots[index]!, await uploadImage(instance, media.data, media.mimeType, media.name));
   }
+  return { imageSlotCount: slots.length, imageCount: images.length, closedNodeIds: closeUnusedImageSlots(workflow, slots, images.length) };
 }
-async function evaluateInstance(instance: RuntimeComfyInstance, requiredNodes: string[]) {
+async function evaluateInstance(instance: RuntimeComfyInstance, requiredNodes: string[], signal?: AbortSignal) {
   const cached = healthCache.get(instance.id);
-  if (cached && cached.expires > Date.now()) return requiredNodes.every(node => cached.nodes.has(node)) ? cached : undefined;
+  if (cached && cached.expires > Date.now()) {
+    return requiredNodes.every(node => cached.nodes.has(node))
+      ? cached
+      : { ...cached, error: `当前实例缺少以下节点：${requiredNodes.filter(node => !cached.nodes.has(node)).join("、")}` };
+  }
   try {
-    const probe = await probeInstance(instance);
-    await comfyHubStore.updateHealth(instance.id, probe.health);
+    const readiness = await ensureComfyInstance(instance, signal);
+    const probe = readiness.probe;
+    if (probe.health.status === "offline") {
+      const value = { expires: Date.now() + 5000, nodes: new Set<string>(), online: false, queue: 0, error: probe.health.error || readiness.launch?.message || "实例离线" };
+      healthCache.set(instance.id, value);
+      return value;
+    }
     const queue = await queueLoad(instance);
-    const value = { expires: Date.now() + 15000, nodes: new Set(probe.nodeNames), online: probe.health.status !== "offline", queue: queue.running + queue.pending };
+    const nodes = new Set(probe.nodeNames);
+    const missing = requiredNodes.filter(node => !nodes.has(node));
+    const value = {
+      expires: Date.now() + 15000,
+      nodes,
+      online: true,
+      queue: queue.running + queue.pending,
+      ...(missing.length ? { error: `当前实例缺少以下节点：${missing.join("、")}` } : {}),
+    };
     healthCache.set(instance.id, value);
-    return requiredNodes.every(node => value.nodes.has(node)) ? value : undefined;
-  } catch {
-    healthCache.set(instance.id, { expires: Date.now() + 5000, nodes: new Set(), online: false, queue: 0 });
-    return undefined;
+    return value;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "实例连接失败";
+    const value = { expires: Date.now() + 5000, nodes: new Set<string>(), online: false, queue: 0, error: message };
+    healthCache.set(instance.id, value);
+    return value;
   }
 }
-async function selectInstance(request: HubRequest, workflow: RuntimeComfyWorkflow) {
+async function selectInstance(request: HubRequest, workflow: RuntimeComfyWorkflow, signal?: AbortSignal) {
   if (workflow.requiredModels.length) throw new Error(`当前实例缺少工作流要求的模型：${workflow.requiredModels.join("、")}`);
   const instances = (await comfyHubStore.listRuntimeInstances()).filter(item => item.enabled);
   const requestedId = typeof request.other?.instanceId === "string" ? request.other.instanceId : "";
   const candidates = requestedId ? instances.filter(item => item.id === requestedId) : instances;
   if (!candidates.length) throw new Error(requestedId ? "指定实例不存在或已禁用" : "没有可用的 ComfyUI 实例");
   const evaluated = [] as { instance: RuntimeComfyInstance; queue: number }[];
+  const failures: { name: string; error: string }[] = [];
   for (const instance of candidates) {
-    const value = await evaluateInstance(instance, workflow.requiredNodes);
-    if (value?.online) evaluated.push({ instance, queue: value.queue });
+    const value = await evaluateInstance(instance, workflow.requiredNodes, signal);
+    if (value?.online && !value.error) evaluated.push({ instance, queue: value.queue });
+    else failures.push({ name: instance.name, error: value?.error || "实例离线" });
   }
-  if (!evaluated.length) throw new Error(`当前实例缺少以下节点，无法运行该工作流：${workflow.requiredNodes.join("、") || "实例离线"}`);
+  if (!evaluated.length) {
+    const failure = failures.sort((left, right) => Number(right.error.includes("启动")) - Number(left.error.includes("启动")))[0];
+    throw new Error(failure ? `ComfyUI 实例“${failure.name}”不可用：${failure.error}` : `当前实例缺少以下节点，无法运行该工作流：${workflow.requiredNodes.join("、") || "实例离线"}`);
+  }
   evaluated.sort((left, right) => right.instance.priority - left.instance.priority || left.queue - right.queue || left.instance.name.localeCompare(right.instance.name));
   return evaluated[0]!.instance;
 }
@@ -134,6 +198,10 @@ function buildWorkflow(workflow: RuntimeComfyWorkflow, request: HubRequest, inst
   const steps = Number(request.other?.steps);
   if (Number.isFinite(steps) && steps > 0) applyTargets(parsed, mapping.steps, Math.round(steps));
   applyTargets(parsed, mapping.prefix, `solodrama_${Date.now().toString(36)}`);
+  if (request.size && mapping.size) {
+    const numeric = Number(request.size);
+    applyTargets(parsed, mapping.size, Number.isFinite(numeric) ? numeric : request.size);
+  }
   if (request.size && mapping.width && mapping.height) {
     const match = /^(\d+)x(\d+)$/i.exec(request.size);
     if (match) { applyTarget(parsed, targets(mapping.width)[0]!, Number(match[1])); applyTarget(parsed, targets(mapping.height)[0]!, Number(match[2])); }
@@ -142,16 +210,17 @@ function buildWorkflow(workflow: RuntimeComfyWorkflow, request: HubRequest, inst
   return { workflow: parsed, mapping, images: request.images?.length ? request.images : request.firstFrame ? [request.firstFrame, ...(request.lastFrame ? [request.lastFrame] : [])] : [] };
 }
 
-export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskData) => Promise<void>) {
+export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskData) => Promise<void>, observe?: (observation: ComfyHubGenerationObservation) => void) {
   return {
     async generate(mediaType: "image" | "video" | "audio", input: Record<string, unknown>, signal?: AbortSignal) {
       const request = input as HubRequest;
       const workflow = await comfyHubStore.getWorkflow(request.model, typeof request.other?.workflowVersion === "number" ? request.other.workflowVersion : undefined);
-      const selected = await selectInstance(request, workflow);
-      const deadline = Date.now() + Math.max(1, Number(request.other?.timeoutMinutes) || 30) * 60000;
-      const prepared = buildWorkflow(workflow, request, selected, signal ?? new AbortController().signal);
       const activeSignal = signal ?? new AbortController().signal;
-      await prepareImages(prepared.workflow, prepared.mapping, prepared.images, selected, activeSignal);
+      const selected = await selectInstance(request, workflow, activeSignal);
+      const deadline = Date.now() + Math.max(1, Number(request.other?.timeoutMinutes) || 30) * 60000;
+      const prepared = buildWorkflow(workflow, request, selected, activeSignal);
+      const imagePlan = await prepareImages(prepared.workflow, prepared.mapping, prepared.images, selected, activeSignal);
+      observe?.(imagePlan);
       let promptId = "";
       const taskData: HubTaskData = { kind: "solodramaComfyHub", promptId: "", instanceId: selected.id, baseUrl: selected.endpoint, mediaType, deadline };
       try {

@@ -20,10 +20,10 @@
         :class="handle.edge"
         role="separator"
         :aria-label="handle.label"
-        :aria-orientation="handle.edge === 'bottom' ? 'horizontal' : 'vertical'"
-        :aria-valuemin="Math.min(handle.edge === 'bottom' ? 240 : 320, resizeLimit(handle.edge))"
-        :aria-valuemax="resizeLimit(handle.edge)"
-        :aria-valuenow="handle.edge === 'bottom' ? height : width"
+        :aria-orientation="handle.edge === 'top' || handle.edge === 'bottom' ? 'horizontal' : handle.edge === 'left' || handle.edge === 'right' ? 'vertical' : undefined"
+        :aria-valuemin="handle.edge.includes('Top') || handle.edge.includes('Bottom') ? minimumHeight() : minimumWidth()"
+        :aria-valuemax="handle.edge.includes('Top') || handle.edge.includes('Bottom') ? viewport.height - gap * 2 : maxWidth"
+        :aria-valuenow="handle.edge.includes('Top') || handle.edge.includes('Bottom') ? height : width"
         tabindex="0"
         @pointerdown.stop="startInteraction($event, handle.edge)"
         @keydown="resizeWithKeyboard($event, handle.edge)" />
@@ -61,18 +61,18 @@ const preferredHeight = ref<number>();
 const height = computed(() =>
   docked.value ? viewport.height : Math.min(preferredHeight.value ?? viewport.height * 0.8, viewport.height - gap.value * 2)
 );
-const resizeHandles = computed(
-  () =>
-    [
+const resizeHandles = computed<{ edge: ResizeEdge; label: string }[]>(() => docked.value
+  ? [{ edge: "left", label: "从左侧调整对话宽度" }]
+  : [
+      { edge: "topLeft", label: "从左上角调整对话大小" },
+      { edge: "top", label: "从上方调整对话高度" },
+      { edge: "topRight", label: "从右上角调整对话大小" },
+      { edge: "right", label: "从右侧调整对话宽度" },
+      { edge: "bottomRight", label: "从右下角调整对话大小" },
+      { edge: "bottom", label: "从下方调整对话高度" },
+      { edge: "bottomLeft", label: "从左下角调整对话大小" },
       { edge: "left", label: "从左侧调整对话宽度" },
-      ...(docked.value
-        ? []
-        : [
-            { edge: "right", label: "从右侧调整对话宽度" },
-            { edge: "bottom", label: "从下方调整对话高度" },
-          ]),
-    ] as { edge: ResizeEdge; label: string }[]
-);
+    ]);
 const right = ref(15);
 const bottom = ref(15);
 const left = computed(() => Math.max(gap.value, Math.min(viewport.width - width.value - right.value, viewport.width - gap.value - width.value)));
@@ -91,46 +91,80 @@ const interaction = shallowRef<{
   y: number;
   left: number;
   top: number;
-  right: number;
   width: number;
   height: number;
 }>();
-type ResizeEdge = "left" | "right" | "bottom";
+type ResizeEdge = "left" | "right" | "top" | "bottom" | "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
+
+function clamp(value: number, minimum: number, maximum: number) {
+  return Math.min(Math.max(value, minimum), Math.max(minimum, maximum));
+}
+
+function minimumWidth() {
+  return Math.min(320, maxWidth.value);
+}
+
+function minimumHeight() {
+  return Math.min(240, viewport.height - gap.value * 2);
+}
 
 function movePanel(x: number, y: number) {
-  right.value = viewport.width - width.value - Math.max(gap.value, Math.min(x, viewport.width - gap.value - width.value));
-  bottom.value = viewport.height - height.value - Math.max(gap.value, Math.min(y, viewport.height - gap.value - height.value));
+  right.value = viewport.width - width.value - clamp(x, gap.value, viewport.width - gap.value - width.value);
+  bottom.value = viewport.height - height.value - clamp(y, gap.value, viewport.height - gap.value - height.value);
 }
 
-function resizeAnchor(edge: ResizeEdge) {
-  if (docked.value) return viewport.width;
-  return edge === "left" ? left.value + width.value : edge === "right" ? left.value : top.value;
+function applyPanelBounds(nextLeft: number, nextTop: number, nextWidth: number, nextHeight: number) {
+  preferredWidth.value = nextWidth;
+  right.value = viewport.width - nextLeft - nextWidth;
+  if (docked.value) return;
+  preferredHeight.value = nextHeight;
+  bottom.value = viewport.height - nextTop - nextHeight;
 }
 
-function resizeLimit(edge: ResizeEdge, anchor = resizeAnchor(edge)) {
-  if (edge === "left") return Math.min(maxWidth.value, anchor - (docked.value ? 0 : gap.value));
-  return Math.max(0, (edge === "right" ? viewport.width : viewport.height) - gap.value - anchor);
-}
+function resizeFromBounds(edge: ResizeEdge, bounds: { left: number; top: number; width: number; height: number }, dx: number, dy: number) {
+  const startRight = bounds.left + bounds.width;
+  const startBottom = bounds.top + bounds.height;
+  let nextLeft = bounds.left;
+  let nextTop = bounds.top;
+  let nextWidth = bounds.width;
+  let nextHeight = bounds.height;
 
-function resizePanel(edge: ResizeEdge, value: number, anchor = resizeAnchor(edge)) {
-  const x = left.value;
-  const y = top.value;
-  const limit = resizeLimit(edge, anchor);
-  const size = Math.min(limit, Math.max(Math.min(edge === "bottom" ? 240 : 320, limit), value));
-  if (edge === "bottom") preferredHeight.value = size;
-  else preferredWidth.value = size;
-  if (!docked.value) movePanel(edge === "left" ? anchor - width.value : edge === "right" ? anchor : x, edge === "bottom" ? anchor : y);
+  const edgeName = edge.toLowerCase();
+  if (edgeName.includes("left")) {
+    nextWidth = clamp(bounds.width - dx, minimumWidth(), Math.min(maxWidth.value, startRight - gap.value));
+    nextLeft = startRight - nextWidth;
+    if (docked.value) nextLeft = viewport.width - nextWidth;
+  } else if (edgeName.includes("right")) {
+    nextWidth = clamp(bounds.width + dx, minimumWidth(), viewport.width - gap.value - bounds.left);
+  }
+
+  if (!docked.value) {
+    if (edgeName.includes("top")) {
+      nextHeight = clamp(bounds.height - dy, minimumHeight(), startBottom - gap.value);
+      nextTop = startBottom - nextHeight;
+    } else if (edgeName.includes("bottom")) {
+      nextHeight = clamp(bounds.height + dy, minimumHeight(), viewport.height - gap.value - bounds.top);
+    }
+  }
+
+  applyPanelBounds(nextLeft, nextTop, nextWidth, nextHeight);
 }
 
 function resizeWithKeyboard(event: KeyboardEvent, edge: ResizeEdge) {
-  const keys = edge === "bottom" ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
-  const direction = keys.indexOf(event.key);
-  if (direction < 0) return;
+  let dx = 0;
+  let dy = 0;
+  if (edge.toLowerCase().includes("Left".toLowerCase()) && event.key === "ArrowLeft") dx = -16;
+  if (edge.toLowerCase().includes("Left".toLowerCase()) && event.key === "ArrowRight") dx = 16;
+  if (edge.toLowerCase().includes("Right".toLowerCase()) && event.key === "ArrowRight") dx = 16;
+  if (edge.toLowerCase().includes("Right".toLowerCase()) && event.key === "ArrowLeft") dx = -16;
+  if (edge.toLowerCase().includes("Top".toLowerCase()) && event.key === "ArrowUp") dy = -16;
+  if (edge.toLowerCase().includes("Top".toLowerCase()) && event.key === "ArrowDown") dy = 16;
+  if (edge.toLowerCase().includes("Bottom".toLowerCase()) && event.key === "ArrowDown") dy = 16;
+  if (edge.toLowerCase().includes("Bottom".toLowerCase()) && event.key === "ArrowUp") dy = -16;
+  if (!dx && !dy) return;
   event.preventDefault();
-  const delta = (direction === 0 ? -16 : 16) * (edge === "left" ? -1 : 1);
-  resizePanel(edge, (edge === "bottom" ? height.value : width.value) + delta);
+  resizeFromBounds(edge, { left: left.value, top: top.value, width: width.value, height: height.value }, dx, dy);
 }
-
 function startMenuMove(event: PointerEvent) {
   const target = event.target as HTMLElement;
   if (!target.closest(".agentMenu") || target.closest("button, input, textarea, select, a, [contenteditable], .el-input, .conversationTitle")) return;
@@ -150,7 +184,6 @@ function startInteraction(event: PointerEvent, mode: "move" | ResizeEdge) {
     y: event.clientY,
     left: left.value,
     top: top.value,
-    right: docked.value ? viewport.width : left.value + width.value,
     width: width.value,
     height: height.value,
   };
@@ -159,10 +192,10 @@ function startInteraction(event: PointerEvent, mode: "move" | ResizeEdge) {
 function moveInteraction(event: PointerEvent) {
   const current = interaction.value;
   if (!current || current.pointerId !== event.pointerId) return;
-  if (current.mode === "move") movePanel(current.left + event.clientX - current.x, current.top + event.clientY - current.y);
-  else if (current.mode === "left") resizePanel("left", current.width + current.x - event.clientX, current.right);
-  else if (current.mode === "right") resizePanel("right", current.width + event.clientX - current.x, current.left);
-  else resizePanel("bottom", current.height + event.clientY - current.y, current.top);
+  const dx = event.clientX - current.x;
+  const dy = event.clientY - current.y;
+  if (current.mode === "move") movePanel(current.left + dx, current.top + dy);
+  else resizeFromBounds(current.mode, current, dx, dy);
 }
 
 function stopInteraction(event?: PointerEvent) {
@@ -229,35 +262,67 @@ onBeforeUnmount(() => {
 
   .resizeHandle {
     position: absolute;
-    z-index: 1;
+    z-index: 4;
     touch-action: none;
+    opacity: 0;
+    transition: opacity .14s ease, background .14s ease;
 
     &.left,
     &.right {
-      top: 0;
-      bottom: 5px;
-      width: 5px;
+      top: 10px;
+      bottom: 10px;
+      width: 7px;
       cursor: ew-resize;
     }
-
-    &.left {
-      left: 0;
-    }
-    &.right {
-      right: 0;
-    }
+    &.top,
     &.bottom {
-      right: 0;
-      bottom: 0;
-      left: 0;
-      height: 5px;
+      right: 10px;
+      left: 10px;
+      height: 7px;
       cursor: ns-resize;
     }
+    &.left { left: -1px; }
+    &.right { right: -1px; }
+    &.top { top: -1px; }
+    &.bottom { bottom: -1px; }
+    &.topLeft,
+    &.topRight,
+    &.bottomLeft,
+    &.bottomRight {
+      z-index: 5;
+      width: 16px;
+      height: 16px;
+      opacity: .55;
+    }
+    &.topLeft { top: -1px; left: -1px; cursor: nwse-resize; }
+    &.topRight { top: -1px; right: -1px; cursor: nesw-resize; }
+    &.bottomLeft { bottom: -1px; left: -1px; cursor: nesw-resize; }
+    &.bottomRight { right: -1px; bottom: -1px; cursor: nwse-resize; }
+
+    &.topLeft::after,
+    &.topRight::after,
+    &.bottomLeft::after,
+    &.bottomRight::after {
+      content: "";
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border: 1px solid var(--el-text-color-placeholder);
+      opacity: .8;
+    }
+    &.topLeft::after { top: 3px; left: 3px; border-right: 0; border-bottom: 0; }
+    &.topRight::after { top: 3px; right: 3px; border-left: 0; border-bottom: 0; }
+    &.bottomLeft::after { bottom: 3px; left: 3px; border-top: 0; border-right: 0; }
+    &.bottomRight::after { right: 3px; bottom: 3px; border-top: 0; border-left: 0; }
 
     &:hover,
     &:focus-visible {
+      opacity: 1;
       background: var(--el-color-primary-light-5);
+      &::after { border-color: var(--el-color-primary); }
     }
   }
+  &:hover .resizeHandle { opacity: .72; }
+  &:hover .resizeHandle:hover { opacity: 1; }
 }
 </style>

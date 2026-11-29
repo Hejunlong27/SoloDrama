@@ -1,5 +1,26 @@
 <template>
   <div class="providerList">
+    <header class="providerHubHeader">
+      <div>
+        <p class="eyebrow">GENERATION SOURCES</p>
+        <h3>生成能力</h3>
+        <p>先选择能力类型，再连接对应的 Provider。ComfyUI 侧只需要工作流，闭源模型侧只需要 API 凭据。</p>
+      </div>
+      <div class="providerFamilyTabs" role="tablist" aria-label="生成能力类型">
+        <button type="button" :class="{ active: providerFamily === 'all' }" @click="providerFamily = 'all'">全部 <span>{{ providers.length }}</span></button>
+        <button type="button" :class="{ active: providerFamily === 'comfyui' }" @click="providerFamily = 'comfyui'">ComfyUI <span>{{ comfyProviderCount }}</span></button>
+        <button type="button" :class="{ active: providerFamily === 'closed' }" @click="providerFamily = 'closed'">闭源 API <span>{{ closedProviderCount }}</span></button>
+      </div>
+    </header>
+    <div v-if="providerFamily !== 'closed'" class="providerGuide">
+      <div>
+        <strong>{{ providerFamily === 'all' ? 'ComfyUI 工作流优先' : '直接运行工作流' }}</strong>
+        <span>本地和云端 ComfyUI 实例会在提交时静默探测；这里只保留工作流 Provider。旧版直连配置仅在排障或迁移时展开。</span>
+      </div>
+      <el-button v-if="legacyProviderCount" text @click="legacyExpanded = !legacyExpanded">
+        {{ legacyExpanded ? '收起兼容配置' : `展开兼容配置 ${legacyProviderCount}` }}
+      </el-button>
+    </div>
     <div class="itemList">
       <el-card v-for="item in visibleProviders" :key="item.fileName" class="providerItem" shadow="never">
         <div class="providerHeader">
@@ -16,6 +37,7 @@
         <el-alert v-if="item.loadError" :title="item.loadError" type="error" :closable="false" showIcon />
         <div class="providerFooter">
           <div class="providerMeta">
+            <el-tag size="small" :type="providerFamilyOf(item) === 'comfyui' ? 'primary' : 'warning'" effect="plain">{{ providerFamilyLabel(item) }}</el-tag>
             <el-tag v-if="item.version" size="small" type="info" effect="plain">v{{ item.version }}</el-tag>
             <el-text size="small" type="info">{{ item.models.length }} 个模型</el-text>
           </div>
@@ -53,7 +75,27 @@ defineProps<{ visible?: boolean }>();
 const mediaProviderDialog = shallowRef<Component>();
 const editProviderDialog = shallowRef<Component>();
 const providers = ref<MediaProvider[]>([]);
-const visibleProviders = computed(() => providers.value);
+type ProviderFamily = "all" | "comfyui" | "closed";
+const providerFamily = ref<ProviderFamily>("comfyui");
+const workflowProviderIds = new Set(["solodramaComfyHub", "solodramaRunningHub"]);
+const legacyProviderIds = new Set(["solodramaComfy", "solodramaComfyCloud"]);
+const comfyProviderIds = new Set([...workflowProviderIds, ...legacyProviderIds]);
+const legacyExpanded = ref(false);
+function providerFamilyOf(provider: MediaProvider): Exclude<ProviderFamily, "all"> {
+  return comfyProviderIds.has(provider.id) || provider.label.toLowerCase().includes("comfyui") ? "comfyui" : "closed";
+}
+function providerFamilyLabel(provider: MediaProvider) {
+  if (workflowProviderIds.has(provider.id)) return "ComfyUI / 工作流";
+  if (legacyProviderIds.has(provider.id)) return "旧版 ComfyUI 直连";
+  return "闭源模型 API";
+}
+const comfyProviderCount = computed(() => providers.value.filter(provider => providerFamilyOf(provider) === "comfyui").length);
+const closedProviderCount = computed(() => providers.value.filter(provider => providerFamilyOf(provider) === "closed").length);
+const legacyProviderCount = computed(() => providers.value.filter(provider => legacyProviderIds.has(provider.id)).length);
+const visibleProviders = computed(() => {
+  const familyProviders = providerFamily.value === "all" ? providers.value : providers.value.filter(provider => providerFamilyOf(provider) === providerFamily.value);
+  return providerFamily.value === "comfyui" && !legacyExpanded.value ? familyProviders.filter(provider => !legacyProviderIds.has(provider.id)) : familyProviders;
+});
 const providerDialogVisible = ref(false);
 const editorVisible = ref(false);
 const addMode = ref<"builtin" | "custom">("builtin");

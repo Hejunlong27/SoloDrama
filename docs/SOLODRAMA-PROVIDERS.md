@@ -122,11 +122,15 @@ POST /api/providers/diagnostics/run
 
 ## 云端 ComfyUI Hub
 
-“设置 → 云端算力中心”提供平台无关的 ComfyUI 实例管理：
+“设置 → 云端算力中心”采用“两阶段连接流程”，平台无关：
+
+1. 连接探测：检查 system stats、节点、队列、features 和 WebSocket。
+2. 工作流调试：在已探测实例上真实提交已保存的 API Workflow，验证提示词、Seed、尺寸和参考图注入，并查看 prompt_id、耗时和输出。
+
+正式生成仍交给现有 Task Runtime；调试结果不写入项目 Asset/Take。
 
 - 同一 Connector 支持任意兼容 ComfyUI 标准 API 的本地、局域网和云端实例。
 - 实例 Token 与自定义 Header 使用独立 AES-256-GCM 密钥加密。
-- 健康检查覆盖 system stats、节点、队列、features 和 WebSocket。
 - WebSocket 不可用时回退 history 轮询。
 - 工作流库支持本地、HTTP、Git HTTPS 和 S3 兼容预签名 URL。
 - 工作流与实例解耦，自动调度按必需节点、优先级和队列长度选择实例。

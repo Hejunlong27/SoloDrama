@@ -1,16 +1,29 @@
 <template>
-  <section class="cloudCompute" aria-label="云端算力中心">
+  <section class="cloudCompute" aria-label="ComfyUI 连接中心">
     <header class="hero">
       <div>
         <span class="eyebrow">UNIFIED COMFYUI RUNTIME</span>
-        <h3>云端算力中心</h3>
-        <p>统一连接本地、局域网和任意兼容 ComfyUI API 的云端实例。平台名称只是标签，不决定协议实现。</p>
+        <h3>ComfyUI 连接中心</h3>
+        <p>直接选择已保存工作流生成图片、视频或音频。SoloDrama 会在提交时静默探测实例并自动选择可用节点，不需要用户先手动测试连接。本地、局域网和云端共用同一流程。</p>
       </div>
-      <el-button type="primary" :icon="IconPlus" @click="openInstance()">添加实例</el-button>
+      <div class="heroActions">
+        <el-button type="primary" :icon="IconUpload" @click="activeTab = 'workflows'; openWorkflowImport()">导入工作流</el-button>
+        <el-button :icon="IconPlus" @click="openInstance()">连接实例（可选）</el-button>
+      </div>
     </header>
 
+    <div class="flowSteps" aria-label="ComfyUI 接入步骤">
+      <button type="button" class="flowStep" :data-active="activeTab === 'instances'" @click="activeTab = 'instances'">
+        <span class="stepNumber">01</span><span><strong>高级诊断（可选）</strong><small>手动排查地址、鉴权、节点、队列和 WebSocket</small></span>
+      </button>
+      <span class="flowLine" />
+      <button type="button" class="flowStep" :data-active="activeTab === 'workflows'" @click="activeTab = 'workflows'">
+        <span class="stepNumber">02</span><span><strong>工作流运行</strong><small>提交时自动静默探测，直接运行已保存 API 工作流</small></span>
+      </button>
+    </div>
+
     <el-tabs v-model="activeTab" class="hubTabs" @tabChange="onTabChange">
-      <el-tab-pane label="算力实例" name="instances">
+      <el-tab-pane label="1. 高级诊断（可选）" name="instances">
         <div class="toolbar">
           <el-text type="info">{{ instances.length }} 个实例 · {{ onlineCount }} 个在线</el-text>
           <el-button :icon="IconRefresh" :loading="loadingInstances" @click="loadInstances">刷新</el-button>
@@ -33,25 +46,29 @@
             </div>
             <div class="cardTags" v-if="item.tags.length"><el-tag v-for="tag in item.tags" :key="tag" size="small">{{ tag }}</el-tag></div>
             <div class="cardActions">
-              <el-button size="small" :icon="IconPlugConnected" :loading="testingId === item.id" @click="test(item.id)">测试连接</el-button>
+              <el-button size="small" :icon="IconPlugConnected" :loading="testingId === item.id" :title="item.autoStart ? '启动实例并检测连接' : '检测连接'" @click="test(item.id)">{{ item.autoStart ? '启动并检测' : '探测可用性' }}</el-button>
               <el-button size="small" :icon="IconEdit" @click="openInstance(item)">编辑</el-button>
               <el-button size="small" :icon="IconTrash" type="danger" plain @click="removeInstance(item)">删除</el-button>
             </div>
-            <div v-if="details[item.id]" class="details">
-              <span>{{ details[item.id]!.nodeCount }} 个节点</span>
-              <span>{{ details[item.id]!.health?.websocket === 'connected' ? 'WebSocket 可用' : 'HTTP 轮询回退' }}</span>
-              <span v-if="details[item.id]!.health?.version">v{{ details[item.id]!.health?.version }}</span>
-              <span v-if="details[item.id]!.health?.queueRunning !== undefined">运行 {{ details[item.id]!.health?.queueRunning }}</span>
-              <span v-if="details[item.id]!.health?.queuePending !== undefined">排队 {{ details[item.id]!.health?.queuePending }}</span>
+            <div v-if="details[item.id]" class="details" :data-status="details[item.id]!.health?.status">
+              <template v-if="details[item.id]!.health?.status !== 'offline'">
+                <span>/system_stats 正常</span><span>{{ details[item.id]!.nodeCount }} 个节点</span><span>{{ details[item.id]!.health?.queuePending !== undefined ? '/queue 正常' : '/queue 未返回' }}</span>
+                <span>{{ details[item.id]!.health?.websocket === 'connected' ? 'WebSocket 可用' : 'HTTP 轮询回退' }}</span>
+                <span v-if="details[item.id]!.health?.version">v{{ details[item.id]!.health?.version }}</span>
+                <span v-if="details[item.id]!.health?.queueRunning !== undefined">运行 {{ details[item.id]!.health?.queueRunning }}</span>
+                <span v-if="details[item.id]!.health?.queuePending !== undefined">排队 {{ details[item.id]!.health?.queuePending }}</span>
+              </template>
+              <span v-else class="failure">连接失败：{{ details[item.id]!.health?.error || '无法连接 ComfyUI' }}</span>
+              <span v-if="details[item.id]!.launch?.started" class="launchOk">实例已自动启动</span>
             </div>
           </article>
           <button type="button" class="addCard" @click="openInstance()"><icon-plus :size="28" /><span>连接新的 ComfyUI 实例</span></button>
         </div>
       </el-tab-pane>
 
-      <el-tab-pane label="工作流库" name="workflows">
+      <el-tab-pane label="2. 工作流运行" name="workflows">
         <div class="toolbar">
-          <el-text type="info">{{ workflows.length }} 个工作流</el-text>
+          <el-text type="info">{{ workflows.length }} 个工作流 · 运行时自动探测并选择实例</el-text>
           <div class="toolbarActions">
             <el-button :icon="IconRefresh" :loading="loadingWorkflows" @click="loadWorkflows">刷新</el-button>
             <el-button type="primary" :icon="IconUpload" @click="openWorkflowImport">导入工作流</el-button>
@@ -67,11 +84,13 @@
             <div class="metaRow"><span>{{ item.nodeCount }} 个节点</span><span>{{ item.format.toUpperCase() }}</span><span>{{ sourceLabel(item.sourceType) }}</span></div>
             <div class="requiredNodes" v-if="item.requiredNodes.length"><el-tag v-for="node in item.requiredNodes.slice(0, 5)" :key="node" size="small" type="info">{{ node }}</el-tag><el-text v-if="item.requiredNodes.length > 5" type="info">+{{ item.requiredNodes.length - 5 }}</el-text></div>
             <div class="verifyRow">
-              <el-select v-model="verifyInstance[item.id]" size="small" placeholder="选择实例检测" clearable>
-                <el-option v-for="instance in instances" :key="instance.id" :label="instance.name" :value="instance.id" />
+              <el-select v-model="verifyInstance[item.id]" size="small" placeholder="选择实例（运行时自动探测）" clearable>
+                <el-option v-for="instance in runnableInstances" :key="instance.id" :label="instance.name" :value="instance.id" />
               </el-select>
-              <el-button size="small" :icon="IconShieldCheck" :disabled="!verifyInstance[item.id]" @click="verify(item.id)">兼容检测</el-button>
+              <el-button size="small" :icon="IconShieldCheck" :disabled="!verifyInstance[item.id]" @click="verify(item.id)">节点检查</el-button>
+              <el-button size="small" type="primary" :icon="IconPlayerPlay" :disabled="!runnableInstances.length" @click="openDebug(item)">运行工作流</el-button>
             </div>
+            <el-alert v-if="!runnableInstances.length" class="stageHint" type="warning" :closable="false" showIcon title="请先添加并启用一个 ComfyUI 实例；运行时会在后台自动探测" />
             <div v-if="compatibility[item.id]" class="compatibility" :data-ok="compatibility[item.id]!.compatible">
               <span v-if="compatibility[item.id]!.compatible">当前实例可运行此工作流</span>
               <span v-else>缺少节点：{{ compatibility[item.id]!.missingNodes.join('、') || '无' }}<template v-if="compatibility[item.id]!.missingModels.length">；缺少模型：{{ compatibility[item.id]!.missingModels.join('、') }}</template></span>
@@ -118,13 +137,19 @@
     </el-tabs>
 
     <el-dialog v-model="instanceDialog" :title="instanceForm.id ? '编辑 ComfyUI 实例' : '添加 ComfyUI 实例'" width="min(760px, calc(100vw - 32px))" appendToBody>
+      <div class="quickPresetRow">
+        <span>快速模板</span>
+        <button type="button" @click="applyInstancePreset('local')">本地 ComfyUI</button>
+        <button type="button" @click="applyInstancePreset('cloud')">云端镜像</button>
+        <button type="button" @click="applyInstancePreset('custom')">自定义</button>
+      </div>
+      <el-alert class="instanceHint" type="info" :closable="false" showIcon title="本地 ComfyUI 只需确认地址，工作流请在「2. 工作流运行」中导入；云端镜像只需填写 ComfyUI API 地址和 API Key。" />
       <el-form labelPosition="top" :disabled="savingInstance">
         <div class="formGrid">
           <el-form-item label="实例名称" required><el-input v-model="instanceForm.name" maxlength="120" /></el-form-item>
           <el-form-item label="平台标签"><el-input v-model="instanceForm.platformLabel" maxlength="120" placeholder="例如：仙宫云、晨羽、优云智算" /></el-form-item>
         </div>
         <el-form-item label="ComfyUI API 地址" required><el-input v-model="instanceForm.endpoint" dir="ltr" placeholder="https://example.com/comfyui" /></el-form-item>
-        <el-form-item label="WebSocket 地址（可选）"><el-input v-model="instanceForm.websocketEndpoint" dir="ltr" placeholder="留空自动推导为 ws(s)://.../ws" /></el-form-item>
         <div class="formGrid">
           <el-form-item label="鉴权方式">
             <el-select v-model="instanceForm.authMode"><el-option label="无需鉴权" value="none" /><el-option label="Bearer Token" value="bearer" /><el-option label="自定义 Header" value="header" /></el-select>
@@ -134,14 +159,43 @@
         <el-form-item v-if="instanceForm.authMode !== 'none'" :label="instanceForm.id ? 'Token / 凭据（留空保留原值）' : 'Token / 凭据'">
           <el-input v-model="instanceForm.token" type="password" showPassword autocomplete="off" />
         </el-form-item>
-        <el-form-item label="自定义请求 Header JSON"><el-input v-model="instanceForm.customHeaders" type="textarea" :rows="3" dir="ltr" placeholder='{"X-API-Key":"..."}' /></el-form-item>
-        <div class="formGrid three">
-          <el-form-item label="连接超时 ms"><el-input-number v-model="instanceForm.connectionTimeoutMs" :min="1000" :max="300000" :step="1000" /></el-form-item>
-          <el-form-item label="调度优先级"><el-input-number v-model="instanceForm.priority" :min="-1000" :max="1000" /></el-form-item>
-          <el-form-item label="分组"><el-input v-model="instanceForm.group" maxlength="120" /></el-form-item>
-        </div>
-        <el-form-item label="标签"><el-input v-model="instanceForm.tags" placeholder="逗号分隔" /></el-form-item>
-        <el-form-item label="备注"><el-input v-model="instanceForm.note" type="textarea" :rows="2" maxlength="4000" /></el-form-item>
+        <el-collapse class="advancedInstanceSettings">
+          <el-collapse-item title="高级设置（可选）" name="advanced">
+            <el-form-item label="WebSocket 地址（可选）"><el-input v-model="instanceForm.websocketEndpoint" dir="ltr" placeholder="留空自动推导为 ws(s)://.../ws" /></el-form-item>
+            <el-form-item label="自定义请求 Header JSON"><el-input v-model="instanceForm.customHeaders" type="textarea" :rows="3" dir="ltr" placeholder='{"X-API-Key":"..."}' /></el-form-item>
+            <section class="startService">
+              <div class="startServiceHeader">
+                <el-checkbox v-model="instanceForm.autoStart">实例离线时自动启动</el-checkbox>
+                <el-select v-if="instanceForm.autoStart" v-model="instanceForm.startMode" aria-label="实例启动方式">
+                  <el-option label="本地启动命令" value="command" />
+                  <el-option label="HTTP 启动接口" value="http" />
+                </el-select>
+              </div>
+              <p>探测可用性或正式生成前，如果实例离线，SoloDrama 会先启动服务并等待健康检查通过。</p>
+              <template v-if="instanceForm.autoStart && instanceForm.startMode === 'command'">
+                <el-form-item label="启动命令" required><el-input v-model="instanceForm.startCommand" type="textarea" :rows="3" dir="ltr" placeholder='例如："D:\ComfyUI\.venv\Scripts\python.exe" main.py --listen 127.0.0.1 --port 8188' /></el-form-item>
+                <el-form-item label="工作目录" required><el-input v-model="instanceForm.startWorkingDirectory" dir="ltr" placeholder="例如：D:\ComfyUI" /></el-form-item>
+                <el-alert type="warning" :closable="false" showIcon title="启动命令只允许在桌面端或本机开发服务器执行，请确认命令来源可信。" />
+              </template>
+              <template v-if="instanceForm.autoStart && instanceForm.startMode === 'http'">
+                <el-form-item label="启动接口 URL" required><el-input v-model="instanceForm.startUrl" dir="ltr" placeholder="填写云平台提供的启动、唤醒或开机 API" /></el-form-item>
+                <div class="formGrid">
+                  <el-form-item label="请求方法"><el-select v-model="instanceForm.startMethod"><el-option label="POST" value="POST" /><el-option label="GET" value="GET" /></el-select></el-form-item>
+                  <el-form-item label="等待上限（秒）"><el-input-number v-model="instanceForm.startTimeoutSeconds" :min="5" :max="600" :step="5" /></el-form-item>
+                </div>
+                <el-form-item label="请求体 JSON（可选）"><el-input v-model="instanceForm.startBody" type="textarea" :rows="3" dir="ltr" placeholder='{"instanceId":"..."}' /></el-form-item>
+              </template>
+              <el-form-item v-if="instanceForm.autoStart && instanceForm.startMode === 'command'" label="等待上限（秒）"><el-input-number v-model="instanceForm.startTimeoutSeconds" :min="5" :max="600" :step="5" /></el-form-item>
+            </section>
+            <div class="formGrid three">
+              <el-form-item label="连接超时 ms"><el-input-number v-model="instanceForm.connectionTimeoutMs" :min="1000" :max="300000" :step="1000" /></el-form-item>
+              <el-form-item label="调度优先级"><el-input-number v-model="instanceForm.priority" :min="-1000" :max="1000" /></el-form-item>
+              <el-form-item label="分组"><el-input v-model="instanceForm.group" maxlength="120" /></el-form-item>
+            </div>
+            <el-form-item label="标签"><el-input v-model="instanceForm.tags" placeholder="逗号分隔" /></el-form-item>
+            <el-form-item label="备注"><el-input v-model="instanceForm.note" type="textarea" :rows="2" maxlength="4000" /></el-form-item>
+          </el-collapse-item>
+        </el-collapse>
         <div class="switches">
           <el-checkbox v-model="instanceForm.enabled">启用实例</el-checkbox>
           <el-checkbox v-model="instanceForm.favorite">收藏</el-checkbox>
@@ -151,6 +205,51 @@
       <template #footer><el-button :disabled="savingInstance" @click="instanceDialog = false">取消</el-button><el-button type="primary" :loading="savingInstance" @click="saveInstance">保存</el-button></template>
     </el-dialog>
 
+    <el-dialog v-model="debugDialog" title="运行 ComfyUI 工作流" width="min(940px, calc(100vw - 32px))" appendToBody>
+      <el-alert class="debugNotice" type="info" :closable="false" showIcon title="运行前会自动静默探测实例并选择可用节点；这里会真实提交工作流并返回图片、视频或音频预览。运行结果不写入项目素材，正式生成仍走 Task Runtime。" />
+      <el-form labelPosition="top" :disabled="debugging">
+        <div class="formGrid">
+          <el-form-item label="工作流"><el-input :model-value="debugWorkflowItem?.name || '未选择'" disabled /></el-form-item>
+          <el-form-item label="目标实例" required>
+            <el-select v-model="debugForm.instanceId" placeholder="自动选择可用实例" clearable>
+              <el-option label="自动选择可用实例" value="" />
+              <el-option v-for="instance in runnableInstances" :key="instance.id" :label="`${instance.name} · ${instance.platformLabel}`" :value="instance.id" />
+            </el-select>
+          </el-form-item>
+        </div>
+        <el-form-item label="正向提示词" required><el-input v-model="debugForm.prompt" type="textarea" :rows="4" maxlength="100000" showWordLimit /></el-form-item>
+        <el-form-item label="负向提示词"><el-input v-model="debugForm.negativePrompt" type="textarea" :rows="2" maxlength="100000" /></el-form-item>
+        <div class="formGrid">
+          <el-form-item label="Seed"><el-input-number v-model="debugForm.seed" :min="0" :max="2147483647" controlsPosition="right" /></el-form-item>
+          <el-form-item label="尺寸 / Megapixels"><el-input v-model="debugForm.size" dir="ltr" placeholder="例如 0.5 或 1024x1024" /></el-form-item>
+          <el-form-item label="比例"><el-input v-model="debugForm.ratio" dir="ltr" placeholder="例如 9:16 (Portrait Widescreen)" /></el-form-item>
+          <el-form-item label="视频时长（秒）"><el-input-number v-model="debugForm.duration" :min="1" :max="3600" /></el-form-item>
+          <el-form-item label="等待上限（分钟）"><el-input-number v-model="debugForm.timeoutMinutes" :min="1" :max="60" /></el-form-item>
+        </div>
+        <div class="debugReference">
+          <input ref="debugFileInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden @change="selectDebugImages" />
+          <el-button :icon="IconUpload" @click="debugFileInput?.click()">选择参考图（最多 16 张）</el-button>
+          <span>{{ debugImages.length ? debugImages.map(image => image.name).join('、') : '图像编辑工作流需要参考图时再选择' }}</span>
+          <el-button v-if="debugImages.length" text type="danger" @click="debugImages = []">清空</el-button>
+        </div>
+      </el-form>
+      <el-alert v-if="debugError" class="debugNotice" type="error" :title="debugError" :closable="false" showIcon />
+      <div v-if="debugResult" class="debugResult">
+        <el-alert type="success" :closable="false" showIcon :title="`运行完成 · prompt_id ${debugResult.promptId || '未返回'} · ${debugResult.elapsedMs} ms`" />
+        <div class="debugMeta"><span>{{ debugResult.workflowName }} v{{ debugResult.workflowVersion }}</span><span>{{ debugResult.instanceId }}</span><span>{{ debugResult.mediaType }}</span><span v-if="debugResult.imageSlotCount !== undefined">参考图 {{ debugResult.imageCount }} / 槽位 {{ debugResult.imageSlotCount }}</span><span v-if="debugResult.closedNodeIds?.length">自动关闭节点 {{ debugResult.closedNodeIds.join("、") }}</span></div>
+        <div class="debugAssets">
+          <article v-for="asset in debugResult.assets" :key="asset.sha256 || asset.name" class="debugAsset">
+            <img v-if="asset.dataUrl && asset.mediaType === 'image'" :src="asset.dataUrl" :alt="asset.name" />
+            <video v-else-if="asset.dataUrl && asset.mediaType === 'video'" :src="asset.dataUrl" controls autoplay muted loop playsinline>
+              <source :src="asset.dataUrl" :type="asset.mimeType" />
+            </video>
+            <div v-else class="debugAssetFallback"><span>{{ asset.name }}</span><small>{{ asset.bytes ? `${asset.bytes} bytes` : asset.previewOmitted || '无预览' }}</small></div>
+            <small>{{ asset.mimeType }} · {{ asset.sha256 ? asset.sha256.slice(0, 12) : '无摘要' }}</small>
+          </article>
+        </div>
+      </div>
+      <template #footer><el-button :disabled="debugging" @click="debugDialog = false">关闭</el-button><el-button type="primary" :loading="debugging" :disabled="!debugForm.prompt.trim()" @click="runDebug">开始运行</el-button></template>
+    </el-dialog>
     <el-dialog v-model="workflowDialog" :title="workflowForm.id ? '更新工作流版本' : '导入 ComfyUI 工作流'" width="min(880px, calc(100vw - 32px))" appendToBody>
       <el-form labelPosition="top" :disabled="savingWorkflow">
         <div class="formGrid">
@@ -184,17 +283,20 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { IconCloud, IconEdit, IconPlugConnected, IconPlus, IconRefresh, IconShieldCheck, IconTrash, IconUpload, IconVersions } from "@tabler/icons-vue";
+import { IconCloud, IconEdit, IconPlayerPlay, IconPlugConnected, IconPlus, IconRefresh, IconShieldCheck, IconTrash, IconUpload, IconVersions } from "@tabler/icons-vue";
 import http from "@/lib/http";
 
+type LaunchState = { attempted: boolean; started: boolean; mode?: "none" | "command" | "http"; message?: string };
 type Health = { status: "online" | "offline" | "degraded" | "unknown"; checkedAt: number; latency?: number; version?: string; nodeCount?: number; queueRunning?: number; queuePending?: number; websocket?: "connected" | "unavailable" | "unknown"; error?: string };
-type Instance = { id: string; name: string; platformLabel: string; endpoint: string; websocketEndpoint?: string; authMode: "none" | "bearer" | "header"; authHeaderName?: string; hasCredential: boolean; headerNames: string[]; allowPrivateNetwork: boolean; connectionTimeoutMs: number; priority: number; enabled: boolean; favorite: boolean; group?: string; tags: string[]; note?: string; health?: Health; createdAt: number; updatedAt: number };
+type Instance = { id: string; name: string; platformLabel: string; endpoint: string; websocketEndpoint?: string; authMode: "none" | "bearer" | "header"; authHeaderName?: string; hasCredential: boolean; headerNames: string[]; allowPrivateNetwork: boolean; connectionTimeoutMs: number; priority: number; enabled: boolean; favorite: boolean; group?: string; tags: string[]; note?: string; autoStart: boolean; startMode: "none" | "command" | "http"; startCommand?: string; startWorkingDirectory?: string; startUrl?: string; startMethod: "GET" | "POST"; startBody?: string; startTimeoutSeconds: number; health?: Health; createdAt: number; updatedAt: number };
 type HubTask = { taskId: string; state: "running" | "interrupted" | "succeeded" | "failed" | "cancelled"; submissionState?: "submitting" | "submitted" | "accepted" | "unknown"; mediaType: "image" | "video" | "audio"; workflowId: string; instanceId?: string; promptId?: string; createdAt: number; updatedAt: number };
 type Workflow = { id: string; name: string; description: string; category: string; type: "image" | "video" | "audio"; format: "api" | "ui"; mapping: string; requiredNodes: string[]; requiredModels: string[]; sourceType: "local" | "http" | "git" | "s3" | "market"; sourceRef?: string; sourceConfig?: Record<string, unknown>; version: number; nodeCount: number; updatedAt: number };
+type DebugAsset = { name: string; mediaType: "image" | "video" | "audio"; mimeType: string; bytes?: number; sha256?: string; dataUrl?: string; previewOmitted?: string };
+type DebugResult = { workflowId: string; workflowName: string; workflowVersion: number; mediaType: "image" | "video" | "audio"; instanceId: string; baseUrl: string; promptId: string; elapsedMs: number; imageSlotCount?: number; imageCount?: number; closedNodeIds?: string[]; assets: DebugAsset[] };
 type InstanceState = { revision: number; items: Instance[] };
 type WorkflowState = { revision: number; items: Workflow[] };
 
-const activeTab = ref("instances");
+const activeTab = ref("workflows");
 const instances = ref<Instance[]>([]);
 const workflows = ref<Workflow[]>([]);
 const tasks = ref<HubTask[]>([]);
@@ -204,10 +306,12 @@ const loadingInstances = ref(false);
 const loadingWorkflows = ref(false);
 const loadingTasks = ref(false);
 const testingId = ref("");
-const details = reactive<Record<string, { nodeCount: number; health?: Health; features: string[] }>>({});
+const details = reactive<Record<string, { nodeCount: number; health?: Health; features: string[]; launch?: LaunchState }>>({});
+let localAutoAttempted = false;
 const verifyInstance = reactive<Record<string, string>>({});
 const compatibility = reactive<Record<string, { compatible: boolean; missingNodes: string[]; missingModels: string[] }>>({});
 const onlineCount = computed(() => instances.value.filter(item => item.health?.status === "online" || item.health?.status === "degraded").length);
+const runnableInstances = computed(() => instances.value.filter(item => item.enabled));
 const typeLabel = { image: "图片", video: "视频", audio: "音频" } as const;
 const healthType = (item: Instance) => item.health?.status === "online" ? "success" : item.health?.status === "degraded" ? "warning" : item.health?.status === "offline" ? "danger" : "info";
 const healthLabel = (item: Instance) => item.health?.status === "online" ? "在线" : item.health?.status === "degraded" ? "可用（降级）" : item.health?.status === "offline" ? "离线" : "未检测";
@@ -217,16 +321,33 @@ const stateType = (value: HubTask["state"]): "success" | "warning" | "danger" | 
 
 const instanceDialog = ref(false);
 const savingInstance = ref(false);
-const instanceForm = reactive({ id: "", name: "", platformLabel: "", endpoint: "", websocketEndpoint: "", authMode: "none" as Instance["authMode"], authHeaderName: "", token: "", customHeaders: "", allowPrivateNetwork: false, connectionTimeoutMs: 15000, priority: 0, enabled: true, favorite: false, group: "", tags: "", note: "" });
+const instanceForm = reactive({ id: "", name: "", platformLabel: "", endpoint: "", websocketEndpoint: "", authMode: "none" as Instance["authMode"], authHeaderName: "", token: "", customHeaders: "", allowPrivateNetwork: false, connectionTimeoutMs: 15000, priority: 0, enabled: true, favorite: false, group: "", tags: "", note: "", autoStart: false, startMode: "none" as Instance["startMode"], startCommand: "", startWorkingDirectory: "", startUrl: "", startMethod: "POST" as Instance["startMethod"], startBody: "", startTimeoutSeconds: 120 });
 const workflowDialog = ref(false);
 const savingWorkflow = ref(false);
 const syncingWorkflow = ref("");
 const workflowForm = reactive({ id: "", name: "", description: "", category: "通用", type: "image" as Workflow["type"], sourceType: "local" as "local" | "http" | "git" | "s3", content: "", url: "", filePath: "", branch: "", mapping: "{}", requiredModels: "" });
+const debugDialog = ref(false);
+const debugging = ref(false);
+const debugResult = ref<DebugResult>();
+const debugError = ref("");
+const debugWorkflowItem = ref<Workflow>();
+const debugFileInput = ref<HTMLInputElement>();
+const debugImages = ref<{ data: string; dataUrl: string; mimeType: string; name: string }[]>([]);
+const debugForm = reactive({ instanceId: "", prompt: "", negativePrompt: "", seed: 0, size: "", ratio: "", duration: 5, timeoutMinutes: 10 });
 
 function resetInstanceForm(item?: Instance) {
-  Object.assign(instanceForm, { id: item?.id ?? "", name: item?.name ?? "", platformLabel: item?.platformLabel ?? "", endpoint: item?.endpoint ?? "", websocketEndpoint: item?.websocketEndpoint ?? "", authMode: item?.authMode ?? "none", authHeaderName: item?.authHeaderName ?? "", token: "", customHeaders: "", allowPrivateNetwork: item?.allowPrivateNetwork ?? false, connectionTimeoutMs: item?.connectionTimeoutMs ?? 15000, priority: item?.priority ?? 0, enabled: item?.enabled ?? true, favorite: item?.favorite ?? false, group: item?.group ?? "", tags: item?.tags.join(", ") ?? "", note: item?.note ?? "" });
+  Object.assign(instanceForm, { id: item?.id ?? "", name: item?.name ?? "", platformLabel: item?.platformLabel ?? "", endpoint: item?.endpoint ?? "", websocketEndpoint: item?.websocketEndpoint ?? "", authMode: item?.authMode ?? "none", authHeaderName: item?.authHeaderName ?? "", token: "", customHeaders: "", allowPrivateNetwork: item?.allowPrivateNetwork ?? false, connectionTimeoutMs: item?.connectionTimeoutMs ?? 15000, priority: item?.priority ?? 0, enabled: item?.enabled ?? true, favorite: item?.favorite ?? false, group: item?.group ?? "", tags: item?.tags.join(", ") ?? "", note: item?.note ?? "", autoStart: item?.autoStart ?? false, startMode: item?.startMode ?? "none", startCommand: item?.startCommand ?? "", startWorkingDirectory: item?.startWorkingDirectory ?? "", startUrl: item?.startUrl ?? "", startMethod: item?.startMethod ?? "POST", startBody: item?.startBody ?? "", startTimeoutSeconds: item?.startTimeoutSeconds ?? 120 });
 }
-function openInstance(item?: Instance) { resetInstanceForm(item); instanceDialog.value = true; }
+function openInstance(item?: Instance) { resetInstanceForm(item); if (!item) applyInstancePreset("local"); instanceDialog.value = true; }
+function applyInstancePreset(kind: "local" | "cloud" | "custom") {
+  if (kind === "local") {
+    Object.assign(instanceForm, { name: "Local ComfyUI", platformLabel: "Local", endpoint: "http://127.0.0.1:8188", websocketEndpoint: "", authMode: "none", token: "", allowPrivateNetwork: true, priority: 100, enabled: true, note: "本地 ComfyUI，工作流在「2. 工作流运行」中导入。", autoStart: false, startMode: "command", startTimeoutSeconds: 120 });
+  } else if (kind === "cloud") {
+    Object.assign(instanceForm, { name: "云端 ComfyUI", platformLabel: "云端镜像", endpoint: "", websocketEndpoint: "", authMode: "bearer", token: "", allowPrivateNetwork: false, enabled: true, note: "填写镜像控制台提供的 ComfyUI API 地址和 API Key。", autoStart: false, startMode: "http", startTimeoutSeconds: 180 });
+  } else {
+    Object.assign(instanceForm, { name: "", platformLabel: "", endpoint: "", websocketEndpoint: "", authMode: "none", token: "", allowPrivateNetwork: false, enabled: true, note: "", autoStart: false, startMode: "none", startTimeoutSeconds: 120 });
+  }
+}
 function parseHeaders(value: string) {
   if (!value.trim()) return undefined;
   const parsed: unknown = JSON.parse(value);
@@ -237,6 +358,12 @@ async function saveInstance() {
   if (savingInstance.value) return;
   savingInstance.value = true;
   try {
+    if (instanceForm.autoStart && instanceForm.startMode === "command" && (!instanceForm.startCommand.trim() || !instanceForm.startWorkingDirectory.trim())) {
+      throw new Error("启用自动启动时，必须填写启动命令和工作目录");
+    }
+    if (instanceForm.autoStart && instanceForm.startMode === "http" && !instanceForm.startUrl.trim()) {
+      throw new Error("启用云端自动启动时，必须填写启动接口 URL");
+    }
     await http<Instance>({ method: "PUT", url: "/api/comfyHub/instances/save", data: { ...instanceForm, id: instanceForm.id || undefined, token: instanceForm.authMode === "none" ? "" : instanceForm.token || undefined, customHeaders: parseHeaders(instanceForm.customHeaders), tags: instanceForm.tags.split(",").map(item => item.trim()).filter(Boolean), expectedRevision: instanceRevision.value } });
     instanceDialog.value = false;
     ElMessage.success("实例已保存");
@@ -247,9 +374,13 @@ async function saveInstance() {
 async function test(id: string) {
   testingId.value = id;
   try {
-    const result = await http<{ health: Health; nodeNames: string[]; features: string[] }>({ method: "POST", url: "/api/comfyHub/instances/test", data: { id } });
-    details[id] = { nodeCount: result.nodeNames.length, health: result.health, features: result.features };
-    ElMessage.success(result.health.status === "offline" ? result.health.error || "连接失败" : "连接检测完成");
+    const target = instances.value.find(item => item.id === id);
+    const timeout = target?.autoStart ? (target.startTimeoutSeconds + 30) * 1000 : 25000;
+    const result = await http<{ health: Health; nodeNames: string[]; features: string[]; launch?: LaunchState }>({ method: "POST", url: "/api/comfyHub/instances/test", data: { id }, timeout });
+    details[id] = { nodeCount: result.nodeNames.length, health: result.health, features: result.features, launch: result.launch };
+    if (result.health.status === "offline") ElMessage.error(result.launch?.message || result.health.error || "连接失败");
+    else if (result.health.status === "degraded") ElMessage.warning("连接可用，但部分能力降级，已启用 HTTP 轮询回退");
+    else ElMessage.success(result.launch?.started ? "实例已自动启动并连接" : "连接检测完成");
     await loadInstances();
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "连接检测失败"); }
   finally { testingId.value = ""; }
@@ -261,9 +392,88 @@ async function removeInstance(item: Instance) {
     await loadInstances();
   } catch (error) { if (error !== "cancel" && error !== "close") ElMessage.error(error instanceof Error ? error.message : "删除实例失败"); }
 }
+function openDebug(item: Workflow) {
+  debugWorkflowItem.value = item;
+  debugForm.instanceId = "";
+  debugForm.prompt = "";
+  debugForm.negativePrompt = "";
+  debugForm.seed = 0;
+  debugForm.size = "";
+  debugForm.ratio = "";
+  debugForm.duration = 5;
+  debugForm.timeoutMinutes = 10;
+  debugImages.value = [];
+  debugResult.value = undefined;
+  debugError.value = "";
+  debugDialog.value = true;
+}
+
+function readFileDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error(`读取 ${file.name} 失败`));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function selectDebugImages(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []).slice(0, 16);
+  input.value = "";
+  const accepted = files.filter(file => ["image/png", "image/jpeg", "image/webp"].includes(file.type) && file.size <= 10 * 1024 * 1024);
+  if (accepted.length !== files.length) ElMessage.warning("参考图仅支持 PNG、JPG、WebP，单张不超过 10 MB");
+  try {
+    debugImages.value = await Promise.all(accepted.map(async file => {
+      const dataUrl = await readFileDataUrl(file);
+      return { data: dataUrl.split(",")[1] ?? "", dataUrl, mimeType: file.type, name: file.name };
+    }));
+  } catch (error) { ElMessage.error(error instanceof Error ? error.message : "读取参考图失败"); }
+}
+
+async function runDebug() {
+  if (!debugWorkflowItem.value || !debugForm.prompt.trim()) return;
+  debugging.value = true;
+  debugError.value = "";
+  debugResult.value = undefined;
+  try {
+    debugResult.value = await http<DebugResult>({
+      method: "POST",
+      url: "/api/comfyHub/workflows/debug",
+      data: {
+        workflowId: debugWorkflowItem.value.id,
+        instanceId: debugForm.instanceId || undefined,
+        prompt: debugForm.prompt.trim(),
+        negativePrompt: debugForm.negativePrompt.trim() || undefined,
+        seed: debugForm.seed,
+        size: debugForm.size.trim() || undefined,
+        ratio: debugForm.ratio.trim() || undefined,
+        duration: debugForm.duration,
+        timeoutMinutes: debugForm.timeoutMinutes,
+        images: debugImages.value.length ? debugImages.value.map(image => ({ data: image.data, mimeType: image.mimeType, name: image.name })) : undefined,
+      },
+      timeout: (debugForm.timeoutMinutes + 1) * 60 * 1000,
+    });
+  } catch (error) { debugError.value = error instanceof Error ? error.message : "工作流调试失败"; }
+  finally { debugging.value = false; }
+}
 async function loadInstances() {
   loadingInstances.value = true;
-  try { const value = await http<InstanceState>({ method: "GET", url: "/api/comfyHub/instances/list" }); instances.value = value.items; instanceRevision.value = value.revision; }
+  try {
+    const value = await http<InstanceState>({ method: "GET", url: "/api/comfyHub/instances/list" });
+    instances.value = value.items;
+    instanceRevision.value = value.revision;
+    if (!value.items.length && !localAutoAttempted) {
+      localAutoAttempted = true;
+      await http({
+        method: "PUT", url: "/api/comfyHub/instances/save",
+        data: { id: undefined, name: "Local ComfyUI", platformLabel: "Local", endpoint: "http://127.0.0.1:8188", authMode: "none", allowPrivateNetwork: true, connectionTimeoutMs: 15000, priority: 100, enabled: true, favorite: true, tags: ["local"], note: "由 SoloDrama 自动创建的本地 ComfyUI 入口。", expectedRevision: value.revision },
+      });
+      const refreshed = await http<InstanceState>({ method: "GET", url: "/api/comfyHub/instances/list" });
+      instances.value = refreshed.items;
+      instanceRevision.value = refreshed.revision;
+    }
+  }
   catch (error) { ElMessage.error(error instanceof Error ? error.message : "读取实例失败"); }
   finally { loadingInstances.value = false; }
 }
@@ -322,7 +532,7 @@ onMounted(() => { void loadInstances(); void loadWorkflows(); });
 
 <style scoped lang="scss">
 .cloudCompute { display: flex; flex-direction: column; gap: 18px; }
-.hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; padding: 18px 20px; border: 1px solid var(--el-border-color-lighter); border-radius: calc(var(--ui-radius) * 1.5); background: radial-gradient(circle at 85% 20%, color-mix(in srgb, var(--el-color-primary) 18%, transparent), transparent 35%), var(--el-fill-color-lighter); h3 { margin: 5px 0 7px; font-size: 20px; } p { max-width: 720px; margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.7; } }
+.hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; padding: 18px 20px; border: 1px solid var(--el-border-color-lighter); border-radius: calc(var(--ui-radius) * 1.5); background: radial-gradient(circle at 85% 20%, color-mix(in srgb, var(--el-color-primary) 18%, transparent), transparent 35%), var(--el-fill-color-lighter); h3 { margin: 5px 0 7px; font-size: 20px; } p { max-width: 720px; margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.7; } } .heroActions { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .eyebrow { color: var(--el-color-primary); font-size: 10px; letter-spacing: .16em; }
 .hubTabs { :deep(.el-tabs__content) { overflow: visible; } }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
@@ -336,7 +546,7 @@ onMounted(() => { void loadInstances(); void loadWorkflows(); });
 .endpoint { display: block; overflow: hidden; margin: 13px 0 9px; color: var(--el-text-color-secondary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .metaRow, .cardTags, .details, .requiredNodes, .verifyRow { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .metaRow, .details { color: var(--el-text-color-secondary); font-size: 11px; }
-.details { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--el-border-color-extra-light); }
+.details { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--el-border-color-extra-light); }.details .failure { color: var(--el-color-danger); }.details .launchOk { color: var(--el-color-success); }
 .cardActions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; }
 .workflowCard p { min-height: 38px; margin: 12px 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
 .requiredNodes { margin: 10px 0; }
@@ -349,5 +559,29 @@ onMounted(() => { void loadInstances(); void loadWorkflows(); });
 .guide { max-width: 820px; color: var(--el-text-color-regular); line-height: 1.8; h4 { margin: 0 0 8px; } p, li { color: var(--el-text-color-secondary); font-size: 13px; } }
 .formGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; &.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .switches { display: flex; flex-wrap: wrap; gap: 14px; }
-@media (max-width: 760px) { .taskRow { grid-template-columns: minmax(0, 1fr) auto; } .hero { align-items: flex-start; flex-direction: column; } .formGrid, .formGrid.three { grid-template-columns: minmax(0, 1fr); } .toolbar { align-items: flex-start; flex-direction: column; } }
+.flowSteps { display: grid; grid-template-columns: minmax(0, 1fr) 70px minmax(0, 1fr); align-items: center; gap: 8px; }
+.flowStep { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: calc(var(--ui-radius) * 1.2); color: var(--el-text-color-regular); background: var(--el-bg-color-overlay); font: inherit; text-align: left; cursor: pointer; }
+.flowStep[data-active="true"] { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.flowStep > span:last-child { display: grid; gap: 3px; }
+.flowStep strong { font-size: 13px; }.flowStep small { color: var(--el-text-color-secondary); font-size: 11px; }
+.stepNumber { display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px; color: var(--el-color-primary); background: var(--el-color-primary-light-9); font-size: 11px; font-weight: 700; }
+.flowLine { height: 1px; background: var(--el-border-color); }
+.stageHint { margin-top: 10px; }
+.quickPresetRow { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 10px; }
+.quickPresetRow > span { color: var(--el-text-color-secondary); font-size: 11px; }
+.quickPresetRow button { padding: 5px 9px; border: 1px solid var(--el-border-color-light); border-radius: 7px; color: var(--el-text-color-regular); background: var(--el-fill-color-lighter); font: inherit; font-size: 11px; cursor: pointer; }
+.quickPresetRow button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.instanceHint { margin-bottom: 14px; }
+.advancedInstanceSettings { margin: 8px 0 14px; border-top: 1px solid var(--el-border-color-lighter); }
+.advancedInstanceSettings :deep(.el-collapse-item__header) { color: var(--el-text-color-secondary); font-size: 12px; }.startService { display: grid; gap: 10px; margin: 4px 0 16px; padding: 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }.startServiceHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; }.startServiceHeader .el-select { width: 160px; }.startService > p { margin: 0; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.6; }
+.debugNotice { margin-bottom: 14px; }
+.debugReference { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-bottom: 14px; color: var(--el-text-color-secondary); font-size: 12px; }
+.debugResult { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--el-border-color-lighter); }
+.debugMeta { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; color: var(--el-text-color-secondary); font-size: 11px; }
+.debugAssets { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.debugAsset { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
+.debugAsset img, .debugAsset video { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 7px; background: var(--el-fill-color); }
+.debugAsset small { overflow: hidden; color: var(--el-text-color-secondary); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.debugAssetFallback { display: grid; min-height: 120px; place-content: center; gap: 5px; padding: 8px; border-radius: 7px; background: var(--el-fill-color); text-align: center; }
+@media (max-width: 760px) { .flowSteps { grid-template-columns: 1fr; }.flowLine { display: none; } .taskRow { grid-template-columns: minmax(0, 1fr) auto; } .hero { align-items: flex-start; flex-direction: column; } .formGrid, .formGrid.three { grid-template-columns: minmax(0, 1fr); } .toolbar { align-items: flex-start; flex-direction: column; } .heroActions { justify-content: flex-start; } .startServiceHeader { align-items: flex-start; flex-direction: column; } .startServiceHeader .el-select { width: 100%; } }
 </style>

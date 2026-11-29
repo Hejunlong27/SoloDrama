@@ -47,6 +47,7 @@ const ratio = defineModel<string>("ratio", { required: true });
 const other = defineModel<Record<string, unknown>>("other", { required: true });
 
 function ratioStyle(value: string) {
+  if (value === "adaptive") return { width: "16px", height: "12px" };
   const [width = 1, height = 1] = value.split(":").map(Number);
   return { width: `${16 * Math.min(width / height, 1)}px`, height: `${16 * Math.min(height / width, 1)}px` };
 }
@@ -76,7 +77,8 @@ function ratioStyle(value: string) {
   }
 
   .sizeOptions {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     margin-bottom: 14px;
     .el-radio-button {

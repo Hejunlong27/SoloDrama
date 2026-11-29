@@ -1,6 +1,7 @@
 import { dirname, extname, relative } from "node:path";
 import { z } from "zod";
-import type { ToolPlugin } from "@solodrama/tools-scaffold/runtime";
+import type { ToolPlugin, ProductionGenerationRequest } from "@solodrama/tools-scaffold/runtime";
+import { buildImagePromptPreset, scriptUnderstandingSchema, type ProductionDocument, type ScriptUnderstanding } from "@solodrama/production";
 import { projectDimension, readSoloDramaProject } from "@solodrama/tools-scaffold/project";
 
 const configSchema = z.object({
@@ -48,6 +49,85 @@ const inspectSchema = z.strictObject({
   depth: z.number().int().min(0).max(8).default(4),
 });
 
+const assetPromptSchema = z.strictObject({
+  kind: z.enum(["fourView", "characterSheet"]).describe("角色四视图或角色设定卡"),
+  subjectName: z.string().trim().min(1).max(80),
+  appearance: z.string().max(2000).optional(),
+  outfit: z.string().max(500).optional(),
+  notes: z.string().max(2000).optional(),
+  stylePrompt: z.string().max(5000).optional(),
+});
+const applyUnderstandingSchema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative().describe("先用 getProduction 读取；不允许覆盖更新后的确认内容"),
+  result: z.record(z.string(), z.json()).describe("符合 ScriptUnderstanding Schema 的结构化结果"),
+  source: z.strictObject({
+    kind: z.string().min(1).max(80),
+    input: z.string().min(1).max(2 * 1024 * 1024),
+    providerId: z.string().max(96).optional(),
+    modelId: z.string().max(256).optional(),
+    section: z.string().min(1).max(120),
+    rawResponse: z.string().max(500000).optional(),
+  }),
+  sections: z.array(z.enum(["synopsis", "world", "characters", "locations", "props", "episodes", "timeline"])).max(7).optional(),
+  force: z.boolean().default(false),
+});
+const productionGenerationSchema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative().optional(),
+  targetType: z.enum(["shot", "storyboard", "shotImage", "blocking", "characterReference", "locationReference", "propReference", "voice", "voiceDesign", "music", "sfx"]),
+  targetId: z.uuid(),
+  mediaType: z.enum(["image", "video", "audio"]),
+  providerId: z.string().min(1).max(96).optional(),
+  modelId: z.string().min(1).max(256).optional(),
+  prompt: z.string().max(100000).optional(),
+  negativePrompt: z.string().max(100000).optional(),
+  referenceAssetIds: z.array(z.uuid()).max(64).optional(),
+  firstFrameAssetId: z.uuid().optional(),
+  lastFrameAssetId: z.uuid().optional(),
+  workflowId: z.string().max(128).optional(),
+  workflowVersion: z.number().int().positive().optional(),
+  instanceId: z.string().max(128).optional(),
+  ratio: z.string().regex(/^[1-9]\d{0,3}:[1-9]\d{0,3}$/).optional(),
+  size: z.string().max(64).optional(),
+  resolution: z.string().max(64).optional(),
+  duration: z.number().positive().max(3600).optional(),
+  voice: z.string().max(256).optional(),
+  speed: z.number().positive().optional(),
+  language: z.string().max(64).optional(),
+  format: z.string().max(64).optional(),
+  continueFromPreviousShot: z.boolean().optional(),
+});
+const syncProductionSchema = z.strictObject({ expectedRevision: z.number().int().nonnegative().optional(), resume: z.boolean().default(false) });
+const creativeMediaSchema = z.strictObject({
+  providerId: z.string().max(96).optional(),
+  modelId: z.string().max(256).optional(),
+  prompt: z.string().trim().min(1).max(100000),
+  outputDirectory: z.string().max(4096).default("assets/agent/generated"),
+  images: z.array(z.string().max(4096)).max(64).optional(),
+  firstFrame: z.string().max(4096).optional(),
+  lastFrame: z.string().max(4096).optional(),
+  ratio: z.string().max(64).optional(),
+  size: z.string().max(64).optional(),
+  resolution: z.string().max(64).optional(),
+  duration: z.number().positive().max(3600).optional(),
+  negativePrompt: z.string().max(100000).optional(),
+});
+
+function productionSummary(document: ProductionDocument) {
+  return {
+    revision: document.revision,
+    id: document.id,
+    name: document.name,
+    confirmedSections: document.confirmedSections,
+    characters: document.characters.map(item => ({ id: item.id, name: item.name, confirmed: item.confirmed, references: item.referenceImages.length })),
+    locations: document.locations.map(item => ({ id: item.id, name: item.name, confirmed: item.confirmed, references: item.referenceImages.length })),
+    props: document.props.map(item => ({ id: item.id, name: item.name, confirmed: item.confirmed, references: item.referenceImages.length })),
+    episodes: document.episodes.map(episode => ({ id: episode.id, number: episode.number, title: episode.title, scenes: episode.scenes.map(scene => ({
+      id: scene.id, number: scene.number, title: scene.title, shots: scene.shots.map(shot => ({ id: shot.id, number: shot.number, title: shot.title, confirmed: shot.confirmed, takes: shot.takes.length, selectedTakeId: shot.selectedTakeId })),
+    })) })),
+    assets: document.assets.map(item => ({ id: item.id, type: item.type, path: item.path, confirmed: item.confirmed })),
+    pendingJobs: document.generationJobs.filter(item => item.status === "generating").map(item => ({ id: item.id, taskId: item.taskId, kind: item.kind, targetId: item.targetId })),
+  };
+}
 async function scanVideos(context: Parameters<ToolPlugin["createTools"]>[0], directory: string, depth: number) {
   const root = await context.resolvePath(directory, true);
   const results: string[] = [];
@@ -195,7 +275,146 @@ const plugin: ToolPlugin = {
   validateConfig: config => configSchema.parse(config),
   createTools(context) {
     const config = configSchema.parse(context.config);
+    const requireProduction = () => {
+      if (!context.production) throw new Error("当前工作区无法使用 Production 制作数据");
+      return context.production;
+    };
+    async function chooseMediaModel(type: "image" | "video" | "audio", providerId?: string, modelId?: string) {
+      if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
+      const models = (await context.media.listModels()).filter(model => model.type === type);
+      if (!models.length) throw new Error(`没有可用的${type === "image" ? "图片" : type === "video" ? "视频" : "音频"}模型`);
+      if (providerId || modelId) {
+        const selected = models.find(model => (!providerId || model.providerId === providerId) && (!modelId || model.modelId === modelId));
+        if (!selected) throw new Error("指定的媒体模型不存在或类型不匹配");
+        return selected;
+      }
+      return models[0]!;
+    }
+    async function imageReference(path: string) {
+      const absolute = await context.resolvePath(path, true);
+      const mimeType = await context.files.detectImageMimeType(absolute, true);
+      if (!mimeType) throw new Error(`参考图格式不受支持：${path}`);
+      return { path, mimeType };
+    }
     return [{
+      name: "getProduction",
+      label: "读取制作项目",
+      description: "读取当前项目 .solodrama/production.json，返回 revision、角色、场景、道具、分集、场次、镜头、Take、素材和待同步任务摘要。任何 Production 修改前先调用。",
+      parameters: z.toJSONSchema(z.strictObject({}), { io: "input", target: "draft-07" }),
+      async execute() {
+        const document = await requireProduction().get();
+        const summary = productionSummary(document);
+        return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }], details: summary };
+      },
+    }, {
+      name: "listCreativeModels",
+      label: "列出创作模型",
+      description: "列出已安装的图片、视频和音频模型及其 providerId、modelId、模式、尺寸和比例能力。生成前用此工具选择真实存在的模型。",
+      parameters: z.toJSONSchema(z.strictObject({}), { io: "input", target: "draft-07" }),
+      async execute() {
+        if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
+        const models = await context.media.listModels();
+        const result = models.filter(model => ["image", "video", "audio"].includes(model.type)).map(model => ({
+          providerId: model.providerId, providerLabel: model.providerLabel, modelId: model.modelId, label: model.label, type: model.type,
+          mode: model.mode, imageSizes: model.imageSizes, imageRatios: model.imageRatios, durationResolutionMap: model.durationResolutionMap,
+        }));
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result };
+      },
+    }, {
+      name: "buildAssetPromptPreset",
+      label: "生成资产提示词预设",
+      description: "使用 SoloDrama 内置角色四视图或角色设定卡规范生成提示词。角色标准参考优先使用四视图；需要展示表情、动作和道具时使用设定卡。生成角色参考图前应先调用此工具。",
+      parameters: z.toJSONSchema(assetPromptSchema, { io: "input", target: "draft-07" }),
+      async execute(_id, params) {
+        const request = assetPromptSchema.parse(params);
+        const prompt = buildImagePromptPreset(request.kind, request);
+        return { content: [{ type: "text", text: prompt }], details: { kind: request.kind, prompt } };
+      },
+    }, {
+      name: "applyScriptUnderstanding",
+      label: "写入剧本理解与资产结构",
+      description: "把符合 ScriptUnderstanding Schema 的结构化结果合并到 Production。服务端按 sections 增量合并，默认不覆盖已确认内容；force 只能用于用户明确要求覆盖时。用于提取角色、场景、道具、分集、场次、镜头和时间线。",
+      parameters: z.toJSONSchema(applyUnderstandingSchema, { io: "input", target: "draft-07" }),
+      async execute(_id, params) {
+        const request = applyUnderstandingSchema.parse(params);
+        const result = scriptUnderstandingSchema.parse(request.result) as ScriptUnderstanding;
+        const document = await requireProduction().applyUnderstanding(request.expectedRevision, result, request.source, { force: request.force, sections: request.sections });
+        const summary = productionSummary(document);
+        return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }], details: summary };
+      },
+    }, {
+      name: "generateCreativeImage",
+      label: "生成图片到工作区",
+      description: "调用真实图片模型生成图片，并把输出直接保存到工作区。返回的 files[].path 是正式工作区路径；不要再用 web_fetch、浏览器截图或读取 ComfyUI output 目录取回结果。未指定模型时自动选择第一个可用图片模型。",
+      parameters: z.toJSONSchema(creativeMediaSchema, { io: "input", target: "draft-07" }),
+      executionMode: "sequential",
+      async execute(_id, params, signal) {
+        if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
+        const request = creativeMediaSchema.parse(params);
+        const model = await chooseMediaModel("image", request.providerId, request.modelId);
+        const images = [];
+        for (const path of request.images ?? []) images.push(await imageReference(path));
+        const files = await context.media.generateImage({
+          providerId: model.providerId, modelId: model.modelId, prompt: request.prompt,
+          outputDirectory: request.outputDirectory, ratio: request.ratio, size: request.size,
+          ...(images.length ? { images } : {}),
+          other: request.negativePrompt ? { negativePrompt: request.negativePrompt } : undefined,
+        }, signal);
+        const result = { providerId: model.providerId, modelId: model.modelId, files };
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result };
+      },
+    }, {
+      name: "generateCreativeVideo",
+      label: "生成视频到工作区",
+      description: "调用真实视频模型生成视频，并把输出直接保存到工作区。返回的 files[].path 是正式工作区路径；不要用 web_fetch、浏览器截图或读取 ComfyUI output 目录取回结果。",
+      parameters: z.toJSONSchema(creativeMediaSchema, { io: "input", target: "draft-07" }),
+      executionMode: "sequential",
+      async execute(_id, params, signal) {
+        if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
+        const request = creativeMediaSchema.parse(params);
+        const model = await chooseMediaModel("video", request.providerId, request.modelId);
+        const images = [];
+        for (const path of request.images ?? []) images.push(await imageReference(path));
+        const firstFrame = request.firstFrame ? await imageReference(request.firstFrame) : undefined;
+        const lastFrame = request.lastFrame ? await imageReference(request.lastFrame) : undefined;
+        const files = await context.media.generateVideo({
+          providerId: model.providerId, modelId: model.modelId, prompt: request.prompt,
+          outputDirectory: request.outputDirectory, ratio: request.ratio, duration: request.duration,
+          resolution: request.resolution,
+          ...(images.length ? { images } : {}),
+          ...(firstFrame ? { firstFrame } : {}), ...(lastFrame ? { lastFrame } : {}),
+          other: request.negativePrompt ? { negativePrompt: request.negativePrompt } : undefined,
+        }, signal);
+        const result = { providerId: model.providerId, modelId: model.modelId, files };
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result };
+      },
+    }, {
+      name: "startProductionGeneration",
+      label: "启动 Production 生成",
+      description: "为角色/场景/道具参考图、分镜图、站位图、镜头图片、镜头视频、配音或音乐启动持久任务。角色参考使用 characterReference，场景使用 locationReference，道具使用 propReference；完成后调用 syncProductionGeneration 将结果回填实体和 Production Asset。",
+      parameters: z.toJSONSchema(productionGenerationSchema, { io: "input", target: "draft-07" }),
+      executionMode: "sequential",
+      async execute(_id, params) {
+        const request = productionGenerationSchema.parse(params);
+        const model = await chooseMediaModel(request.mediaType, request.providerId, request.modelId);
+        const production = requireProduction();
+        const expectedRevision = request.expectedRevision ?? (await production.get()).revision;
+        const { expectedRevision: _expectedRevision, ...input } = request;
+        const task = await production.startGeneration(expectedRevision, { ...input, providerId: model.providerId, modelId: model.modelId } as ProductionGenerationRequest);
+        return { content: [{ type: "text", text: JSON.stringify(task, null, 2) }], details: task };
+      },
+    }, {
+      name: "syncProductionGeneration",
+      label: "同步 Production 任务",
+      description: "查询未完成的 Production 任务，把成功输出登记为 Production Asset，并回填角色/场景/道具参考图、分镜图、站位图、Take、配音和音乐时间轴。生成后必须调用此工具确认真实结果。",
+      parameters: z.toJSONSchema(syncProductionSchema, { io: "input", target: "draft-07" }),
+      async execute(_id, params) {
+        const request = syncProductionSchema.parse(params);
+        const document = await requireProduction().syncGeneration(request.expectedRevision, request.resume);
+        const summary = productionSummary(document);
+        return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }], details: summary };
+      },
+    }, {
       name: "inspectProduction",
       label: "扫描出片素材",
       description: "递归扫描工作区视频文件，返回可作为流水线输入的相对路径。",

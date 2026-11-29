@@ -491,6 +491,7 @@
       "dependencies": {
         "@form-create/element-ui": "^3",
         "@solodrama/model-icons": "workspace:*",
+        "@solodrama/production": "workspace:*",
         "@tabler/icons-vue": "^3.46.0",
         "vue-draggable-plus": "^0.6.1",
         "x-sender": "1.4.6",
@@ -777,6 +778,7 @@
         "@solodrama/asr": "workspace:*",
         "@solodrama/ffmpeg": "workspace:*",
         "@solodrama/file": "workspace:*",
+        "@solodrama/production": "workspace:*",
         "@solodrama/providers": "workspace:*",
         "@vitejs/plugin-vue": "^6.0.8",
         "vite": "^8.2.2",
@@ -923,6 +925,7 @@
       "name": "@solodrama/tool-production-pipeline",
       "version": "1.0.0",
       "dependencies": {
+        "@solodrama/production": "workspace:*",
         "zod": "^4.6.2",
       },
       "devDependencies": {

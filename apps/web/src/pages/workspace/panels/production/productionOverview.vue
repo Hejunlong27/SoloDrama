@@ -1,23 +1,19 @@
 <template>
   <div class="overviewStage">
     <section class="overviewHero">
-      <div>
-        <p class="eyebrow">SHORT DRAMA PRODUCTION</p>
-        <h2>从剧本到成片，一条可追踪的短剧生产线</h2>
-        <p class="heroCopy">正式制作数据使用稳定 ID、确认状态和 Take 版本；旧画布节点作为来源保留，不会自动改写已经确认的内容。</p>
-        <div class="heroActions">
-          <el-button type="primary" @click="navigate(nextStage)">{{ nextAction }}</el-button>
-          <el-button @click="navigate('canvas')">查看画布来源</el-button>
-        </div>
+      <div class="heroLead">
+        <div class="heroKicker"><span class="eyebrow">PRODUCTION FLOW</span><strong>{{ readinessPercent }}%</strong></div>
+        <h2>下一步：{{ nextAction }}</h2>
+        <p class="heroCopy">{{ readinessText }} 已确认内容保持不变，从当前未完成阶段继续推进。</p>
       </div>
-      <div class="readinessDial">
-        <el-progress type="dashboard" :percentage="readinessPercent" :width="146" :strokeWidth="10" color="#63c7b2">
-          <template #default="{ percentage }">
-            <strong>{{ percentage }}%</strong>
-            <span>生产就绪</span>
-          </template>
-        </el-progress>
-        <p>{{ readinessText }}</p>
+      <div class="heroActions">
+        <el-button type="primary" @click="navigate(nextStage)">{{ nextAction }}</el-button>
+        <el-button @click="navigate('canvas')">查看画布来源</el-button>
+      </div>
+      <div class="heroStageStrip" aria-label="制作阶段状态">
+        <button v-for="stage in stages" :key="stage.id" type="button" :class="{ done: stage.done }" @click="navigate(stage.id)">
+          <b>{{ stage.index }}</b><span>{{ stage.label }}</span><i>{{ stage.done ? "完成" : "待完善" }}</i>
+        </button>
       </div>
     </section>
 
@@ -58,7 +54,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { ProductionDocument } from "@solodrama/production";
-import { ElButton, ElProgress, ElTag } from "element-plus";
+import { ElButton, ElTag } from "element-plus";
 
 type StageId = "script" | "assets" | "storyboard" | "timeline" | "canvas";
 const props = defineProps<{ document: ProductionDocument; canvasTotal: number; canvasBound: number; canvasPending: number }>();
@@ -129,24 +125,32 @@ function navigate(stage: StageId) {
 </script>
 
 <style scoped lang="scss">
-.overviewStage { display: grid; gap: 16px; }
-.overviewHero { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 28px; padding: 30px; border: 1px solid var(--el-border-color-light); border-radius: 18px; background: linear-gradient(125deg, color-mix(in srgb, var(--el-color-primary) 10%, var(--el-bg-color-overlay)), var(--el-bg-color-overlay) 58%, color-mix(in srgb, #d6b77f 10%, var(--el-bg-color-overlay))); }
-.eyebrow { margin: 0; color: var(--el-color-primary); font-size: 10px; font-weight: 700; letter-spacing: .16em; }
-.overviewHero h2 { max-width: 760px; margin: 10px 0 12px; font-size: clamp(25px, 3vw, 42px); line-height: 1.15; letter-spacing: -.04em; }
-.heroCopy { max-width: 720px; margin: 0; color: var(--el-text-color-secondary); line-height: 1.8; }
-.heroActions { display: flex; gap: 9px; margin-top: 22px; }
-.readinessDial { display: grid; place-items: center; align-content: center; padding: 14px; border-radius: 16px; background: var(--el-bg-color); }
-.readinessDial :deep(strong) { display: block; font-size: 24px; }
-.readinessDial :deep(span) { display: block; margin-top: 3px; color: var(--el-text-color-secondary); font-size: 11px; }
-.readinessDial p { margin: 8px 0 0; color: var(--el-text-color-secondary); font-size: 11px; }
-.metricGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.metricCard { display: grid; gap: 5px; padding: 15px; border: 1px solid var(--el-border-color-light); border-radius: 13px; background: var(--el-bg-color-overlay); }
-.metricCard span, .metricCard small { color: var(--el-text-color-secondary); font-size: 12px; }
-.metricCard strong { font-size: 25px; font-weight: 600; }
-.metricCard.warning { border-color: var(--el-color-warning-light-5); }
-.metricCard.active { border-color: var(--el-color-primary-light-5); }
-.metricCard.danger { border-color: var(--el-color-danger-light-5); }
-.metricCard.success { border-color: var(--el-color-success-light-5); }
+.overviewStage { display: grid; gap: 12px; }
+.overviewHero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 20px; padding: 18px 20px 14px; border: 1px solid var(--el-border-color-light); border-radius: 14px; background: linear-gradient(115deg, color-mix(in srgb, var(--el-color-primary) 11%, var(--el-bg-color-overlay)), var(--el-bg-color-overlay) 58%, color-mix(in srgb, #d6b77f 7%, var(--el-bg-color-overlay))); box-shadow: 0 10px 28px #00000010; }
+.heroLead { min-width: 0; }
+.heroKicker { display: flex; align-items: center; gap: 10px; }
+.heroKicker .eyebrow { flex: 1; }
+.heroKicker strong { color: var(--el-color-primary); font-size: 24px; line-height: 1; letter-spacing: -.04em; }
+.eyebrow { margin: 0; color: var(--el-color-primary); font-size: 9px; font-weight: 700; letter-spacing: .16em; }
+.overviewHero h2 { margin: 8px 0 6px; font-size: clamp(20px, 2.2vw, 28px); line-height: 1.15; letter-spacing: -.035em; }
+.heroCopy { max-width: 760px; margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
+.heroActions { display: flex; align-self: center; gap: 8px; }
+.heroStageStrip { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--el-border-color) 58%, transparent); }
+.heroStageStrip button { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 7px; min-width: 0; padding: 8px 9px; border: 1px solid transparent; border-radius: 9px; color: var(--el-text-color-secondary); background: color-mix(in srgb, var(--el-fill-color-lighter) 58%, transparent); font: inherit; text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease, color .16s ease; }
+.heroStageStrip button:hover { border-color: var(--el-color-primary-light-7); color: var(--el-text-color-primary); }
+.heroStageStrip button.done { color: var(--el-text-color-primary); background: color-mix(in srgb, var(--el-color-success-light-9) 72%, transparent); }
+.heroStageStrip b { grid-row: span 2; color: var(--el-color-primary); font-size: 11px; letter-spacing: .08em; }
+.heroStageStrip span { overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.heroStageStrip i { overflow: hidden; font-size: 10px; font-style: normal; opacity: .58; text-overflow: ellipsis; white-space: nowrap; }
+.metricGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.metricCard { position: relative; display: grid; gap: 3px; padding: 11px 13px; border: 1px solid var(--el-border-color-light); border-radius: 11px; background: var(--el-bg-color-overlay); }
+.metricCard::after { content: ""; position: absolute; top: 13px; right: 13px; width: 6px; height: 6px; border-radius: 50%; background: var(--el-color-info-light-3); }
+.metricCard span, .metricCard small { color: var(--el-text-color-secondary); font-size: 11px; }
+.metricCard strong { font-size: 23px; font-weight: 600; line-height: 1.15; }
+.metricCard.warning::after { background: var(--el-color-warning); }
+.metricCard.active::after { background: var(--el-color-primary); }
+.metricCard.danger::after { background: var(--el-color-danger); }
+.metricCard.success::after { background: var(--el-color-success); }
 .overviewColumns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(340px, .85fr); gap: 16px; }
 .overviewCard { padding: 18px; border: 1px solid var(--el-border-color-light); border-radius: 15px; background: var(--el-bg-color-overlay); }
 .sectionHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
@@ -171,5 +175,5 @@ function navigate(stage: StageId) {
 .healthyState span { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: var(--el-color-success); background: var(--el-color-success-light-9); font-size: 20px; }
 .healthyState p { margin: 0; font-size: 12px; }
 @media (max-width: 1100px) { .metricGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .overviewColumns { grid-template-columns: 1fr; } }
-@media (max-width: 760px) { .overviewHero { grid-template-columns: 1fr; padding: 22px; } .readinessDial { justify-self: start; } }
+@media (max-width: 760px) { .overviewHero { grid-template-columns: 1fr; padding: 16px; } .heroActions { justify-self: start; } .heroStageStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

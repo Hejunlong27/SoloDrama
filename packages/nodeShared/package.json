@@ -39,6 +39,7 @@
     "@form-create/element-ui": "^3",
     "@tabler/icons-vue": "^3.46.0",
     "@solodrama/model-icons": "workspace:*",
+    "@solodrama/production": "workspace:*",
     "vue-draggable-plus": "^0.6.1",
     "x-sender": "1.4.6"
   },

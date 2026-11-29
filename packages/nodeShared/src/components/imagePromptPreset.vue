@@ -28,6 +28,7 @@
 import { ref } from "vue";
 import { ElButton, ElDialog, ElDropdown, ElDropdownItem, ElDropdownMenu, ElForm, ElFormItem, ElInput } from "element-plus";
 import { IconChevronDown, IconUserSquareRounded } from "@tabler/icons-vue";
+import { buildImagePromptPreset } from "@solodrama/production";
 
 type Preset = "fourView" | "characterSheet";
 const props = withDefaults(defineProps<{ stylePrompt?: string; projectName?: string; disabled?: boolean }>(), {
@@ -51,15 +52,14 @@ function openPreset(command: string) {
 }
 
 function rebuild() {
-  const name = subjectName.value.trim() || "the protagonist";
-  const details = [appearance.value.trim(), outfit.value.trim()].filter(Boolean).join(". ");
-  const style = props.stylePrompt.trim() ? ` Visual style: ${props.stylePrompt.trim()}.` : "";
-  const extra = notes.value.trim() ? ` Additional requirements: ${notes.value.trim()}.` : "";
-  preview.value = preset.value === "fourView"
-    ? `Character turnaround reference sheet for ${name}. A clean four-panel horizontal layout with equal panel sizes and a consistent plain light-gray studio background. Panel 1: tight facial close-up showing recognizable facial structure, hairstyle, expression and material details. Panel 2: full-body front view in a neutral standing pose, entire body and footwear fully inside the frame. Panel 3: full-body side profile view with the same pose, proportions, costume and accessories. Panel 4: full-body back view showing the back of the hairstyle, garment construction and accessories. The face, body proportions, hairstyle, outfit, colors and accessories must remain identical across all four views.${details ? ` Character details: ${details}.` : ""}${style}${extra} No captions, no labels, no logos, no watermark, no collage borders, no extra characters.`
-    : `Professional character design model sheet for ${name}, presented as one polished reference board. Include a large heroic portrait, a front full-body view, a side full-body view, a back full-body view, three distinct facial expressions, two signature poses, and a compact row of key props or accessories. Keep the same face, age, body proportions, hairstyle, costume construction, colors and material details across every panel. Use a clean neutral studio background, organized editorial layout, clear silhouettes and production-ready concept-art rendering.${details ? ` Character details: ${details}.` : ""}${style}${extra} No misspelled text, no watermark, no logo, no duplicate characters, no unrelated background scene.`;
+  preview.value = buildImagePromptPreset(preset.value, {
+    subjectName: subjectName.value,
+    appearance: appearance.value,
+    outfit: outfit.value,
+    notes: notes.value,
+    stylePrompt: props.stylePrompt,
+  });
 }
-
 function apply() {
   if (!preview.value.trim()) rebuild();
   emit("apply", preview.value.trim(), preset.value);

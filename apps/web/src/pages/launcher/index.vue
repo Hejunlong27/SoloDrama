@@ -54,7 +54,7 @@
         </template>
 
         <template v-else-if="activeTab === 'cloud'">
-          <div class="sectionTitle"><div><h2>云端连接</h2><p>状态来自现有 Cloud Hub，不在 Launcher 中重复实现 ComfyUI 连接协议。</p></div><div class="titleActions"><el-button :icon="IconRefresh" :loading="loading" @click="refresh">重新检测</el-button><el-button type="primary" :icon="IconCloud" @click="openCloudHub">打开云端算力中心</el-button></div></div>
+          <div class="sectionTitle"><div><h2>云端连接</h2><p>状态来自现有 Cloud Hub，不在 Launcher 中重复实现 ComfyUI 连接协议。</p></div><div class="titleActions"><el-button :icon="IconRefresh" :loading="loading" @click="refresh">重新检测</el-button><el-button type="primary" :icon="IconCloud" @click="openCloudHub">打开ComfyUI 连接中心</el-button></div></div>
           <div class="cloudHero"><div><span>已配置实例</span><strong>{{ status?.checks.cloud.configured ?? 0 }}</strong></div><div><span>可用实例</span><strong class="online">{{ status?.checks.cloud.online ?? 0 }}</strong></div><div><span>离线实例</span><strong :class="{ offline: (status?.checks.cloud.offline ?? 0) > 0 }">{{ status?.checks.cloud.offline ?? 0 }}</strong></div></div>
           <el-alert :closable="false" showIcon :type="(status?.checks.cloud.offline ?? 0) > 0 ? 'warning' : 'info'" :title="(status?.checks.cloud.configured ?? 0) === 0 ? '尚未配置云端 ComfyUI，不影响本地创作。' : (status?.checks.cloud.offline ?? 0) > 0 ? '部分云端算力暂时不可用，已提交任务仍由 Task Runtime 持久保存。' : '云端算力连接正常。'" />
           <section class="taskSnapshot"><h3>任务概况</h3><div><span>运行中</span><strong>{{ status?.checks.tasks.running ?? 0 }}</strong></div><div><span>待恢复</span><strong>{{ status?.checks.tasks.interrupted ?? 0 }}</strong></div><div><span>已记录任务</span><strong>{{ status?.checks.tasks.total ?? 0 }}</strong></div><p>Launcher 只读取任务状态，不取消、不接管、不删除云端任务。</p></section>

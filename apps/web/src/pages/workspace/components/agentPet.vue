@@ -9,12 +9,13 @@
     @pointerdown="startDrag"
     @pointermove="moveDrag"
     @pointerup="stopDrag"
-    @pointercancel="stopDrag"
+    @pointercancel="cancelDrag"
     @click="toggle">
-    <span class="antenna"><i /></span>
-    <span class="petEar left" /><span class="petEar right" />
-    <span class="petFace"><i class="eye left" /><i class="eye right" /><i class="mouth" /></span>
-    <span class="petBadge">AI</span>
+    <span class="soloHalo" aria-hidden="true" />
+    <span class="soloOrbit" aria-hidden="true"><i /><i /></span>
+    <span class="soloCore" aria-hidden="true"><b>S</b></span>
+    <span class="soloLabel">Solo</span>
+    <span class="soloBadge">AI</span>
   </button>
 </template>
 
@@ -27,16 +28,17 @@ const storageKey = "solodrama.agentPetPosition";
 const position = reactive({ x: 0, y: 0 });
 const dragging = ref(false);
 let drag: { pointerId: number; startX: number; startY: number; x: number; y: number; moved: boolean } | undefined;
+let suppressClickUntil = 0;
 function clampPosition(x: number, y: number) {
-  position.x = Math.max(8, Math.min(window.innerWidth - 76, x));
-  position.y = Math.max(8, Math.min(window.innerHeight - 76, y));
+  position.x = Math.max(8, Math.min(window.innerWidth - 104, x));
+  position.y = Math.max(8, Math.min(window.innerHeight - 68, y));
 }
 function restore() {
   try {
     const value = JSON.parse(localStorage.getItem(storageKey) ?? "");
     if (Number.isFinite(value.x) && Number.isFinite(value.y)) return clampPosition(value.x, value.y);
-  } catch { /* ACT: 首次使用时显示在右下角。 */ }
-  clampPosition(window.innerWidth - 96, window.innerHeight - 150);
+  } catch { /* ACT: 首次使用时显示在左下角，避开右侧生成与导出操作。 */ }
+  clampPosition(20, window.innerHeight - 100);
 }
 function startDrag(event: PointerEvent) {
   if (event.button !== 0) return;
@@ -51,15 +53,22 @@ function moveDrag(event: PointerEvent) {
   if (Math.abs(dx) + Math.abs(dy) > 5) drag.moved = true;
   clampPosition(drag.x + dx, drag.y + dy);
 }
-function stopDrag(event: PointerEvent) {
+function finishPointer(event: PointerEvent, toggleWhenStill: boolean) {
   if (!drag || drag.pointerId !== event.pointerId) return;
   const moved = drag.moved;
   drag = undefined;
   dragging.value = false;
-  if (moved) localStorage.setItem(storageKey, JSON.stringify(position));
+  suppressClickUntil = performance.now() + 300;
+  if (moved) {
+    localStorage.setItem(storageKey, JSON.stringify(position));
+    return;
+  }
+  if (toggleWhenStill) emit("toggle");
 }
+function stopDrag(event: PointerEvent) { finishPointer(event, true); }
+function cancelDrag(event: PointerEvent) { finishPointer(event, false); }
 function toggle() {
-  if (dragging.value || drag?.moved) return;
+  if (performance.now() < suppressClickUntil) return;
   emit("toggle");
 }
 function onResize() { clampPosition(position.x, position.y); localStorage.setItem(storageKey, JSON.stringify(position)); }
@@ -68,10 +77,39 @@ onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 </script>
 
 <style scoped lang="scss">
-.agentPet { position: fixed; z-index: 80; width: 64px; height: 64px; padding: 0; border: 0; border-radius: 24px; background: transparent; cursor: grab; touch-action: none; &.dragging { cursor: grabbing; }.active { filter: drop-shadow(0 0 12px color-mix(in srgb, var(--el-color-primary) 55%, transparent)); } }
-.antenna { position: absolute; left: 30px; top: 0; width: 4px; height: 12px; border-radius: 4px; background: #d8e8d7; i { position: absolute; left: -3px; top: -7px; width: 10px; height: 10px; border-radius: 50%; background: #b7ed57; box-shadow: 0 0 10px #b7ed57; } }
-.petEar { position: absolute; top: 16px; width: 18px; height: 24px; border: 2px solid #d8e8d7; background: #101116; transform: rotate(25deg); border-radius: 10px 4px 14px 4px; &.left { left: 7px; }.right { right: 7px; transform: rotate(-25deg); border-radius: 4px 10px 4px 14px; } }
-.petFace { position: absolute; inset: 20px 5px 4px; display: block; border: 2px solid #d8e8d7; border-radius: 40% 40% 46% 46%; background: linear-gradient(160deg, #f4f5ef, #cfd8ce); box-shadow: inset 0 -8px 12px #6b7e7130; animation: petFloat 3.2s ease-in-out infinite; }.dragging .petFace { animation: none; }.eye { position: absolute; top: 17px; width: 8px; height: 11px; border-radius: 50%; background: #18201b; &.left { left: 14px; }.right { right: 14px; } }.mouth { position: absolute; left: 50%; top: 31px; width: 8px; height: 4px; border-right: 2px solid #18201b; border-bottom: 2px solid #18201b; border-radius: 0 0 6px; transform: translateX(-50%) rotate(45deg); }.petBadge { position: absolute; right: -2px; bottom: -2px; display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; color: #092016; background: #b7ed57; font-size: 9px; font-weight: 800; box-shadow: 0 4px 10px #0006; }
-@keyframes petFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
-@media (prefers-reduced-motion: reduce) { .petFace { animation: none; } }
+.agentPet {
+  position: fixed;
+  z-index: 80;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  align-items: center;
+  width: 92px;
+  height: 56px;
+  padding: 6px 9px 6px 7px;
+  border: 1px solid color-mix(in srgb, var(--el-color-primary) 22%, var(--el-border-color));
+  border-radius: 18px;
+  color: var(--el-text-color-primary);
+  background: color-mix(in srgb, var(--el-bg-color-overlay) 88%, transparent);
+  box-shadow: 0 12px 30px #0000002b, inset 0 1px 0 #ffffff14;
+  backdrop-filter: blur(14px);
+  cursor: grab;
+  touch-action: none;
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+
+  &.dragging { cursor: grabbing; }
+  &:hover { border-color: color-mix(in srgb, var(--el-color-primary) 48%, var(--el-border-color)); background: color-mix(in srgb, var(--el-bg-color-overlay) 96%, transparent); }
+  &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 3px; }
+  &.active { border-color: color-mix(in srgb, var(--el-color-primary) 65%, var(--el-border-color)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--el-color-primary) 12%, transparent), 0 14px 32px #00000038; }
+}
+.soloHalo { position: absolute; inset: 4px auto auto 4px; width: 42px; height: 42px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--el-color-primary) 34%, transparent), transparent 68%); filter: blur(5px); opacity: .7; pointer-events: none; }
+.soloOrbit { position: relative; z-index: 1; display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid color-mix(in srgb, var(--el-color-primary) 48%, transparent); border-radius: 50%; transform: rotate(-22deg); i { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: var(--el-color-primary); box-shadow: 0 0 8px color-mix(in srgb, var(--el-color-primary) 58%, transparent); &:first-child { top: -3px; left: 17px; } &:last-child { right: -2px; bottom: 10px; width: 3px; height: 3px; opacity: .72; } } }
+.soloCore { position: absolute; z-index: 2; left: 12px; top: 13px; display: grid; width: 32px; height: 32px; place-items: center; border: 1px solid color-mix(in srgb, var(--el-color-primary) 60%, #ffffff26); border-radius: 50%; color: #f8ffec; background: linear-gradient(145deg, color-mix(in srgb, var(--el-color-primary) 70%, #1b211f), #1b1d20 68%); box-shadow: inset 0 1px 1px #ffffff38, inset 0 -5px 8px #00000040; b { font-size: 15px; font-weight: 700; letter-spacing: -.08em; transform: translateX(-1px); } }
+.soloLabel { position: relative; z-index: 2; align-self: center; margin-left: 5px; font-size: 12px; font-weight: 650; letter-spacing: -.02em; }
+.soloBadge { position: absolute; right: 6px; bottom: 5px; color: var(--el-text-color-secondary); font-size: 7px; font-weight: 700; letter-spacing: .14em; }
+@keyframes soloFloat { 0%, 100% { transform: translateY(0) rotate(-22deg); } 50% { transform: translateY(-2px) rotate(-22deg); } }
+@keyframes soloGlow { 0%, 100% { opacity: .55; } 50% { opacity: .92; } }
+.agentPet:not(.dragging) .soloOrbit { animation: soloFloat 4s ease-in-out infinite; }
+.agentPet:not(.dragging) .soloHalo { animation: soloGlow 3.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .soloOrbit, .soloHalo { animation: none !important; } }
 </style>

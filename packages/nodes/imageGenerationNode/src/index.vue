@@ -142,7 +142,7 @@ import modelLabel from "@solodrama/node-shared/modelLabel";
 import { showNodeError } from "@solodrama/node-shared/showNodeError";
 import { useNodeGeneration } from "@solodrama/node-shared/useNodeGeneration";
 import { useNodeReferences } from "@solodrama/node-shared/useNodeReferences";
-import { getModelFormValues, useImageModelForm } from "@solodrama/node-shared/useModelForm";
+import { defaultImageRatios, defaultImageSizes, getModelFormValues, useImageModelForm } from "@solodrama/node-shared/useModelForm";
 import promptInput from "@solodrama/node-shared/promptInput";
 import referenceItem from "@solodrama/node-shared/referenceItem";
 import mediaHistory from "@solodrama/node-shared/mediaHistory";
@@ -481,7 +481,7 @@ function getConfig() {
 
 nodeTools.register({
   name: "getConfig",
-  description: "读取此图片生成节点的当前模型、分辨率、比例、画风和自定义配置 other 及可选图片模型能力，models 中的 rules 声明自定义字段，不含密钥；未声明分辨率或比例时分别使用 2K、16:9",
+  description: "读取此图片生成节点的当前模型、分辨率、比例、画风和自定义配置 other 及可选图片模型能力，models 中的 rules 声明自定义字段，不含密钥；未声明分辨率或比例时使用当前模型支持的内置默认值",
   parameters: z.strictObject({}),
   async execute(_args, { signal }) {
     signal?.throwIfAborted();
@@ -511,8 +511,8 @@ nodeTools.register({
     const choice = args.modelId === undefined ? selectedModel.value
       : findNodeModel(models.value, { providerId: args.providerId ?? "", modelId: args.modelId });
     if (!choice) throw new Error("请选择 getConfig 返回的有效图片模型");
-    const sizes = choice.imageSizes?.length ? choice.imageSizes : ["2K"];
-    const ratios = choice.imageRatios?.length ? choice.imageRatios : ["16:9"];
+    const sizes = choice.imageSizes?.length ? choice.imageSizes : defaultImageSizes;
+    const ratios = choice.imageRatios?.length ? choice.imageRatios : defaultImageRatios;
     if (args.size !== undefined && !sizes.includes(args.size)) throw new Error(`当前模型不支持分辨率 ${args.size}，可选：${sizes.join("、")}`);
     if (args.ratio !== undefined && !ratios.includes(args.ratio)) throw new Error(`当前模型不支持比例 ${args.ratio}，可选：${ratios.join("、")}`);
     if (args.styleKey && !styleByKey.has(args.styleKey)) throw new Error(`未知画风 ${args.styleKey}`);

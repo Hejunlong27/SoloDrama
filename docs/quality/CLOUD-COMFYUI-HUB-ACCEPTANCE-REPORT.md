@@ -287,6 +287,87 @@ Hub 工作流在现有媒体模型目录返回：
 
 通过。
 
+### 4.11 本地真实 ComfyUI 两阶段联调
+
+补充日期：2026-11-28。
+
+使用本机真实 ComfyUI `v0.45.3`、`RTX 4060 Laptop GPU` 和 Qwen Image 2.1 Turbo 4 图工作流执行：
+
+- 阶段 1：页面点击“探测可用性”成功，`/system_stats`、`/object_info`、`/queue` 和 WebSocket 均正常，节点数 `2041`。
+- 阶段 2：页面选择 Qwen 工作流、填写提示词并上传真实 PNG 后点击“开始调试”。
+- 真实 `prompt_id`：`c7c8b3ba-1798-4439-a706-3a4b3298a4eb`。
+- 执行耗时：`121639 ms`。
+- 输出：`D:\Comfy-Desktop\ComfyUI-Shared\output\solodrama_mx05myh7_00001_.png`。
+- 输出大小：`2,880,064 bytes`。
+- 输出尺寸：`1248 x 1664`。
+- 输出 SHA-256：`6171919B8CD6FC43E2F2E7FCFB06F9DCD62FF17232B48498B53CA7AC561D2D8F`。
+- ComfyUI history 中 4 个 `LoadImage` 节点的输入均被替换为 SoloDrama 上传的 `solodrama_*` 文件，参考图实际进入工作流。
+- 页面显示调试输出预览、`prompt_id`、耗时、MIME 和文件摘要。
+
+联调中实际修复：
+
+- 当前工作流版本被误当作历史快照版本查询。
+- multipart 图片上传错误携带 `application/json` Content-Type。
+- ComfyUI `execution_error` 被等待循环吞掉，导致调试超时而不是快速失败。
+
+本次没有验证真实云端账号或平台生命周期 API，不能把本地实例结果外推为所有云端平台已通过。
+
+### 4.12 参考图槽位自动收缩
+
+使用 Qwen Image 2.1 Turbo 4 图工作流，实际只上传 2 张真实 PNG：
+
+- `prompt_id`：`58707867-2dff-40e8-849b-aee2f7ef3cee`。
+- 执行耗时：`72481 ms`。
+- ComfyUI 队列中的 `489`、`490` 分别绑定两张 SoloDrama 上传文件。
+- `499`、`500` 未出现在 API Prompt 中。
+- `TextEncodeQwenImage21` 只保留 `images.image_1` 和 `images.image_2`。
+- 页面显示“参考图 2 / 槽位 4”和“自动关闭节点 499、500”。
+- 输出：`D:\Comfy-Desktop\ComfyUI-Shared\output\solodrama_mx06h8zy_00001_.png`。
+- 输出大小：`2,791,344 bytes`。
+- 输出 SHA-256：`0ADDBF4FC6E6F00342D52A45DD8A3DB6674F32E7B61ADB521474566354BD5974`。
+
+通过。运行时不再重复最后一张图填补空槽。
+
+### 4.13 静默探测与自动实例选择
+
+不点击任何手动连接测试，直接运行 `SoloDrama Local SD1.5 Test`：
+
+- 目标实例选择：自动选择可用实例。
+- SoloDrama 静默探测并选中实例 `05ab118a-afe8-4ec3-8657-ade9679e1749`。
+- `prompt_id`：`9f3ad121-8045-4fe5-b9e2-09497c5a0c23`。
+- 执行耗时：`11374 ms`。
+- 输出：`D:\Comfy-Desktop\ComfyUI-Shared\output\solodrama_mx072zxy_00001_.png`。
+- 输出大小：`413,525 bytes`。
+- 输出 SHA-256：`DF580C6CFDD75CC2AE21B35502237AE5CEA260ED1B92411593212E6C75BC5E95`。
+
+通过。普通工作流运行不再要求用户先执行界面上的连接探测。
+
+### 4.14 MiniMax H3 本地视频真实生成
+
+使用用户提供的 `【MiniMax H3】短剧工作流（4步）.json`，导入为测试工作流：
+
+- Workflow ID：`4cafb4a0-2540-4dd6-be91-3978ae2d64c8`。
+- 工作流最大参考图槽位：6。
+- 本次参考图：2 张真实 PNG。
+- 分辨率：`0.5 MP`。
+- 比例：`9:16 (Portrait Widescreen)`。
+- 时长：`5 秒`，24 fps，实际 124 帧。
+- 采样步数：4。
+- `prompt_id`：`2f240c3f-2a39-44bc-8c96-db9da060cc0e`。
+- SoloDrama 执行耗时：`222130 ms`。
+- ComfyUI 执行状态：`success`。
+- 输出：`D:\Comfy-Desktop\ComfyUI-Shared\output\solodrama_mx092udz_00001-audio.mp4`。
+- 输出大小：`342,355 bytes`。
+- 输出规格：H.265 视频 + AAC 音频，`544 x 960`，`5.166667 秒`，24 fps。
+- 输出 SHA-256：`3B38CF20CF3ED07C0DDBC5A311CCB24CADF7E2AACEDA1A6944C7CA59CDB30DEA`。
+- 运行时识别媒体类型：`video`。
+- 参考图槽位：`imageCount=2`、`imageSlotCount=6`。
+- 自动关闭节点：`284`、`287`、`283`、`286`。
+
+通过。实际输出可在本地播放。
+
+该工作流原文件还包含 3 个未连接到 `MiniMaxH3ReferenceToVideo` 的残留 `LoadImage` 节点（`289`、`290`、`291`）。它们没有被执行，也没有影响本次视频；后续清洗工作流时建议从源 JSON 中删除这些残留节点。
+
 ## 5. 未解决问题
 
 ### P0

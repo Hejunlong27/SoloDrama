@@ -1,35 +1,107 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { mkdtemp, readFile, rm } from "@solodrama/file";
 import { isAbsolute, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { probeInstance, queueLoad, verifyWorkflow } from "./connector";
+import { ensureComfyInstance } from "./launcher";
 import { comfyHubStore } from "./store";
-import { createComfyHubProviderTools } from "./runtime";
+import { createComfyHubProviderTools, type ComfyHubGenerationObservation } from "./runtime";
 import { remoteAddress } from "@/utils/workspace/download";
 
 export { comfyHubStore } from "./store";
 export { createComfyHubProviderTools } from "./runtime";
 export { getCloudLifecycleAdapter, listCloudLifecycleAdapters, registerCloudLifecycleAdapter } from "./lifecycle";
+export { ensureComfyInstance } from "./launcher";
 export type { CloudLifecycleAdapter, CloudLifecycleAction } from "./lifecycle";
 export type { PublicComfyInstance, PublicComfyWorkflow } from "./store";
 
 const execFileAsync = promisify(execFile);
 const maxWorkflowBytes = 5 * 1024 * 1024;
+const maxDebugPreviewBytes = 16 * 1024 * 1024;
+
+export type WorkflowDebugInput = {
+  workflowId: string;
+  instanceId?: string;
+  prompt: string;
+  negativePrompt?: string;
+  seed?: number;
+  size?: string;
+  ratio?: string;
+  duration?: number;
+  timeoutMinutes?: number;
+  images?: { data: string; mimeType: string; name?: string }[];
+};
 
 export async function testInstance(id: string) {
   const instance = await comfyHubStore.getRuntimeInstance(id);
   if (!instance) throw Object.assign(new Error("实例不存在"), { status: 404 });
-  const probe = await probeInstance(instance);
-  await comfyHubStore.updateHealth(id, probe.health);
-  return probe;
+  const result = await ensureComfyInstance(instance);
+  return { ...result.probe, ...(result.launch ? { launch: result.launch } : {}) };
 }
 
 export async function verifyInstanceWorkflow(workflowId: string, instanceId: string) {
   const workflow = await comfyHubStore.getWorkflow(workflowId);
   const instance = await comfyHubStore.getRuntimeInstance(instanceId);
   if (!instance) throw Object.assign(new Error("实例不存在"), { status: 404 });
+  await ensureComfyInstance(instance);
   return verifyWorkflow(instance, workflow);
+}
+
+export async function debugWorkflow(input: WorkflowDebugInput) {
+  const workflow = await comfyHubStore.getWorkflow(input.workflowId);
+  const instance = input.instanceId ? await comfyHubStore.getRuntimeInstance(input.instanceId) : undefined;
+  if (input.instanceId && !instance) throw Object.assign(new Error("实例不存在"), { status: 404 });
+  if (!input.prompt.trim()) throw Object.assign(new Error("请输入调试提示词"), { status: 400 });
+  const startedAt = Date.now();
+  let submitted: { promptId?: string; instanceId?: string; baseUrl?: string } = {};
+  let imagePlan: ComfyHubGenerationObservation | undefined;
+  const assets = await createComfyHubProviderTools(async data => {
+    if (data.kind === "solodramaComfyHub" && typeof data.promptId === "string" && typeof data.instanceId === "string" && typeof data.baseUrl === "string") submitted = { promptId: data.promptId, instanceId: data.instanceId, baseUrl: data.baseUrl };
+  }, observation => { imagePlan = observation; }).generate(workflow.type, {
+    model: workflow.id,
+    prompt: input.prompt,
+    ...(input.size ? { size: input.size } : {}),
+    ...(input.ratio ? { ratio: input.ratio } : {}),
+    ...(input.duration !== undefined ? { duration: input.duration } : {}),
+    ...(input.images?.length ? { images: input.images.map(image => ({ type: "base64" as const, ...image })) } : {}),
+    other: {
+      ...(input.instanceId ? { instanceId: input.instanceId } : {}),
+      timeoutMinutes: input.timeoutMinutes ?? 10,
+      ...(input.negativePrompt ? { negativePrompt: input.negativePrompt } : {}),
+      ...(input.seed !== undefined ? { seed: input.seed } : {}),
+    },
+  }, AbortSignal.timeout((input.timeoutMinutes ?? 10) * 60000));
+  let previewBytes = 0;
+  const debugAssets = assets.map(asset => {
+    const raw = asset.type === "binary" ? asset.data
+      : asset.type === "base64" ? Buffer.from(asset.data.replace(/^data:[^;]+;base64,/, ""), "base64") : undefined;
+    const bytes = raw?.byteLength;
+    const canPreview = !!raw && previewBytes + raw.byteLength <= maxDebugPreviewBytes;
+    if (canPreview) previewBytes += raw.byteLength;
+    return {
+      name: asset.name || "output",
+      mediaType: asset.mediaType,
+      mimeType: asset.mimeType,
+      ...(bytes !== undefined ? { bytes } : {}),
+      ...(raw ? { sha256: createHash("sha256").update(raw).digest("hex") } : {}),
+      ...(canPreview ? { dataUrl: `data:${asset.mimeType};base64,${raw.toString("base64")}` } : {}),
+      ...(!canPreview ? { previewOmitted: "输出文件超过调试预览上限，请在实际任务中通过素材系统查看" } : {}),
+    };
+  });
+  return {
+    workflowId: workflow.id,
+    workflowName: workflow.name,
+    workflowVersion: workflow.version,
+    mediaType: workflow.type,
+    instanceId: submitted.instanceId || input.instanceId || "自动选择",
+    baseUrl: submitted.baseUrl || instance?.endpoint || "",
+    promptId: submitted.promptId || "",
+    elapsedMs: Date.now() - startedAt,
+    ...(imagePlan ?? {}),
+    assets: debugAssets,
+  };
 }
 
 export async function instanceCapabilities(id: string) {

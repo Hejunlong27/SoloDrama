@@ -292,6 +292,25 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
         job.assetId = assets[0]!.id;
         job.status = "completed";
         delete job.error;
+        if (job.targetId && ["characterReference", "locationReference", "propReference"].includes(job.kind)) {
+          const reference = { id: randomUUID(), assetId: assets[0]!.id, kind: job.kind.replace("Reference", ""), confirmed: false };
+          if (job.kind === "characterReference") {
+            const character = latest.characters.find(item => item.id === job.targetId);
+            if (character && !character.referenceImages.some(item => item.assetId === reference.assetId)) {
+              character.referenceImages.push(reference); character.revision += 1; character.updatedAt = Date.now();
+            }
+          } else if (job.kind === "locationReference") {
+            const location = latest.locations.find(item => item.id === job.targetId);
+            if (location && !location.referenceImages.some(item => item.assetId === reference.assetId)) {
+              location.referenceImages.push(reference); location.revision += 1; location.updatedAt = Date.now();
+            }
+          } else {
+            const prop = latest.props.find(item => item.id === job.targetId);
+            if (prop && !prop.referenceImages.some(item => item.assetId === reference.assetId)) {
+              prop.referenceImages.push(reference); prop.revision += 1; prop.updatedAt = Date.now();
+            }
+          }
+        }
         if (job.targetId && ["storyboard", "shotImage", "blocking"].includes(job.kind)) {
           const shot = locateShot(latest, job.targetId);
           if (shot && job.kind === "storyboard") shot.storyboardAssetId = assets[0]!.id;

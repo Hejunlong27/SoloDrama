@@ -5,6 +5,7 @@ import { parseComfyJsonWithReport } from "@solodrama/providers/comfyWorkflow";
 import { z } from "zod";
 import conf from "@/utils/conf";
 import { createComfyHubSecret } from "./secret";
+import defaultComfyWorkflows from "./defaultWorkflows";
 
 const idSchema = z.uuid();
 const urlSchema = z.string().trim().min(1).max(4096).refine(value => {
@@ -35,6 +36,14 @@ const instanceInputSchema = z.strictObject({
   group: z.string().trim().max(120).optional(),
   tags: stringList.default([]),
   note: z.string().max(4000).optional(),
+  autoStart: z.boolean().default(false),
+  startMode: z.enum(["none", "command", "http"]).default("none"),
+  startCommand: z.string().trim().max(8192).optional(),
+  startWorkingDirectory: z.string().trim().max(4096).optional(),
+  startUrl: httpUrlSchema.optional(),
+  startMethod: z.enum(["GET", "POST"]).default("POST"),
+  startBody: z.string().max(16384).optional(),
+  startTimeoutSeconds: z.number().int().min(5).max(600).default(120),
   expectedRevision: z.number().int().min(0).max(2147483647),
 });
 
@@ -103,7 +112,7 @@ const workflowRecordSchema = z.object({
   createdAt: z.number().finite().nonnegative(),
   updatedAt: z.number().finite().nonnegative(),
 });
-const workflowStateSchema = z.object({ revision: z.number().int().min(0), items: z.array(workflowRecordSchema) });
+const workflowStateSchema = z.object({ revision: z.number().int().min(0), items: z.array(workflowRecordSchema), seededDefaults: z.array(idSchema).default([]) });
 
 type InstanceInput = z.infer<typeof instanceInputSchema>;
 type InstanceRecord = z.infer<typeof instanceRecordSchema>;
@@ -163,7 +172,17 @@ export function createComfyHubStore() {
     await writeAtomic(join(directory(), name), JSON.stringify(value, null, 2), { mode: 0o600 });
   }
   async function instancesState() { return readState("instances.json", instanceStateSchema, { revision: 0, items: [] }); }
-  async function workflowsState() { return readState("workflows.json", workflowStateSchema, { revision: 0, items: [] }); }
+  async function workflowsState() {
+    const stored = await readState("workflows.json", workflowStateSchema, { revision: 0, items: [], seededDefaults: [] });
+    const seededDefaults = new Set(stored.seededDefaults);
+    const items = [...stored.items];
+    for (const workflow of defaultComfyWorkflows) {
+      if (seededDefaults.has(workflow.id) || items.some(item => item.id === workflow.id)) continue;
+      items.push(workflow);
+      seededDefaults.add(workflow.id);
+    }
+    return { ...stored, items, seededDefaults: [...seededDefaults] };
+  }
   async function publicInstance(record: InstanceRecord): Promise<PublicComfyInstance> {
     const { secretCipher, ...value } = record;
     const credentials = secretCipher ? await secret.open(secretCipher) : {};
@@ -222,6 +241,9 @@ export function createComfyHubStore() {
           allowPrivateNetwork: input.allowPrivateNetwork, connectionTimeoutMs: input.connectionTimeoutMs,
           priority: input.priority, enabled: input.enabled, favorite: input.favorite, group: input.group?.trim() || undefined,
           tags: [...new Set(input.tags)], note: input.note?.trim() || undefined, secretCipher,
+          autoStart: input.autoStart, startMode: input.startMode, startCommand: input.startCommand?.trim() || undefined,
+          startWorkingDirectory: input.startWorkingDirectory?.trim() || undefined, startUrl: input.startUrl?.trim() || undefined,
+          startMethod: input.startMethod, startBody: input.startBody?.trim() || undefined, startTimeoutSeconds: input.startTimeoutSeconds,
           health: health.get(existing?.id ?? "") ?? existing?.health, createdAt: existing?.createdAt ?? now, updatedAt: now,
         };
         const items = existing ? state.items.map(item => item.id === existing.id ? record : item) : [...state.items, record];
@@ -289,7 +311,7 @@ export function createComfyHubStore() {
           sourceType: input.sourceType, sourceRef: input.sourceRef, sourceConfig: input.sourceConfig, version: 1, versions: [], createdAt: now, updatedAt: now,
         };
         const items = existing ? state.items.map(item => item.id === existing.id ? record : item) : [...state.items, record];
-        await writeState("workflows.json", { revision: state.revision + 1, items } satisfies z.infer<typeof workflowStateSchema>);
+        await writeState("workflows.json", { revision: state.revision + 1, items, seededDefaults: state.seededDefaults } satisfies z.infer<typeof workflowStateSchema>);
         return { workflow: publicWorkflow(record), warnings: parsed.warnings };
       });
     },
@@ -299,14 +321,14 @@ export function createComfyHubStore() {
         const state = await workflowsState();
         if (state.revision !== expectedRevision) invalid("工作流配置已更新，请刷新后重试", 409);
         if (!state.items.some(item => item.id === id)) invalid("工作流不存在", 404);
-        await writeState("workflows.json", { revision: state.revision + 1, items: state.items.filter(item => item.id !== id) });
+        await writeState("workflows.json", { revision: state.revision + 1, items: state.items.filter(item => item.id !== id), seededDefaults: state.seededDefaults });
       });
     },
     async models() {
       const state = await workflowsState();
       return state.items.map(item => ({ providerId: "solodramaComfyHub" as const, providerLabel: "云端 ComfyUI", modelId: item.id, label: item.name, type: item.type,
         supportsPrice: true, mode: item.type === "video" ? ["text", "singleImage", "endFrameOptional", ["imageReference:6"]] : ["text", "singleImage", "multiReference"],
-        imageRatios: ["1:1", "4:3", "3:4", "16:9", "9:16"] }));
+        ...(item.type === "image" ? { imageSizes: ["1024x1024", "1280x720", "720x1280", "1536x1024", "1024x1536", "2048x2048", "2K", "4K"], imageRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9", "adaptive"] } : { imageRatios: ["16:9", "9:16", "1:1"] }) }));
     },
   };
 }

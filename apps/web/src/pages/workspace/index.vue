@@ -404,12 +404,13 @@ function saveDocumentNode(directory: string, canvasPath: string, nodeId: string,
     position: absolute;
     top: 15px;
     left: 15px;
-    z-index: 5;
+    z-index: 10;
   }
 
   .workspaceTools {
     position: absolute;
     inset: 0;
+    z-index: 9;
     width: calc(100% - var(--agentWidth, 0px));
     container: workspaceTools / inline-size;
     pointer-events: none;

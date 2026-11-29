@@ -1,18 +1,22 @@
 <template>
   <section class="productionPage">
     <header class="productionHeader">
-      <div>
-        <p class="eyebrow">SoloDrama 3.0</p>
-        <h1>{{ document?.name || "AI 短剧制作引擎" }}</h1>
-        <p class="summary">{{ document?.synopsis || "从故事创意、角色场景、分镜到配音和成片的可追踪生产线。" }}</p>
+      <div class="projectIdentity">
+        <el-button class="projectBack" text circle :icon="IconArrowLeft" aria-label="返回项目" title="返回项目" @click="goHome" />
+        <div class="projectMeta">
+          <div class="projectTitleRow">
+            <span class="eyebrow">SOLO STUDIO</span>
+            <h1>{{ document?.name || "AI 短剧制作引擎" }}</h1>
+            <el-tag v-if="document" effect="plain" size="small">修订 {{ document.revision }}</el-tag>
+          </div>
+          <p class="summary">{{ document?.synopsis || "从故事创意、角色场景、分镜到配音和成片的可追踪生产线。" }}</p>
+        </div>
       </div>
       <div class="headerActions">
-        <el-tag v-if="document" effect="plain">修订 {{ document.revision }}</el-tag>
-        <el-button :icon="IconArrowLeft" @click="goHome">返回项目</el-button>
-        <el-button v-if="activeTab !== 'overview'" @click="activeTab = 'overview'">返回总览</el-button>
-        <el-button :icon="IconPalette" @click="globalStyleVisible = true">全局画风</el-button>
-        <el-button :loading="loading" @click="load">重新加载</el-button>
-        <el-button type="primary" :loading="saving" :disabled="!dirty || !document" @click="save()">保存修改</el-button>
+        <el-button v-if="activeTab !== 'overview'" size="small" @click="activeTab = 'overview'">总览</el-button>
+        <el-button size="small" :icon="IconPalette" @click="globalStyleVisible = true">全局画风</el-button>
+        <el-button size="small" :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" type="primary" :loading="saving" :disabled="!dirty || !document" @click="save()">保存修改</el-button>
       </div>
     </header>
 
@@ -250,7 +254,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
+import { computed, onMounted, onScopeDispose, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { IconArrowLeft, IconPalette } from "@tabler/icons-vue";
@@ -829,7 +833,7 @@ function splitShot() {
   const index = context.scene.shots.findIndex(item => item.id === context.shot.id);
   const now = Date.now();
   const next: ProductionShot = {
-    ...structuredClone(context.shot), id: crypto.randomUUID(), number: context.shot.number + 1,
+    ...structuredClone(toRaw(context.shot)), id: crypto.randomUUID(), number: context.shot.number + 1,
     title: `${context.shot.title || "镜头"}（拆分）`, takes: [], selectedTakeId: undefined, storyboardAssetId: undefined,
     confirmed: false, revision: 0, createdAt: now, updatedAt: now,
   };
@@ -954,36 +958,63 @@ defineExpose({ flushSave: () => save(true) });
 </script>
 <style scoped lang="scss">
 .productionPage {
+  --studioSurface: color-mix(in srgb, var(--el-bg-color-overlay) 88%, transparent);
+  --studioSurfaceSoft: color-mix(in srgb, var(--el-fill-color-lighter) 72%, var(--el-bg-color-overlay));
+  --studioBorder: color-mix(in srgb, var(--el-border-color) 58%, transparent);
+  --studioMuted: var(--el-text-color-secondary);
   position: absolute;
   inset: 0;
   z-index: 8;
-  overflow: auto;
-  padding: 24px 28px 80px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 62px 18px 0;
   color: var(--el-text-color-primary);
-  background: color-mix(in srgb, var(--el-bg-color-page) 94%, #8fd7d0 6%);
+  background:
+    radial-gradient(circle at 82% -18%, color-mix(in srgb, var(--el-color-primary) 10%, transparent), transparent 38%),
+    radial-gradient(circle at 8% 110%, color-mix(in srgb, #e6b86d 7%, transparent), transparent 34%),
+    var(--el-bg-color-page);
 
   .productionHeader {
     display: flex;
-    align-items: flex-start;
+    flex: 0 0 auto;
+    align-items: center;
     justify-content: space-between;
-    gap: 24px;
-    margin-bottom: 18px;
+    gap: 18px;
+    min-height: 54px;
+    margin-bottom: 8px;
+    padding: 0 2px 8px;
+    border-bottom: 1px solid var(--studioBorder);
 
-    h1 { margin: 2px 0 6px; font-size: 26px; letter-spacing: -0.03em; }
-    .eyebrow { margin: 0; color: var(--el-color-primary); font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
-    .summary { max-width: 880px; margin: 0; color: var(--el-text-color-secondary); line-height: 1.65; }
-    .headerActions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .projectIdentity { display: flex; min-width: 0; align-items: center; gap: 9px; }
+    .projectBack { flex: 0 0 auto; color: var(--studioMuted); }
+    .projectMeta { min-width: 0; }
+    .projectTitleRow { display: flex; min-width: 0; align-items: center; gap: 9px; }
+    h1 { min-width: 0; overflow: hidden; margin: 0; font-size: 21px; line-height: 1.2; letter-spacing: -.025em; text-overflow: ellipsis; white-space: nowrap; }
+    .eyebrow { flex: 0 0 auto; margin: 0; color: var(--el-color-primary); font-size: 9px; font-weight: 700; letter-spacing: .14em; }
+    .summary { overflow: hidden; max-width: min(72vw, 800px); margin: 5px 0 0; color: var(--studioMuted); font-size: 12px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+    .headerActions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
   }
 
   .productionTabs {
-    min-height: calc(100vh - 165px);
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+
+    :deep(.el-tabs__header) { flex: 0 0 auto; margin: 0 0 12px; }
+    :deep(.el-tabs__nav-wrap::after) { height: 1px; background: var(--studioBorder); }
+    :deep(.el-tabs__item) { height: 38px; padding: 0 16px; color: var(--studioMuted); font-size: 13px; font-weight: 500; }
+    :deep(.el-tabs__item.is-active) { color: var(--el-text-color-primary); font-weight: 600; }
+    :deep(.el-tabs__active-bar) { height: 2px; border-radius: 2px; }
+    :deep(.el-tabs__content) { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 2px 62px; }
   }
 
   .workspaceCard {
-    border: 1px solid var(--el-border-color-light);
+    border: 1px solid var(--studioBorder);
     border-radius: 14px;
-    background: var(--el-bg-color-overlay);
-    box-shadow: 0 12px 36px #23352d10;
+    background: var(--studioSurface);
+    box-shadow: 0 8px 24px #00000010;
   }
 
   .cardHeader {
@@ -995,9 +1026,9 @@ defineExpose({ flushSave: () => save(true) });
 
     &.compact { align-items: center; margin-bottom: 10px; }
     h2, h3, p { margin: 0; }
-    h2 { font-size: 18px; }
+    h2 { font-size: 17px; }
     h3 { font-size: 15px; }
-    p { margin-top: 4px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.55; }
+    p { margin-top: 4px; color: var(--studioMuted); font-size: 12.5px; line-height: 1.55; }
   }
 
   .scriptLayout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(380px, 0.85fr); gap: 16px; }
@@ -1005,7 +1036,7 @@ defineExpose({ flushSave: () => save(true) });
   .scriptOutputForm { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--el-border-color-lighter); }
   .sourceMeta { display: grid; gap: 5px; margin-bottom: 16px; padding: 12px; border-radius: 9px; background: var(--el-fill-color-lighter); }
   .sourceMeta div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .sourceMeta p { margin: 0; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.55; }
+  .sourceMeta p { margin: 0; color: var(--studioMuted); font-size: 12px; line-height: 1.55; }
   .formGrid { display: grid; gap: 0 14px; }
   .formGrid.twoColumns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .formGrid.threeColumns { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1036,8 +1067,8 @@ defineExpose({ flushSave: () => save(true) });
   .episodeBlock { margin-bottom: 12px; }
   .episodeTitle { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 4px; }
   .sceneBlock { margin: 4px 0 8px 7px; padding-left: 9px; border-left: 1px solid var(--el-border-color); }
-  .sceneTitle { padding: 5px 4px; color: var(--el-text-color-secondary); font-size: 11px; }
-  .shotItem { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+  .sceneTitle { padding: 6px 4px; color: var(--studioMuted); font-size: 12px; }
+  .shotItem { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: inherit; font-size: 13px; text-align: left; cursor: pointer; }
   .shotItem:hover, .shotItem.active { border-color: var(--el-color-primary-light-7); background: var(--el-color-primary-light-9); }
   .shotStatus { flex-shrink: 0; }
   .shotEditor { min-height: 720px; padding: 18px; }
@@ -1047,8 +1078,8 @@ defineExpose({ flushSave: () => save(true) });
   .takeRow { display: grid; grid-template-columns: minmax(180px, 1.2fr) auto 60px minmax(130px, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 9px; margin-bottom: 8px; }
   .takeRow.selected { border-color: var(--el-color-success-light-5); background: var(--el-color-success-light-9); }
   .takeRow > div { display: flex; flex-direction: column; gap: 2px; }
-  .muted { color: var(--el-text-color-secondary); font-size: 11px; }
-  .takeAsset, .timelineAsset { overflow: hidden; color: var(--el-text-color-regular); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .muted { color: var(--studioMuted); font-size: 12px; }
+  .takeAsset, .timelineAsset { overflow: hidden; color: var(--el-text-color-regular); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 
   .timelineLayout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
   .timelineComposer { display: grid; grid-template-columns: 180px minmax(180px, 1fr) auto; gap: 8px; margin-bottom: 12px; padding: 10px; border-radius: 10px; background: var(--el-fill-color-lighter); }
@@ -1079,8 +1110,15 @@ defineExpose({ flushSave: () => save(true) });
   }
 
   @media (max-width: 900px) {
-    padding: 16px 14px 80px;
-    .productionHeader { flex-direction: column; }
+    display: block;
+    overflow: auto;
+    padding: 60px 14px 80px;
+    .productionHeader { flex-direction: column; align-items: stretch; }
+    .productionHeader .projectTitleRow { flex-wrap: wrap; }
+    .productionHeader .summary { max-width: 100%; white-space: normal; }
+    .productionHeader .headerActions { flex-wrap: wrap; }
+    .productionTabs { display: block; min-height: auto; }
+    .productionTabs :deep(.el-tabs__content) { overflow: visible; padding-bottom: 20px; }
     .assetLayout, .assetStudioLayout, .storyboardLayout { grid-template-columns: 1fr; }
     .entityRail, .shotRail { min-height: auto; }
     .entityList, .shotList { height: 280px; }
@@ -1091,8 +1129,3 @@ defineExpose({ flushSave: () => save(true) });
   }
 }
 </style>
-
-
-
-
-

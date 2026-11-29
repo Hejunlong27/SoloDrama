@@ -19,7 +19,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function isLinkedInput(value: unknown) {
+function isLinkedInput(value: unknown): value is [string, number] {
   return Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && typeof value[1] === "number";
 }
 
@@ -41,6 +41,17 @@ function findCandidate(candidates: Candidate[], fields: RegExp) {
   return candidates.find(item => fields.test(item.key));
 }
 
+function linkedReferences(workflow: Record<string, unknown>) {
+  const references: { source: string; target: string; field: string }[] = [];
+  for (const [target, rawNode] of Object.entries(workflow)) {
+    if (!/^\d+$/.test(target) || !isObject(rawNode) || !isObject(rawNode.inputs)) continue;
+    for (const [field, value] of Object.entries(rawNode.inputs)) {
+      if (isLinkedInput(value)) references.push({ source: value[0], target, field });
+    }
+  }
+  return references;
+}
+
 export function inferComfyMapping(workflow: Record<string, unknown>): ComfyWorkflowMapping {
   const candidates = nodeCandidates(workflow);
   const promptScore = (item: Candidate) => {
@@ -60,10 +71,18 @@ export function inferComfyMapping(workflow: Record<string, unknown>): ComfyWorkf
     .sort((left, right) => promptScore(right) - promptScore(left))[0];
   const prompt = promptCandidates.filter(item => item !== negative)
     .sort((left, right) => promptScore(right) - promptScore(left))[0];
-  const images = candidates
+  const references = linkedReferences(workflow);
+  const imageCandidates = candidates
     .filter(item => /^(image|image_?\d+|init_image|start_image|end_image|reference_image)$/i.test(item.key) && typeof item.value === "string")
-    .sort((left, right) => left.key.localeCompare(right.key, undefined, { numeric: true }))
-    .map(item => [item.nodeId, item.field] as ComfyNodeTarget);
+    .map(item => {
+      const reference = references.find(entry => entry.source === item.nodeId && /image|reference/i.test(entry.field));
+      const order = reference ? Number(reference.field.match(/(\d+)(?!.*\d)/)?.[1]) : undefined;
+      return { item, reference, order };
+    });
+  const activeImageCandidates = imageCandidates.filter(entry => entry.reference);
+  const orderedImages = (activeImageCandidates.length ? activeImageCandidates : imageCandidates)
+    .sort((left, right) => (left.order ?? Number.MAX_SAFE_INTEGER) - (right.order ?? Number.MAX_SAFE_INTEGER) || Number(left.item.nodeId) - Number(right.item.nodeId));
+  const images = orderedImages.map(entry => [entry.item.nodeId, entry.item.field] as ComfyNodeTarget);
   const mapping: ComfyWorkflowMapping = {};
   if (prompt) mapping.prompt = [prompt.nodeId, prompt.field];
   if (negative && negative !== prompt) mapping.negativePrompt = [negative.nodeId, negative.field];
@@ -76,7 +95,12 @@ export function inferComfyMapping(workflow: Record<string, unknown>): ComfyWorkf
   const height = target(/^height$/i); if (height) mapping.height = height;
   const size = target(/^(size|resolution|megapixels)$/i); if (size) mapping.size = size;
   const ratio = target(/^(ratio|aspect_ratio|aspectRatio)$/i); if (ratio) mapping.ratio = ratio;
-  const duration = target(/^(duration|duration_seconds|seconds)$/i); if (duration) mapping.duration = duration;
+  const duration = target(/^(duration|duration_seconds|seconds)$/i)
+    ?? (() => {
+      const item = candidates.find(candidate => /duration|seconds|时长/i.test(`${candidate.key} ${candidate.title}`) && /Primitive|Float|Number/i.test(candidate.classType));
+      return item ? [item.nodeId, item.field] as ComfyNodeTarget : undefined;
+    })();
+  if (duration) mapping.duration = duration;
   const steps = target(/^(steps|sample_steps)$/i); if (steps) mapping.steps = steps;
   const seed = target(/^(seed|noise_seed)$/i); if (seed) mapping.seed = seed;
   const prefix = target(/^(filename_prefix|prefix)$/i); if (prefix) mapping.prefix = prefix;
@@ -145,16 +169,24 @@ function widgetEntries(node: Record<string, unknown>) {
     if (!isObject(item) || !isObject(item.widget) || typeof item.widget.name !== "string") return [];
     return [{ name: item.widget.name, input: item }];
   });
-  const values = node.widgets_values;
   const result: { name: string; value: unknown }[] = [];
+  const seen = new Set<string>();
+  const ignored = (name: string) => name === "control_after_generate" || name === "videopreview" || name.startsWith("choose ")
+    || name === "USE_LAST_SEED" || name.startsWith("🎲");
+  const add = (name: string, value: unknown) => {
+    if (!name || ignored(name) || seen.has(name)) return;
+    seen.add(name);
+    result.push({ name, value });
+  };
+  const named = node.widgets_values_named;
+  if (isObject(named)) for (const [name, value] of Object.entries(named)) add(name, value);
+  const values = node.widgets_values;
   if (Array.isArray(values)) {
     widgetInputs.forEach((entry, index) => {
-      if (index < values.length) result.push({ name: entry.name, value: values[index] });
+      if (index < values.length) add(entry.name, values[index]);
     });
   } else if (isObject(values)) {
-    for (const entry of widgetInputs) {
-      if (Object.hasOwn(values, entry.name)) result.push({ name: entry.name, value: values[entry.name] });
-    }
+    for (const [name, value] of Object.entries(values)) add(name, value);
   }
   return result;
 }
@@ -216,21 +248,21 @@ function convertUiWorkflow(value: Record<string, unknown>): ComfyWorkflowConvers
     const inputs: Record<string, unknown> = {};
     const widgets = new Map(widgetEntries(node).map(item => [item.name, item.value]));
     const inputList = Array.isArray(node.inputs) ? node.inputs.filter(isObject) : [];
+    const linkedWidgets = new Set<string>();
     for (const input of inputList) {
       const field = typeof input.name === "string" ? input.name : "";
       if (!field) continue;
       if (input.link != null) {
         const resolved = resolveLink(input.link);
         if (resolved !== undefined) inputs[field] = resolved;
-      } else if (isObject(input.widget) && typeof input.widget.name === "string" && widgets.has(input.widget.name)) {
-        inputs[input.widget.name] = widgets.get(input.widget.name);
+        if (isObject(input.widget) && typeof input.widget.name === "string") linkedWidgets.add(input.widget.name);
       }
     }
-    if (!inputList.some(input => isObject(input.widget)) && isObject(node.widgets_values)) {
-      for (const [field, item] of Object.entries(node.widgets_values)) {
-        if (field !== "videopreview" && !field.startsWith("choose ")) inputs[field] = item;
-      }
-      if (Object.keys(node.widgets_values).length) addWarning(`节点 ${nodeId}（${type}）缺少控件名称元数据，已按对象键导入，请检查输入映射`);
+    for (const entry of widgetEntries(node)) {
+      if (!linkedWidgets.has(entry.name) && !Object.hasOwn(inputs, entry.name)) inputs[entry.name] = entry.value;
+    }
+    if (!inputList.some(input => isObject(input.widget)) && Array.isArray(node.widgets_values) && node.widgets_values.length && !isObject(node.widgets_values_named)) {
+      addWarning(`节点 ${nodeId}（${type}）缺少控件名称元数据，已跳过未命名控件值，请检查输入映射`);
     }
     workflow[nodeId] = { class_type: type, inputs, _meta: { title: nodeTitle(node) } };
   }

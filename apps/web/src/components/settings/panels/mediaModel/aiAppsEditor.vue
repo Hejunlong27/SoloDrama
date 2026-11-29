@@ -8,6 +8,12 @@
       <el-button :icon="IconPlus" @click="addApp">添加 AI 应用</el-button>
     </div>
 
+    <div class="curlImport">
+      <div class="curlHeading"><strong>从 RunningHub cURL 快速填充</strong><span>粘贴官方 AI App 的 cURL，自动识别 API Key、站点和 webappId</span></div>
+      <el-input v-model="curlText" type="textarea" :rows="4" dir="ltr" placeholder='粘贴 RunningHub 的 curl 命令，例如：curl --request POST "https://www.runninghub.cn/task/openapi/ai-app/run" ...' />
+      <div class="curlActions"><el-button size="small" type="primary" plain @click="importCurl">解析并填入</el-button><span v-if="curlHint">{{ curlHint }}</span></div>
+    </div>
+
     <div class="appList">
       <el-card v-for="(app, index) in apps" :key="app.key" class="appCard" shadow="never">
         <template #header>
@@ -58,7 +64,38 @@ const props = defineProps<{ defaultValue?: string }>();
 const config = defineModel<Record<string, unknown>>("config", { default: () => ({}) });
 const models = defineModel<MediaProviderModel[]>("models", { default: () => [] });
 const apps = ref<AppDraft[]>([]);
+const curlText = ref("");
+const curlHint = ref("");
 let syncingFromConfig = false;
+
+function importCurl() {
+  const source = curlText.value.trim();
+  if (!source) { curlHint.value = "请先粘贴 cURL"; return; }
+  const normalized = source.replace(/\\"/g, '"');
+  const apiKey = normalized.match(/(?:Authorization\s*:\s*Bearer\s+|["']?apiKey["']?\s*[:=]\s*["']?)([A-Za-z0-9._-]+)/i)?.[1] ?? "";
+  const url = normalized.match(/https?:\/\/[^\s"'\\]+/i)?.[0] ?? "";
+  const webappId = normalized.match(/(?:webappId|appId|webapp_id|app_id)["']?\s*[:=]\s*["']?(\d+)/i)?.[1]
+    ?? url.match(/(?:webapp|app)[/=](\d+)/i)?.[1]
+    ?? "";
+  if (!url && !apiKey && !webappId) { curlHint.value = "没有识别到 RunningHub URL、API Key 或 webappId"; return; }
+  let baseUrl = "";
+  try { if (url) baseUrl = new URL(url).origin; } catch { baseUrl = ""; }
+  config.value = {
+    ...(config.value ?? {}),
+    ...(apiKey ? { apiKey } : {}),
+    ...(url ? { site: url.includes("runninghub.ai") ? "ai" : "cn", ...(baseUrl ? { baseUrl } : {}) } : {}),
+  };
+  if (webappId) {
+    const app = apps.value.find(item => !item.webappId.trim()) ?? apps.value[0];
+    if (app) {
+      app.webappId = webappId;
+      if (!app.id.trim()) app.id = `runningHubApp${apps.value.length + 1}`;
+      if (!app.label.trim()) app.label = `RunningHub AI 应用 ${apps.value.length + 1}`;
+      sync();
+    }
+  }
+  curlHint.value = [apiKey ? "已填入 API Key" : "", url ? "已识别站点" : "", webappId ? `已填入 webappId ${webappId}` : "未识别 webappId，请手动填写"].filter(Boolean).join("，");
+}
 
 function fromConfig(value: unknown): AppDraft[] {
   if (typeof value !== "string" || !value.trim()) return [];
@@ -180,6 +217,11 @@ function syncModels() {
   .editorHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .editorHeader strong { font-size: 13px; }
   .editorHeader p { margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
+  .curlImport { display: grid; gap: 8px; padding: 11px; border: 1px dashed color-mix(in srgb, var(--el-color-primary) 28%, var(--el-border-color)); border-radius: 10px; background: color-mix(in srgb, var(--el-bg-color-overlay) 72%, transparent); }
+  .curlHeading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+  .curlHeading strong { font-size: 12px; }
+  .curlHeading span, .curlActions span { color: var(--el-text-color-secondary); font-size: 11px; }
+  .curlActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .appList { display: grid; gap: 12px; }
   .appCard :deep(.el-card__header) { padding: 10px 12px; }
   .appCard :deep(.el-card__body) { display: grid; gap: 12px; }

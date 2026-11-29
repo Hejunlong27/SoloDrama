@@ -71,10 +71,10 @@ const allSettingsPanels: SettingsPanel[] = [
     groupLabel: "第三方模型",
     component: defineAsyncComponent(() => import("./panels/languageModel/index.vue")),
   },
-  { id: "mediaModel", label: "媒体模型", icon: IconPhotoVideo, component: defineAsyncComponent(() => import("./panels/mediaModel/index.vue")) },
+  { id: "mediaModel", label: "生成能力", icon: IconPhotoVideo, component: defineAsyncComponent(() => import("./panels/mediaModel/index.vue")) },
   {
     id: "cloudCompute",
-    label: "云端算力中心",
+    label: "ComfyUI 连接中心",
     icon: IconCloud,
     groupLabel: "算力与工作流",
     component: defineAsyncComponent(() => import("./panels/cloudCompute/index.vue")),

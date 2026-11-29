@@ -25,6 +25,7 @@ import { createMcpAgentTools } from "@/utils/mcp/servers";
 import { currentIdentity } from "@/utils/multiTenant/context";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import * as mediaTasks from "@/utils/media/tasks";
+import * as production from "@/utils/production";
 
 export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext, workspaceAvailable = true): ToolContext {
   const actor = currentIdentity();
@@ -147,6 +148,15 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       generateImage: (request, signal) => generate("image", request, signal),
       generateVideo: (request, signal) => generate("video", request, signal),
       generateAudio: (request, signal) => generate("audio", request, signal),
+    } : undefined,
+    production: workspaceAvailable ? {
+      get: () => production.loadProduction(cwd),
+      applyUnderstanding: (expectedRevision, result, source, options) => production.applyUnderstanding(cwd, expectedRevision, result, source, options as never),
+      startGeneration: (expectedRevision, input) => production.startProductionGeneration(cwd, expectedRevision, input, actor),
+      syncGeneration: (expectedRevision, resume = false) => production.syncProductionGeneration(cwd, expectedRevision, resume, actor),
+      confirmEntity: (expectedRevision, targetType, targetId, confirmed) => production.confirmProductionEntity(cwd, expectedRevision, targetType, targetId, confirmed),
+      attachReference: (expectedRevision, input) => production.attachReference(cwd, expectedRevision, input),
+      selectTake: (expectedRevision, shotId, takeId) => production.selectProductionTake(cwd, expectedRevision, shotId, takeId),
     } : undefined,
     sdk: {
       defineTool, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition,

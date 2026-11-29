@@ -54,7 +54,7 @@ function headers(instance: RuntimeComfyInstance, json = false) {
 async function request(instance: RuntimeComfyInstance, path: string, init: RequestInit = {}) {
   const url = endpointUrl(instance, path);
   const signal = init.signal ?? AbortSignal.timeout(instance.connectionTimeoutMs);
-  return fetch(url, { ...init, headers: { ...headers(instance, !!init.body), ...(init.headers as Record<string, string> | undefined) }, redirect: "error", signal });
+  return fetch(url, { ...init, headers: { ...headers(instance, typeof init.body === "string"), ...(init.headers as Record<string, string> | undefined) }, redirect: "error", signal });
 }
 
 async function json(response: Response, limit = 32 * 1024 * 1024): Promise<Record<string, unknown>> {
@@ -67,6 +67,12 @@ async function json(response: Response, limit = 32 * 1024 * 1024): Promise<Recor
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
     return value as Record<string, unknown>;
   } catch { throw Object.assign(new Error("ComfyUI 返回了无效 JSON"), { status: 502 }); }
+}
+
+function probeFailureMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error || "");
+  if (/fetch failed|econnrefused|econnreset|enotfound|timed out|timeout|networkerror/i.test(message)) return "无法连接 ComfyUI；实例可能未启动，或地址、端口不可达";
+  return message || "无法连接 ComfyUI";
 }
 
 function errorForStatus(status: number) {
@@ -121,7 +127,7 @@ export async function probeInstance(instance: RuntimeComfyInstance): Promise<Con
   try {
     system = await optionalJson(instance, "system_stats");
   } catch (error) {
-    return { health: { status: "offline", checkedAt: Date.now(), latency: Math.round(performance.now() - startedAt), error: error instanceof Error ? error.message : "无法连接 ComfyUI" }, nodeNames: [], features: [] };
+    return { health: { status: "offline", checkedAt: Date.now(), latency: Math.round(performance.now() - startedAt), error: probeFailureMessage(error) }, nodeNames: [], features: [] };
   }
   let nodeNames: string[] = [];
   let features: string[] = [];
@@ -192,7 +198,7 @@ export async function cancelQueuedPrompt(instance: RuntimeComfyInstance, promptI
 
 function outputFiles(history: Record<string, unknown>, instance: RuntimeComfyInstance) {
   const outputs = history.outputs && typeof history.outputs === "object" && !Array.isArray(history.outputs) ? history.outputs as Record<string, unknown> : {};
-  const files: { url: URL; mediaType: "image" | "video" | "audio"; filename: string; mimeType?: string }[] = [];
+  const files: { url: URL; mediaType: "image" | "video" | "audio"; filename: string; mimeType?: string; referenceType: string }[] = [];
   for (const output of Object.values(outputs)) {
     if (!output || typeof output !== "object" || Array.isArray(output)) continue;
     for (const [key, entries] of Object.entries(output as Record<string, unknown>)) {
@@ -202,9 +208,11 @@ function outputFiles(history: Record<string, unknown>, instance: RuntimeComfyIns
         const value = entry as Record<string, unknown>;
         const filename = typeof value.filename === "string" ? value.filename : "";
         const direct = typeof value.url === "string" ? value.url : "";
-        const mediaType = /audio|\.mp3|\.wav|\.flac|\.ogg|\.m4a|\.opus/i.test(`${key} ${filename} ${direct}`) ? "audio"
-          : /video|\.mp4|\.webm|\.mov|\.mkv/i.test(`${key} ${filename} ${direct}`) ? "video"
-          : /image|\.png|\.jpe?g|\.webp|\.gif|\.avif|\.bmp/i.test(`${key} ${filename} ${direct}`) ? "image" : undefined;
+        const label = `${key} ${filename} ${direct}`.trim();
+        const fileSource = `${filename} ${direct}`.trim();
+        const mediaType = /\.(?:mp4|webm|mov|mkv|avi|flv)(?:$|[?#])/i.test(fileSource) || /video/i.test(label) ? "video"
+          : /\.(?:mp3|wav|flac|ogg|m4a|opus)(?:$|[?#])/i.test(`${filename} ${direct}`) || /audio/i.test(key) ? "audio"
+          : /image|\.(?:png|jpe?g|webp|gif|avif|bmp)(?:$|[?#])/i.test(label) ? "image" : undefined;
         if (!mediaType) continue;
         const url = direct && /^https?:/i.test(direct) ? new URL(direct) : endpointUrl(instance, `view?${new URLSearchParams({
           filename, subfolder: typeof value.subfolder === "string" ? value.subfolder : "", type: typeof value.type === "string" ? value.type : "output",
@@ -213,11 +221,21 @@ function outputFiles(history: Record<string, unknown>, instance: RuntimeComfyIns
           if (instance.allowPrivateNetwork) assertProviderUrl(url);
           else remoteAddress(url.href);
         }
-        files.push({ url, mediaType, filename });
+        files.push({ url, mediaType, filename, referenceType: typeof value.type === "string" ? value.type : "" });
       }
     }
   }
   return files;
+}
+
+function historyFailure(status: Record<string, unknown>) {
+  const messages = Array.isArray(status.messages) ? status.messages : [];
+  for (const message of messages) {
+    if (!Array.isArray(message) || message[0] !== "execution_error" || !message[1] || typeof message[1] !== "object" || Array.isArray(message[1])) continue;
+    const detail = (message[1] as Record<string, unknown>).exception_message;
+    if (typeof detail === "string" && detail.trim()) return detail.trim();
+  }
+  return "";
 }
 
 export async function waitForResult(instance: RuntimeComfyInstance, promptId: string, deadline: number, expected: "image" | "video" | "audio", signal?: AbortSignal) {
@@ -243,9 +261,11 @@ export async function waitForResult(instance: RuntimeComfyInstance, promptId: st
           const raw = payload[promptId];
           const history = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
           const status = history?.status && typeof history.status === "object" ? history.status as Record<string, unknown> : {};
-          if (status.status_str === "error") throw Object.assign(new Error("ComfyUI 任务执行失败"), { code: "MEDIA_TASK_FAILED" });
+          if (status.status_str === "error") { const detail = historyFailure(status); throw Object.assign(new Error(detail ? `ComfyUI 任务执行失败：${detail}` : "ComfyUI 任务执行失败"), { code: "MEDIA_TASK_FAILED" }); }
           if (status.completed === true) {
-            const files = outputFiles(history!, instance).filter(file => file.mediaType === expected).slice(0, 8);
+            const candidates = outputFiles(history!, instance).filter(file => file.mediaType === expected);
+            const durable = candidates.filter(file => file.referenceType === "output");
+            const files = (durable.length ? durable : candidates).slice(0, 8);
             if (!files.length) throw Object.assign(new Error("ComfyUI 任务完成但没有返回可用媒体"), { code: "MEDIA_TASK_FAILED" });
             const assets: MediaAsset[] = [];
             for (const file of files) {
@@ -257,7 +277,7 @@ export async function waitForResult(instance: RuntimeComfyInstance, promptId: st
           }
         }
       } catch (error) {
-        if (signal?.aborted) throw error;
+        if (signal?.aborted || (error && typeof error === "object" && (error as { code?: string }).code === "MEDIA_TASK_FAILED")) throw error;
       }
       await Promise.race([
         new Promise<void>(resolve => setTimeout(resolve, 1500)),

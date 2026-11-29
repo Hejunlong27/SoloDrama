@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile, realpath } from "@solodrama/file";
-import { join } from "node:path";
+import { lstat, mkdir, readFile, realpath } from "@solodrama/file";
+import { dirname, join } from "node:path";
 import { emptyProductionDocument, productionDocumentSchema, scriptUnderstandingSchema, type ProductionDocument } from "@solodrama/production";
 import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 
@@ -55,6 +55,8 @@ export async function saveProduction(cwd: string, input: ProductionDocument, exp
     }
     const content = `${JSON.stringify(document, null, 2)}\n`;
     if (Buffer.byteLength(content, "utf8") > 20 * 1024 * 1024) invalid("制作数据超过 20 MB，请拆分项目或清理过大的来源文本", 413);
+    // ACT: 首次创建项目元数据时 .solodrama 目录可能尚不存在，先建立父目录再原子写入。
+    await mkdir(dirname(path), { recursive: true });
     await writeWorkspaceFile(path, content);
     return document;
   } finally { release(); }

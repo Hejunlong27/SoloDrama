@@ -1,4 +1,47 @@
 .providerList {
+  .providerHubHeader {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 4px 2px 14px;
+    border-bottom: 1px solid var(--el-border-color-light);
+
+    .eyebrow { margin: 0 0 5px; color: var(--el-color-primary); font-size: 9px; font-weight: 700; letter-spacing: .15em; }
+    h3 { margin: 0; font-size: 21px; letter-spacing: -.025em; }
+    p { max-width: 620px; margin: 6px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.55; }
+  }
+
+  .providerFamilyTabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: 10px;
+    background: var(--el-fill-color-lighter);
+
+    button { display: inline-flex; align-items: center; gap: 7px; padding: 7px 10px; border: 0; border-radius: 7px; color: var(--el-text-color-secondary); background: transparent; font: inherit; font-size: 12px; cursor: pointer; transition: background .16s ease, color .16s ease; }
+    button:hover { color: var(--el-text-color-primary); background: var(--el-fill-color-light); }
+    button.active { color: var(--el-text-color-primary); background: var(--el-bg-color-overlay); box-shadow: 0 2px 8px #00000014; }
+    span { min-width: 17px; padding: 1px 5px; border-radius: 999px; background: var(--el-fill-color); color: var(--el-text-color-secondary); font-size: 10px; text-align: center; }
+  }
+  .providerGuide {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin: 14px 0 4px;
+    padding: 11px 13px;
+    border: 1px solid color-mix(in srgb, var(--el-color-primary) 22%, var(--el-border-color-light));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--el-color-primary-light-9) 62%, var(--el-bg-color-overlay));
+
+    div { display: grid; min-width: 0; gap: 3px; }
+    strong { font-size: 12px; }
+    span { color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.55; }
+    .el-button { flex: 0 0 auto; }
+  }
   .itemList {
     .providerItem {
       margin-bottom: 12px;
@@ -86,3 +129,4 @@
     }
   }
 }
+@media (max-width: 760px) { .providerList .providerHubHeader { align-items: stretch; flex-direction: column; } .providerList .providerFamilyTabs { overflow-x: auto; } .providerList .providerGuide { align-items: flex-start; flex-direction: column; } }

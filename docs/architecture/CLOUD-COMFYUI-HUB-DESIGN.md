@@ -3,31 +3,33 @@
 ## 1. 总体架构
 
 ```text
-Web 云端算力中心
-  |-- 实例管理
-  |-- 工作流库
-  |-- 兼容性检测
-  |-- 任务监控
-          |
-          v
-ComfyHub Service (apps/server/src/utils/comfyHub)
+Web ComfyUI 连接中心
+  |
+  |-- 阶段 1：连接探测
+  |     |-- 实例地址、鉴权、私网许可
+  |     |-- /system_stats
+  |     |-- /object_info
+  |     |-- /queue
+  |     `-- WebSocket
+  |
+  `-- 阶段 2：工作流 API 调试
+        |-- 选择已探测实例
+        |-- 保存的 API Workflow + Mapping
+        |-- 提示词、Seed、尺寸、1~4 张参考图
+        |-- 真实 POST /prompt
+        |-- /history/{prompt_id}
+        `-- 调试结果预览（不写入项目素材）
+
+正式生产：
+mediaTasks -> solodramaComfyHub Provider -> ComfyHub Service
   |-- Encrypted Store
   |-- ComfyUI Connector (HTTP + WebSocket)
   |-- Instance Scheduler
   |-- Workflow Source Reader
-  |-- Provider Tools
-          |
-          v
-Existing Media Task Runtime
-          |
-          v
-solodramaComfyHub Provider
-          |
-          v
-任意兼容 ComfyUI API 的实例
+  `-- 持久任务、恢复、Take/Asset 入库
 ```
 
-平台名称只保存在 `platformLabel`，执行协议不按平台分支。
+平台名称只保存在 `platformLabel`，执行协议不按平台分支。本地、局域网、云端只改变地址、鉴权、Header 和平台前缀，不改变阶段划分。
 
 ## 2. 数据模型
 
@@ -124,6 +126,30 @@ type ComfyWorkflow = {
 - WebSocket 状态。
 
 单个实例失败只返回自身离线或降级，不阻断其他实例。
+
+### 工作流 API 调试
+
+`debugWorkflow()` 是连接探测后的第二阶段，直接复用同一套 Provider Tools，不复制 Connector：
+
+- 只接受已保存的 `workflowId` 和已探测的 `instanceId`。
+- 校验提示词、尺寸、Seed 和最多 4 张 PNG/JPG/WebP 参考图。
+- 参考图通过 `/upload/image` 上传后写入工作流的 `images` 映射节点。
+- 真实调用 `POST /prompt`，等待 `/history/{prompt_id}`，使用最终 `output` 文件生成预览。
+- 返回 `promptId`、实例、工作流版本、耗时、文件大小、MIME 和 SHA-256。
+- ComfyUI `execution_error` 立即透传，不等待到超时。
+- 调试结果不写入项目 Asset/Take；正式生成仍由现有 Task Runtime 负责持久化、幂等、恢复和入库。
+
+该接口只允许桌面端或服务器本机工作区请求，并只接受工作流库和实例库中的 ID。
+
+参考图槽位按工作流映射的最大容量声明，运行时按实际输入数量使用：
+
+- 传入 2 张图时，只上传并连接 `images` 映射中的前 2 个槽位。
+- 未使用槽位的消费者输入会断开，纯 `LoadImage`/`ImageLoader` 节点会从本次 API Prompt 中移除。
+- 不会再用最后一张图重复填充剩余槽位。
+- 实际输入超过工作流声明的槽位数量时直接报错。
+- 普通生成和调试运行共享同一槽位裁剪逻辑。
+
+因此默认工作流可以按最大参考图容量设计，用户提交时由实际参考素材数量自动收缩。
 
 ### 提交与结果
 
@@ -238,6 +264,7 @@ Provider 文件：
 - `POST /api/comfyHub/workflows/import`
 - `POST /api/comfyHub/workflows/sync`
 - `POST /api/comfyHub/workflows/verify`
+- `POST /api/comfyHub/workflows/debug`
 - `DELETE /api/comfyHub/workflows/delete`
 
 ### 任务

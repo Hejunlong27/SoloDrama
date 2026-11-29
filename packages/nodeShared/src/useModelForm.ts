@@ -27,10 +27,13 @@ export function getModelFormValues(model: NodeMediaModel, values: Record<string,
   return Object.fromEntries([...fields].map(([field, value]) => [field, Object.hasOwn(nextValues, field) ? nextValues[field] : value]));
 }
 
+export const defaultImageSizes = ["auto", "1024x1024", "1280x720", "720x1280", "1536x1024", "1024x1536", "2048x2048"];
+export const defaultImageRatios = ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9"];
+
 export function useImageModelForm(data: Ref<{ model: string; other: Record<string, unknown>; size: string; ratio: string }>, model: Ref<NodeMediaModel | undefined>) {
   useModelForm(data, model);
-  const sizeOptions = computed(() => model.value?.imageSizes?.length ? model.value.imageSizes : ["2K"]);
-  const ratioOptions = computed(() => model.value?.imageRatios?.length ? model.value.imageRatios : ["16:9"]);
+  const sizeOptions = computed(() => model.value?.imageSizes?.length ? model.value.imageSizes : defaultImageSizes);
+  const ratioOptions = computed(() => model.value?.imageRatios?.length ? model.value.imageRatios : defaultImageRatios);
   watch(model, choice => {
     if (!choice) return;
     // ACT: 现有分辨率使用 K 单位；出现其他单位时再统一换算，未知名称排在数值选项之后。

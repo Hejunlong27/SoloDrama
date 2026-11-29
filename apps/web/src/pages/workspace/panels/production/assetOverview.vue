@@ -60,25 +60,25 @@ function fallbackIcon(kind: AssetKind) { return kind === "character" ? IconUser 
 </script>
 
 <style scoped lang="scss">
-.assetOverview { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 12px; min-height: 720px; padding: 14px; border: 1px solid var(--el-border-color-light); border-radius: 16px; background: var(--el-bg-color-overlay); }
+.assetOverview { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 12px; min-height: 620px; padding: 12px; border: 1px solid var(--el-border-color-light); border-radius: 16px; background: var(--el-bg-color-overlay); }
 .assetHeader { display: grid; gap: 10px; }
-.assetHeader .eyebrow { margin: 0; color: var(--el-color-primary); font-size: 9px; letter-spacing: .16em; }
-.assetHeader h2 { margin: 3px 0 0; font-size: 19px; }
-.assetHeader p { margin: 5px 0 0; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.55; }
+.assetHeader .eyebrow { margin: 0; color: var(--el-color-primary); font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+.assetHeader h2 { margin: 4px 0 0; font-size: 18px; }
+.assetHeader p { margin: 5px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
 .headerActions { display: flex; gap: 6px; }
 .assetToolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 .assetToolbar button { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; padding: 8px 4px; border: 1px solid var(--el-border-color-light); border-radius: 9px; color: var(--el-text-color-secondary); background: var(--el-fill-color-lighter); cursor: pointer; }
 .assetToolbar button.active { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .assetToolbar button span { font-size: 10px; opacity: .72; }
 .assetList { min-height: 0; }
-.assetCard { display: grid; grid-template-columns: 76px minmax(0, 1fr); width: 100%; gap: 10px; margin-bottom: 8px; padding: 7px; border: 1px solid var(--el-border-color-lighter); border-radius: 11px; color: inherit; background: var(--el-fill-color-lighter); text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease; }
+.assetCard { display: grid; grid-template-columns: 88px minmax(0, 1fr); width: 100%; gap: 10px; margin-bottom: 8px; padding: 7px; border: 1px solid var(--el-border-color-lighter); border-radius: 11px; color: inherit; background: var(--el-fill-color-lighter); text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease; }
 .assetCard:hover, .assetCard.active { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
-.assetVisual { display: grid; width: 76px; height: 76px; place-items: center; overflow: hidden; border-radius: 9px; color: var(--el-text-color-placeholder); background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 16px 16px; }
+.assetVisual { display: grid; width: 88px; height: 88px; place-items: center; overflow: hidden; border-radius: 9px; color: var(--el-text-color-placeholder); background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 16px 16px; }
 .assetVisual img { width: 100%; height: 100%; object-fit: cover; }
 .assetCaption { display: grid; min-width: 0; align-content: center; gap: 7px; }
 .assetName { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 6px; }
-.assetName strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.assetCaption small { overflow: hidden; color: var(--el-text-color-secondary); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.assetName strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.assetCaption small { overflow: hidden; color: var(--el-text-color-secondary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .addCard { display: flex; width: 100%; min-height: 52px; align-items: center; justify-content: center; gap: 7px; border: 1px dashed var(--el-border-color); border-radius: 10px; color: var(--el-text-color-secondary); background: transparent; cursor: pointer; }
 .addCard:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
 </style>

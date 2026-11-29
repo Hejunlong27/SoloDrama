@@ -2,6 +2,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Rule } from "@form-create/element-ui";
 import type { BrowserFfmpegRequest, FfmpegFactory, FfmpegRemoteEvent } from "@solodrama/ffmpeg/types";
 import type { Stats } from "@solodrama/file";
+import type { ProductionDocument, ScriptUnderstanding } from "@solodrama/production";
 import { z } from "zod";
 
 export type { ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -183,6 +184,42 @@ export type SkillScope = "workspace" | "global";
 export type SkillLocation = { name: string; scope?: SkillScope; path?: string };
 export type SkillDocument = { name: string; scope: SkillScope; path: string; content: string };
 
+export type ProductionGenerationRequest = {
+  targetType: "shot" | "storyboard" | "shotImage" | "blocking" | "characterReference" | "locationReference" | "propReference" | "voice" | "voiceDesign" | "music" | "sfx";
+  targetId: string;
+  mediaType: "image" | "video" | "audio";
+  providerId: string;
+  modelId: string;
+  prompt?: string;
+  negativePrompt?: string;
+  referenceAssetIds?: string[];
+  firstFrameAssetId?: string;
+  lastFrameAssetId?: string;
+  workflowId?: string;
+  workflowVersion?: number;
+  instanceId?: string;
+  ratio?: string;
+  size?: string;
+  resolution?: string;
+  duration?: number;
+  voice?: string;
+  speed?: number;
+  language?: string;
+  format?: string;
+  continueFromPreviousShot?: boolean;
+};
+
+export interface ProductionContext {
+  get(): Promise<ProductionDocument>;
+  applyUnderstanding(expectedRevision: number, result: ScriptUnderstanding, source: {
+    kind: string; input: string; providerId?: string; modelId?: string; section: string; rawResponse?: string;
+  }, options?: { force?: boolean; sections?: string[] }): Promise<ProductionDocument>;
+  startGeneration(expectedRevision: number, input: ProductionGenerationRequest): Promise<{ itemId: string; taskId: string; task: unknown }>;
+  syncGeneration(expectedRevision?: number, resume?: boolean): Promise<ProductionDocument>;
+  confirmEntity(expectedRevision: number, targetType: string, targetId: string | undefined, confirmed: boolean): Promise<ProductionDocument>;
+  attachReference(expectedRevision: number, input: { targetType: "character" | "location" | "prop"; targetId: string; assetId: string; kind?: string; confirmed?: boolean }): Promise<ProductionDocument>;
+  selectTake(expectedRevision: number, shotId: string, takeId: string): Promise<ProductionDocument>;
+}
 export interface SkillContext {
   list(scope?: SkillScope): { name: string; description: string; scope: SkillScope; filePath: string; disableModelInvocation: boolean }[];
   read(request: SkillLocation, signal?: AbortSignal): Promise<SkillDocument>;
@@ -222,6 +259,7 @@ export interface ToolContext {
   canvas?: CanvasContext;
   question?: QuestionContext;
   skills?: SkillContext;
+  production?: ProductionContext;
   cwd: string;
   config: Record<string, unknown>;
   files: ToolFiles;
