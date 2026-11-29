@@ -138,11 +138,19 @@ export interface GeneratedMedia {
   mediaType: "image" | "video" | "audio";
 }
 
+export interface MediaTaskHandle {
+  taskId: string;
+  state?: string;
+}
+
 export interface MediaContext {
   listModels(): Promise<MediaModel[]>;
   generateImage(request: MediaGenerationRequest, signal?: AbortSignal): Promise<GeneratedMedia[]>;
   generateVideo(request: MediaGenerationRequest, signal?: AbortSignal): Promise<GeneratedMedia[]>;
   generateAudio(request: MediaGenerationRequest, signal?: AbortSignal): Promise<GeneratedMedia[]>;
+  /** 持久任务入口：先返回 taskId，再等待；用于进程重启后的恢复。 */
+  startTask?(mediaType: "image" | "video" | "audio", request: MediaGenerationRequest): Promise<MediaTaskHandle>;
+  waitTask?(taskId: string, signal?: AbortSignal): Promise<GeneratedMedia[]>;
 }
 
 export interface QuestionField {

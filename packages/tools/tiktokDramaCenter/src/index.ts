@@ -52,6 +52,12 @@ const emptySchema = z.strictObject({});
 
 const controllers = new Map<string, AbortController>();
 
+const defaultWorkflowKeys = {
+  textToImageModel: "solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002",
+  imageEditModel: "solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002",
+  videoModel: "solodramaComfyHub::f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081",
+} as const;
+
 function languageFromText(value: unknown): "en" | "es" | undefined {
   if (value === "英语" || value === "en" || value === "English") return "en";
   if (value === "西语" || value === "es" || value === "Spanish" || value === "Español") return "es";
@@ -83,22 +89,19 @@ async function modelListText(context: ToolContext) {
 async function resolveStartConfig(context: ToolContext, request: z.infer<typeof startSchema>, toolCallId: string, signal?: AbortSignal) {
   const defaults = configSchema.parse(context.config);
   const models = await modelListText(context);
-  const needsQuestion = !request.themeId || !request.language || !request.textToImageModel || !request.imageEditModel || !request.videoModel;
+  const needsQuestion = !request.themeId || !request.language;
   let values: Record<string, string | number | boolean | string[]> = {};
   if (needsQuestion) {
     if (!context.question) throw new Error("当前宿主不支持启动提问，请直接传入 themeId、language 和三个工作流模型");
     const answer = await context.question.ask(toolCallId, {
       title: "启动 TikTok Drama Center",
-      question: `请选择题材、语言和三条 ComfyUI 工作流。\n\n题材编号：\n${themeListText()}\n\n当前可用模型：\n${models || "无"}\n\n每部默认 ${defaults.defaultEpisodesPerDrama} 集 × ${defaults.defaultEpisodeSeconds} 秒，整条流水线只生产用户指定的一种语言。`,
+      question: `请选择题材和语言。未单独指定时，文生图和图像编辑使用 Qwen Image 2.1 Turbo，视频使用 MiniMax H3 短剧视频（稳定版）。\n\n题材编号：\n${themeListText()}\n\n当前可用模型：\n${models || "无"}\n\n每部默认 ${defaults.defaultEpisodesPerDrama} 集 × ${defaults.defaultEpisodeSeconds} 秒，整条流水线只生产用户指定的一种语言。`,
       fields: [
         { field: "themeId", title: "题材编号或名称", type: "input", required: true },
         { field: "language", title: "语言", type: "radio", options: ["英语", "西语"], required: true },
         { field: "dramaCount", title: "总剧数", type: "inputNumber", placeholder: String(defaults.defaultDramaCount) },
         { field: "episodesPerDrama", title: "每部集数", type: "inputNumber", placeholder: String(defaults.defaultEpisodesPerDrama) },
         { field: "outputDirectory", title: "输出目录（工作区相对路径）", type: "input", placeholder: defaults.defaultOutputDirectory },
-        { field: "textToImageModel", title: "文生图工作流（providerId::modelId）", type: "input", required: true },
-        { field: "imageEditModel", title: "图像编辑工作流（providerId::modelId）", type: "input", required: true },
-        { field: "videoModel", title: "视频工作流（providerId::modelId）", type: "input", required: true },
         { field: "videoMode", title: "视频输入模式", type: "select", options: ["首帧图生视频", "首尾帧", "多参考图", "文生视频"], required: true },
         { field: "videoDuration", title: "单段视频秒数", type: "inputNumber", placeholder: String(defaults.defaultVideoDuration) },
         { field: "concurrency", title: "并行任务数", type: "inputNumber", placeholder: String(defaults.defaultConcurrency) },
@@ -113,9 +116,9 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
   if (!theme) throw new Error(`无法识别题材：${themeInput || "未选择"}`);
   const language = request.language ?? languageFromText(values.language);
   if (!language) throw new Error("必须选择英语或西语其中一种语言");
-  const textToImageModel = String(request.textToImageModel ?? values.textToImageModel ?? "").trim();
-  const imageEditModel = String(request.imageEditModel ?? values.imageEditModel ?? "").trim();
-  const videoModel = String(request.videoModel ?? values.videoModel ?? "").trim();
+  const textToImageModel = String(request.textToImageModel ?? defaultWorkflowKeys.textToImageModel).trim();
+  const imageEditModel = String(request.imageEditModel ?? defaultWorkflowKeys.imageEditModel).trim();
+  const videoModel = String(request.videoModel ?? defaultWorkflowKeys.videoModel).trim();
   if (!textToImageModel || !imageEditModel || !videoModel) throw new Error("必须确认文生图、图像编辑和视频三条工作流");
   await resolveMediaModel(context, textToImageModel, "image");
   await resolveMediaModel(context, imageEditModel, "image");
@@ -199,7 +202,7 @@ const plugin: ToolPlugin = {
       async execute() {
         if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
         const models = await context.media.listModels();
-        const result = models.filter(item => item.type === "image" || item.type === "video").map(item => ({ type: item.type, providerId: item.providerId, providerLabel: item.providerLabel, modelId: item.modelId, label: item.label, key: `${item.providerId}::${item.modelId}`, ratio: item.imageRatios ?? [], durations: item.durationResolutionMap ?? [] }));
+        const result = models.filter(item => item.type === "image" || item.type === "video").map(item => { const key = `${item.providerId}::${item.modelId}`; return { type: item.type, providerId: item.providerId, providerLabel: item.providerLabel, modelId: item.modelId, label: item.label, key, isDefault: Object.values(defaultWorkflowKeys).includes(key as never), ratio: item.imageRatios ?? [], durations: item.durationResolutionMap ?? [] }; });
         return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: { models: result } };
       },
     }, {
@@ -388,8 +391,3 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
     },
   }];
 }
-
-
-
-
-

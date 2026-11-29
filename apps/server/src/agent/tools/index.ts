@@ -58,6 +58,19 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
     await mediaTasks.start(cwd, taskId, mediaType, request, {}, actor);
     return mediaTasks.wait(cwd, taskId, actor, signal);
   }
+  async function startMediaTask(mediaType: "image" | "video" | "audio", request: MediaGenerationRequest) {
+    requireWorkspace();
+    const taskId = crypto.randomUUID();
+    const snapshot = await mediaTasks.start(cwd, taskId, mediaType, request, {}, actor);
+    return { taskId, state: snapshot.state };
+  }
+  async function waitMediaTask(taskId: string, signal?: AbortSignal) {
+    requireWorkspace();
+    const [snapshot] = await mediaTasks.status(cwd, [taskId], true, actor);
+    if (snapshot?.state === "succeeded" && snapshot.result?.data) return snapshot.result.data;
+    if (snapshot?.state === "failed" || snapshot?.state === "cancelled") throw Object.assign(new Error(snapshot.result?.message ?? "媒体任务失败"), { status: snapshot.result?.code ?? 500, taskId });
+    return mediaTasks.wait(cwd, taskId, actor, signal);
+  }
   const resolvePath = async (path: string, readOnly = false) => {
     requireWorkspace();
     const absolute = resolve(cwd, path);
@@ -148,6 +161,8 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       generateImage: (request, signal) => generate("image", request, signal),
       generateVideo: (request, signal) => generate("video", request, signal),
       generateAudio: (request, signal) => generate("audio", request, signal),
+      startTask: startMediaTask,
+      waitTask: waitMediaTask,
     } : undefined,
     production: workspaceAvailable ? {
       get: () => production.loadProduction(cwd),

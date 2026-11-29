@@ -1,11 +1,13 @@
 # TikTok Drama Center
 
-面向英语或拉美西语的单语言短剧持续生产流水线。插件内置 21 个题材 Skill，启动时确认三条 ComfyUI 工作流，之后按剧逐部生成，完成一部即写入发行目录并继续下一部。
+面向英语或拉美西语的单语言短剧持续生产流水线。插件内置 21 个题材 Skill，启动时确认题材和语言，默认使用 Qwen 文生图/编辑与 MiniMax H3 视频工作流，之后按剧逐部生成并写入发行目录。
 
 ## 启动
 
-1. 调用 `listTikTokDramaModels` 查看当前图片、视频模型和 `providerId::modelId`。
-2. 调用 `startTikTokDramaBatch`，确认题材、英语或西语、总剧数、每部集数、输出目录、文生图工作流、图像编辑工作流、视频工作流、视频输入模式和并行数。
+1. 调用 `startTikTokDramaBatch`，确认题材、英语或西语、总剧数、每部集数、输出目录、视频输入模式和并行数。
+2. 未明确指定工作流时，自动使用以下全局默认工作流：
+   - 文生图与图像编辑：`Qwen Image 2.1 Turbo 图生图（4 图）`（`solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002`）
+   - 视频：`MiniMax H3 短剧视频（稳定版）`（`solodramaComfyHub::f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081`）
 3. 启动时填写已签章权利声明路径；没有则留空，交付时会生成未签章 DOCX 并明确标记。
 
 ## 单部生产
@@ -57,5 +59,3 @@
 - 签章文件只做复制和登记，不核验真实性、不伪造签章。
 - AI 生成过程材料使用真实提示词与真实生成结果合成，不伪造应用界面。
 - 题材 Skill 基于 `ai-manju-skills-main`（MIT License，Copyright (c) 2026 zhanghao123vip）改编集成。
-
-
