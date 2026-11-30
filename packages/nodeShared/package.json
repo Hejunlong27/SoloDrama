@@ -25,6 +25,7 @@
     "./styleLibrary": "./src/styleLibrary.ts",
     "./styleSelect": "./src/components/styleSelect.vue",
     "./promptEnhancer": "./src/components/promptEnhancer.vue",
+    "./interactiveDrama": "./src/interactiveDrama.ts",
     "./imagePromptPreset": "./src/components/imagePromptPreset.vue"
   },
   "scripts": {
