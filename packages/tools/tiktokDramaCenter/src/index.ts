@@ -202,11 +202,18 @@ function validateEpisode(episode: DramaPlan["episodes"][number], config: z.infer
   if (episode.shots.some(shot => shot.duration > 6)) throw new Error(`第 ${episode.number} 集存在超过 6 秒的镜头`);
   const average = duration / episode.shots.length;
   if (average < 2 || average > 3) throw new Error(`第 ${episode.number} 集平均镜头时长为 ${average.toFixed(2)} 秒，必须在 2-3 秒之间`);
+  const content = [episode.title, episode.synopsis, episode.script, ...episode.shots.flatMap(shot => [shot.prompt, shot.negativePrompt, shot.dialogue, shot.subtitle, shot.camera, shot.action])].join("\n");
+  if (/(?:\bPendiente\b|\bpending\b|\bTBD\b|\bTODO\b|\bplaceholder\b|待完善|待补|占位)/i.test(content)) throw new Error(`第 ${episode.number} 集仍包含占位内容，必须写完整后再生产`);
+  if (episode.synopsis.trim().length < 80) throw new Error(`第 ${episode.number} 集 synopsis 过短，必须写清本集冲突、升级和结尾悬念`);
+  if (episode.script.trim().length < 240) throw new Error(`第 ${episode.number} 集 script 过短，必须包含完整可制作剧本`);
   const first = episode.shots[0];
   if (!first?.prompt.trim() || !first.action.trim() || !first.camera.trim()) throw new Error(`第 ${episode.number} 集第 1 镜必须同时填写 prompt、action 和 camera，确保开场有可见钩子`);
   const wideShot = /(?:wide shot|wide angle|establishing shot|full shot|long shot|distant (?:figure|character|face)|远景|全景|大全景|拉远|广角)/i;
   for (const shot of episode.shots) {
     if (wideShot.test(`${shot.prompt}\n${shot.camera}\n${shot.action}`)) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜包含远景/全景/广角描述，请改成近景或中近景`);
+    if (shot.prompt.trim().length < 20) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜 prompt 过短`);
+    if (shot.action.trim().length < 10) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜 action 过短`);
+    if (shot.camera.trim().length < 8) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜 camera 过短`);
   }
 }
 
