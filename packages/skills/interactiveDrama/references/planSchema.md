@@ -130,4 +130,4 @@ type DramaChoice = {
 
 ## 写入规则
 
-Skill 只负责生成母版。实际制作时通过 `node:replaceStory` 写入，不要直接编辑画布 JSON。写入后调用 `node:getStory` 与 `node:validateStory` 核对实际结果。
+Skill 只负责生成母版。实际制作时通过总控节点的 `node:applyStoryPlan` 创建真实的“互动影游 · 场景”节点和画布连线；不要直接编辑画布 JSON。写入后再由用户在画布中连接视频节点、入口端口和分支端口，并调用 `node:getStory` 与 `node:validateStory` 核对实际结果。

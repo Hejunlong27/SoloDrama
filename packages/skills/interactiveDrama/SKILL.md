@@ -94,13 +94,14 @@ metadata:
 
 需要实际制作时，按以下顺序操作：
 
-1. 使用画布工具查询 `remote-interactiveDramaNode`；没有节点时先新增。
-2. 用 `getNodeTools` 查询该节点真实函数和参数。
-3. 调用 `node:getStory` 读取当前母版、可用视频节点和校验状态。
-4. 用户确认方案后，调用 `node:replaceStory` 写入完整母版。
-5. 需要生成视频时先说明片段数量、绑定节点和可能费用，再调用 `node:startGeneration`。
-6. 用 `node:getGenerationStatus` 查询真实状态，不把“已启动”当成生成成功。
-7. 用 `node:startExport` 导出，再用 `node:getExportStatus` 核对结果。
+1. 使用画布工具查询 `remote-interactiveDramaNode` 总控节点和 `remote-interactiveSceneNode` 场景节点；没有时先新增。
+2. 用 `getNodeTools` 查询总控节点真实函数和参数。
+3. 调用 `node:getStory` 读取当前画布剧情图、可用视频节点和校验状态。
+4. 用户确认方案后，调用 `node:applyStoryPlan`，把母版落地为多个真实场景节点和画布连线；该操作仅在画布还没有场景节点时允许。
+5. 提醒用户在画布中把视频节点连接到各场景的“视频片段”端口，把入口场景的“入口”端口连接到总控节点的“入口场景”端口。
+6. 需要生成视频时先说明片段数量、绑定节点和可能费用，再调用 `node:startGeneration`。
+7. 用 `node:getGenerationStatus` 查询真实状态，不把“已启动”当成生成成功。
+8. 用 `node:startExport` 导出，再用 `node:getExportStatus` 核对结果。
 
 不要直接修改画布 JSON，不要把故事母版藏进普通文本节点来代替可执行的剧情树。
 

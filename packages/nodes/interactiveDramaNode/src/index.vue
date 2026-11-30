@@ -66,10 +66,10 @@
       <header class="editorHeader">
         <div class="titleArea">
           <el-input :modelValue="project.title" maxlength="200" aria-label="剧情标题" @update:modelValue="updateProjectTitle" />
-          <span>修订 {{ project.revision }} · {{ project.scenes.length }} 个场景</span>
+          <span>{{ project.scenes.length }} 个场景 · {{ project.startSceneId ? '入口已连接' : '入口未连接' }}</span>
         </div>
         <div class="editorActions">
-          <el-button :icon="IconPlus" @click="addScene">新增场景</el-button>
+          <el-button :icon="IconPlus" @click="addSceneNode">新增场景节点</el-button>
           <el-button :icon="IconSparkles" :loading="generationState.status === 'running'" :disabled="!missingGenerationCount" @click="confirmGenerate">生成缺失视频</el-button>
           <el-button v-if="generationState.status === 'running'" type="danger" plain @click="cancelGeneration">取消生成</el-button>
           <el-button type="primary" :icon="IconPackageExport" :loading="exportState.status === 'running'" @click="confirmExport">导出</el-button>
@@ -124,32 +124,36 @@
               :selectedSceneId="selectedSceneId"
               :statuses="sceneStatuses"
               @selectScene="selectScene"
-              @addScene="addScene" />
-            <sceneEditor
-              :scene="selectedScene"
-              :isStart="selectedScene?.id === project.startSceneId"
-              :status="selectedScene ? sceneStatuses[selectedScene.id]! : emptyStatus"
-              :sourceNodes="videoSourceNodes"
-              @changeTitle="updateSceneTitle"
-              @setStart="setStartScene"
-              @deleteScene="deleteSelectedScene"
-              @addClip="addClip"
-              @updateClip="updateClip"
-              @removeClip="removeClip"
-              @moveClip="moveClip" />
+              @addScene="addSceneNode" />
+            <aside class="canvasHint">
+              <strong>在画布中编辑剧情</strong>
+              <p>场景标题、结束方式和选项文案在“互动影游 · 场景”节点中编辑。场景之间的连接、视频输入和入口关系直接使用画布端口连线。</p>
+              <p>把入口场景的“入口”端口连接到本节点的“入口场景”端口，导出时才会识别为故事起点。</p>
+            </aside>
           </div>
         </el-tab-pane>
         <el-tab-pane label="连接器" name="connector">
-          <connectorPanel :project="project" :selectedSceneId="selectedSceneId" @setNextScene="setNextScene" />
+          <div class="overviewPanel">
+            <div v-for="scene in project.scenes" :key="scene.id" class="overviewRow">
+              <strong>{{ scene.title || scene.id }}</strong>
+              <span v-if="scene.nextSceneId">自动续接 → {{ sceneName(scene.nextSceneId) }}</span>
+              <span v-else-if="scene.choices.length">{{ scene.choices.map(choice => `${choice.label || '选项'} → ${choice.targetSceneId ? sceneName(choice.targetSceneId) : '未连接'}`).join('；') }}</span>
+              <span v-else>结局</span>
+            </div>
+            <el-empty v-if="!project.scenes.length" description="画布中还没有互动场景节点" :imageSize="72" />
+          </div>
         </el-tab-pane>
         <el-tab-pane label="选择器" name="choice">
-          <choiceSelector
-            :project="project"
-            :selectedSceneId="selectedSceneId"
-            @selectScene="selectScene"
-            @addChoice="addChoice"
-            @updateChoice="updateChoice"
-            @removeChoice="removeChoice" />
+          <div class="overviewPanel">
+            <div v-for="scene in project.scenes.filter(item => item.choices.length)" :key="scene.id" class="overviewRow choiceOverview">
+              <strong>{{ scene.title || scene.id }}</strong>
+              <div v-for="choice in scene.choices" :key="choice.id" class="choiceRow">
+                <span>{{ choice.label || '未命名选项' }}</span>
+                <span :class="{ missing: !choice.targetSceneId }">{{ choice.targetSceneId ? `→ ${sceneName(choice.targetSceneId)}` : '未连接目标场景' }}</span>
+              </div>
+            </div>
+            <el-empty v-if="!project.scenes.some(item => item.choices.length)" description="画布中还没有互动选项" :imageSize="72" />
+          </div>
         </el-tab-pane>
         <el-tab-pane label="预览器" name="preview">
           <interactivePreviewer :project="project" :resolveClip="resolveClipMedia" />
@@ -162,25 +166,19 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useVueFlow } from "@vue-flow/core";
-import { ElAlert, ElButton, ElDialog, ElInput, ElMessage, ElMessageBox, ElProgress, ElTabPane, ElTabs } from "element-plus";
+import { ElAlert, ElButton, ElDialog, ElEmpty, ElInput, ElMessage, ElMessageBox, ElProgress, ElTabPane, ElTabs } from "element-plus";
 import { IconAffiliate, IconEdit, IconLayoutDashboard, IconPackageExport, IconPlayerPlay, IconPlus, IconSparkles } from "@tabler/icons-vue";
 import { isNodeOutput, nodeSkeleton, nodeTools, useNode, useNodeFfmpeg, useNodeToolsContext, z, type NodeHandle, type NodeMediaValue } from "@solodrama/nodes-scaffold/runtime";
 import { useNodePersistence } from "@solodrama/nodes-scaffold/nodeDocument";
+import { createInteractiveSceneData, interactiveSceneNodeType, type InteractiveSceneData } from "@solodrama/node-shared/interactiveDrama";
 import storyTree from "./components/storyTree.vue";
-import sceneEditor from "./components/sceneEditor.vue";
-import connectorPanel from "./components/connectorPanel.vue";
-import choiceSelector from "./components/choiceSelector.vue";
 import interactivePreviewer from "./components/interactivePreviewer.vue";
 import {
-  createScene,
   dramaProjectSchema,
   getBilibiliWarnings,
   getSceneOrder,
-  normalizeDramaProject,
   snapshotProject,
-  touchProject,
   validateDramaProject,
-  type DramaChoice,
   type DramaClip,
   type DramaProject,
   type DramaScene,
@@ -201,7 +199,10 @@ import {
 defineOptions({
   inheritAttrs: false,
   icon: IconAffiliate,
-  handles: [{ id: "game", type: "source", dataType: "FILE", label: "互动游戏清单" }] satisfies NodeHandle[],
+  handles: [
+    { id: "start", type: "target", dataType: "STORY", label: "入口场景" },
+    { id: "game", type: "source", dataType: "FILE", label: "互动游戏清单" },
+  ] satisfies NodeHandle[],
 });
 
 type RuntimeState = {
@@ -220,7 +221,7 @@ type RuntimeState = {
 
 
 type DramaRuntimeData = { generation?: RuntimeState; export?: RuntimeState & { outputPath: string } };
-type DramaNodeData = { label?: string; drama?: DramaProject; runtime?: DramaRuntimeData };
+type DramaNodeData = { label?: string; runtime?: DramaRuntimeData };
 
 const { id, node, config, nodeProps, outputs, nodeEvent, files } = useNode({ label: "互动影游" });
 const flow = useVueFlow();
@@ -229,15 +230,67 @@ const createFfmpeg = useNodeFfmpeg();
 const getPersistence = useNodePersistence();
 
 const nodeData = computed(() => node.data as DramaNodeData);
-const storedDrama = nodeData.value.drama;
-if (!storedDrama || !dramaProjectSchema.safeParse(storedDrama).success) {
-  nodeData.value.drama = normalizeDramaProject(storedDrama, node.data.label || "互动影游");
+
+function buildCanvasProject(): DramaProject {
+  const sceneNodes = flow.getNodes.value.filter(sceneNode => sceneNode.type === interactiveSceneNodeType);
+  const sceneNodeIds = new Set(sceneNodes.map(sceneNode => sceneNode.id));
+  const edges = flow.getEdges.value;
+  const startEdge = edges.find(edge => edge.target === id && edge.targetHandle === "start" && sceneNodeIds.has(edge.source));
+  const scenes = sceneNodes.map(sceneNode => {
+    const sceneData = sceneNode.data?.scene as InteractiveSceneData | undefined;
+    const videoClips: DramaClip[] = edges
+      .filter(edge => edge.target === sceneNode.id && edge.targetHandle === "video")
+      .flatMap(edge => {
+        const sourceNode = flow.findNode(edge.source);
+        const output = sourceNode?.data?.outputs?.video;
+        if (!output || !isNodeOutput(output) || output.dataType !== "VIDEO") return [];
+        return [{
+          id: edge.id,
+          title: String(sourceNode?.data?.label || sourceNode?.label || edge.source),
+          sourceNodeId: edge.source,
+          mimeType: output.value.mimeType,
+          prompt: "",
+        }];
+      });
+    const manualClips: DramaClip[] = (sceneData?.manualClips ?? []).filter(clip => clip.path.trim()).map(clip => ({
+      id: clip.id,
+      title: clip.title,
+      path: clip.path,
+      mimeType: clip.mimeType || "video/mp4",
+      prompt: "",
+    }));
+    const nextEdge = sceneData?.mode === "next"
+      ? edges.find(edge => edge.source === sceneNode.id && edge.sourceHandle === "next" && sceneNodeIds.has(edge.target))
+      : undefined;
+    const choices = sceneData?.mode === "choices"
+      ? (sceneData.choices ?? []).map(choice => {
+        const edge = edges.find(item => item.source === sceneNode.id && item.sourceHandle === `choice:${choice.id}` && sceneNodeIds.has(item.target));
+        return { id: choice.id, label: choice.label, targetSceneId: edge?.target ?? "" };
+      })
+      : [];
+    return {
+      id: sceneNode.id,
+      title: sceneData?.title || String(sceneNode.data?.label || sceneNode.label || "未命名场景"),
+      clips: [...videoClips, ...manualClips],
+      ...(nextEdge ? { nextSceneId: nextEdge.target } : {}),
+      choices,
+    };
+  });
+  return {
+    kind: "solodramaInteractiveDrama",
+    version: 1,
+    revision: 0,
+    title: String(node.data.label || "互动影游"),
+    startSceneId: startEdge?.source ?? "",
+    scenes,
+    updatedAt: Date.now(),
+  };
 }
-const project = computed(() => nodeData.value.drama!);
+
+const project = computed(buildCanvasProject);
 const editorVisible = ref(false);
 const activeTab = ref<"tree" | "connector" | "choice" | "preview">("tree");
 const selectedSceneId = ref(project.value.startSceneId);
-const emptyStatus: SceneRuntimeStatus = { ready: 0, total: 0, generating: false, missing: 0 };
 
 const generationState = reactive<RuntimeState>({
   status: "idle", message: "", error: "", errorSceneId: "", queueId: "", currentSceneId: "", currentSourceNodeId: "",
@@ -260,7 +313,6 @@ if (savedExport) Object.assign(exportState, savedExport, {
 let generationController: AbortController | undefined;
 let exportController: AbortController | undefined;
 
-const selectedScene = computed(() => project.value.scenes.find(scene => scene.id === selectedSceneId.value));
 const startScene = computed(() => project.value.scenes.find(scene => scene.id === project.value.startSceneId));
 const choiceCount = computed(() => project.value.scenes.reduce((total, scene) => total + scene.choices.length, 0));
 const connectorCount = computed(() => project.value.scenes.filter(scene => scene.nextSceneId).length);
@@ -356,21 +408,20 @@ watch(() => exportState.status, status => {
   if (status === "succeeded") ElMessage.success(exportState.message || "互动游戏包导出完成");
 });
 
-function touch() {
-  touchProject(project.value);
-}
-
 function updateProjectTitle(value: string) {
-  project.value.title = value;
-  touch();
+  node.data.label = value;
 }
 
 function selectScene(sceneId: string) {
   selectedSceneId.value = sceneId;
 }
 
+function sceneName(sceneId: string) {
+  return project.value.scenes.find(scene => scene.id === sceneId)?.title || sceneId;
+}
+
 function openEditor() {
-  if (!project.value.scenes.some(scene => scene.id === selectedSceneId.value)) selectedSceneId.value = project.value.startSceneId;
+  if (!project.value.scenes.some(scene => scene.id === selectedSceneId.value)) selectedSceneId.value = project.value.startSceneId || project.value.scenes[0]?.id || "";
   editorVisible.value = true;
 }
 
@@ -379,104 +430,73 @@ function openPreview() {
   activeTab.value = "preview";
 }
 
-function addScene() {
-  const scene = createScene(`场景 ${project.value.scenes.length + 1}`);
-  project.value.scenes.push(scene);
-  selectedSceneId.value = scene.id;
-  touch();
-}
-
-async function deleteSelectedScene() {
-  const scene = selectedScene.value;
-  if (!scene) return;
-  try {
-    await ElMessageBox.confirm(`确定删除场景“${scene.title || scene.id}”吗？已生成的视频文件不会删除。`, "删除场景", {
-      confirmButtonText: "删除场景",
-      cancelButtonText: "取消",
-      type: "warning",
-    });
-  } catch { return; }
-  project.value.scenes = project.value.scenes.filter(item => item.id !== scene.id);
-  for (const item of project.value.scenes) {
-    if (item.nextSceneId === scene.id) item.nextSceneId = undefined;
-    item.choices = item.choices.filter(choice => choice.targetSceneId !== scene.id);
+function addSceneNode() {
+  const sceneId = crypto.randomUUID();
+  const title = `场景 ${project.value.scenes.length + 1}`;
+  flow.addNodes({
+    id: sceneId,
+    type: interactiveSceneNodeType,
+    position: { x: node.computedPosition.x + 520, y: node.computedPosition.y + project.value.scenes.length * 260 },
+    data: { label: title, scene: createInteractiveSceneData(title) },
+  });
+  if (!project.value.startSceneId) {
+    flow.addEdges({ id: crypto.randomUUID(), source: sceneId, sourceHandle: "entry", target: id, targetHandle: "start" });
   }
-  if (!project.value.scenes.length) project.value.scenes.push(createScene("开场"));
-  if (project.value.startSceneId === scene.id) project.value.startSceneId = project.value.scenes[0]!.id;
-  selectedSceneId.value = project.value.startSceneId;
-  touch();
+  selectedSceneId.value = sceneId;
 }
 
-function updateSceneTitle(title: string) {
-  if (!selectedScene.value) return;
-  selectedScene.value.title = title;
-  touch();
+async function applyStoryPlan(plan: DramaProject) {
+  if (flow.getNodes.value.some(sceneNode => sceneNode.type === interactiveSceneNodeType)) {
+    throw new Error("画布中已经有互动场景节点；为避免覆盖用户连线，请先在新的画布中应用剧情母版");
+  }
+  const sceneIds = new Set(plan.scenes.map(scene => scene.id));
+  const depth = new Map<string, number>([[plan.startSceneId, 0]]);
+  const queue = [plan.startSceneId];
+  const byId = new Map(plan.scenes.map(scene => [scene.id, scene]));
+  while (queue.length) {
+    const currentId = queue.shift()!;
+    const current = byId.get(currentId);
+    if (!current) continue;
+    const targets = [...(current.nextSceneId ? [current.nextSceneId] : []), ...current.choices.map(choice => choice.targetSceneId)];
+    for (const target of targets) {
+      if (!sceneIds.has(target) || depth.has(target)) continue;
+      depth.set(target, (depth.get(currentId) ?? 0) + 1);
+      queue.push(target);
+    }
+  }
+  const rows = new Map<number, number>();
+  const nodes = plan.scenes.map(scene => {
+    const level = depth.get(scene.id) ?? 0;
+    const row = rows.get(level) ?? 0;
+    rows.set(level, row + 1);
+    return {
+      id: scene.id,
+      type: interactiveSceneNodeType,
+      position: { x: node.computedPosition.x + 520 + level * 380, y: node.computedPosition.y + row * 280 },
+      data: {
+        label: scene.title || "未命名场景",
+        scene: {
+          title: scene.title || "未命名场景",
+          mode: scene.choices.length ? "choices" as const : scene.nextSceneId ? "next" as const : "end" as const,
+          choices: scene.choices.map(choice => ({ id: choice.id, label: choice.label })),
+          manualClips: scene.clips.filter(clip => !clip.sourceNodeId && clip.path).map(clip => ({ id: clip.id, title: clip.title, path: clip.path!, mimeType: clip.mimeType || "video/mp4" })),
+        },
+      },
+    };
+  });
+  flow.addNodes(nodes);
+  await nextTick();
+  await nextTick();
+  const edges = [
+    ...(plan.startSceneId ? [{ id: crypto.randomUUID(), source: plan.startSceneId, sourceHandle: "entry", target: id, targetHandle: "start" }] : []),
+    ...plan.scenes.flatMap(scene => [
+      ...(scene.nextSceneId ? [{ id: crypto.randomUUID(), source: scene.id, sourceHandle: "next", target: scene.nextSceneId, targetHandle: "in" }] : []),
+      ...scene.choices.filter(choice => choice.targetSceneId).map(choice => ({ id: crypto.randomUUID(), source: scene.id, sourceHandle: `choice:${choice.id}`, target: choice.targetSceneId, targetHandle: "in" })),
+    ]),
+  ];
+  if (edges.length) flow.addEdges(edges);
+  selectedSceneId.value = plan.startSceneId;
 }
-
-function setStartScene() {
-  if (!selectedScene.value) return;
-  project.value.startSceneId = selectedScene.value.id;
-  touch();
-}
-
-function addClip() {
-  if (!selectedScene.value) return;
-  selectedScene.value.clips.push({ id: crypto.randomUUID(), title: "", mimeType: "video/mp4", prompt: "" });
-  touch();
-}
-
-function updateClip(clipId: string, patch: Partial<DramaClip>) {
-  const clip = selectedScene.value?.clips.find(item => item.id === clipId);
-  if (!clip) return;
-  Object.assign(clip, patch);
-  touch();
-}
-
-function removeClip(clipId: string) {
-  if (!selectedScene.value) return;
-  selectedScene.value.clips = selectedScene.value.clips.filter(clip => clip.id !== clipId);
-  touch();
-}
-
-function moveClip(clipId: string, direction: -1 | 1) {
-  const scene = selectedScene.value;
-  if (!scene) return;
-  const index = scene.clips.findIndex(clip => clip.id === clipId);
-  const target = index + direction;
-  if (index < 0 || target < 0 || target >= scene.clips.length) return;
-  const [clip] = scene.clips.splice(index, 1);
-  scene.clips.splice(target, 0, clip!);
-  touch();
-}
-
-function setNextScene(sceneId: string, targetSceneId: string) {
-  const scene = project.value.scenes.find(item => item.id === sceneId);
-  if (!scene) return;
-  scene.nextSceneId = targetSceneId || undefined;
-  touch();
-}
-
-function addChoice() {
-  const scene = selectedScene.value;
-  if (!scene || scene.nextSceneId) return;
-  const target = project.value.scenes.find(item => item.id !== scene.id) ?? scene;
-  scene.choices.push({ id: crypto.randomUUID(), label: "新选项", targetSceneId: target.id });
-  touch();
-}
-
-function updateChoice(choiceId: string, patch: Partial<DramaChoice>) {
-  const choice = selectedScene.value?.choices.find(item => item.id === choiceId);
-  if (!choice) return;
-  Object.assign(choice, patch);
-  touch();
-}
-
-function removeChoice(choiceId: string) {
-  if (!selectedScene.value) return;
-  selectedScene.value.choices = selectedScene.value.choices.filter(choice => choice.id !== choiceId);
-  touch();
-}
-
 async function confirmGenerate() {
   if (generationState.status === "running") return;
   const candidates = project.value.scenes.flatMap(scene => scene.clips.filter(clip => clip.sourceNodeId && !resolveClipMedia(clip)).map(clip => ({ scene, clip })));
@@ -754,7 +774,11 @@ function timestampId() {
 }
 
 function isEexist(error: unknown) {
-  return (error as { response?: { data?: { data?: { code?: string } } } })?.response?.data?.data?.code === "EEXIST";
+  const response = (error as { response?: { status?: number; data?: { code?: string | number; message?: string; data?: { code?: string } } } }).response;
+  return response?.status === 409
+    || response?.data?.data?.code === "EEXIST"
+    || response?.data?.code === "EEXIST"
+    || response?.data?.message?.includes("EEXIST") === true;
 }
 
 async function ensureDirectory(workspace: ReturnType<typeof files.getWorkspaceFiles>, path: string) {
@@ -782,19 +806,22 @@ nodeTools.register({
 });
 
 nodeTools.register({
-  name: "replaceStory",
-  description: "用完整的互动剧情母版替换当前剧情树。先读取 getStory 了解真实结构；复杂剧情由 interactiveDrama Skill 生成后再调用。",
+  name: "applyStoryPlan",
+  description: "把一个完整的互动剧情母版落地为画布中的多个“互动影游 · 场景”节点和真实连线。仅当画布还没有互动场景节点时允许执行，避免覆盖用户已经调整的连接；视频输入仍需用户连接或由后续生成调度绑定。",
   parameters: z.strictObject({ project: dramaProjectSchema }),
-  execute({ project: incoming }) {
+  async execute({ project: incoming }) {
     const parsed = dramaProjectSchema.parse(incoming);
     const validationResult = validateDramaProject(parsed);
     if (validationResult.errors.length) {
-      throw new Error(JSON.stringify({ message: "剧情母版存在结构错误，未写入", errors: validationResult.errors }, null, 2));
+      throw new Error(JSON.stringify({ message: "剧情母版存在结构错误，未写入画布", errors: validationResult.errors }, null, 2));
     }
-    touchProject(parsed);
-    nodeData.value.drama = parsed;
-    selectedSceneId.value = parsed.startSceneId;
-    return { project: snapshotProject(parsed), validation: validationResult };
+    await applyStoryPlan(parsed);
+    await nextTick();
+    return {
+      project: snapshotProject(buildCanvasProject()),
+      validation: validateDramaProject(buildCanvasProject()),
+      sceneNodeCount: flow.getNodes.value.filter(sceneNode => sceneNode.type === interactiveSceneNodeType).length,
+    };
   },
 });
 
@@ -862,13 +889,9 @@ nodeTools.register({
   },
 });
 
-nodeEvent.on("copy", () => ({ drama: snapshotProject(project.value) }));
 nodeEvent.on("delete", () => {
   generationController?.abort();
   exportController?.abort();
-});
-nodeEvent.on("save", () => {
-  if (!project.value.scenes.some(scene => scene.id === project.value.startSceneId)) project.value.startSceneId = project.value.scenes[0]?.id || "";
 });
 
 onBeforeUnmount(() => {
@@ -929,6 +952,14 @@ onBeforeUnmount(() => {
 .editorTabs :deep(.el-tab-pane) { height: 100%; min-height: 0; }
 .treeWorkspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); gap: 12px; height: 100%; min-height: 0; }
 .issueList { margin: 6px 0 0; padding-left: 18px; line-height: 1.7; }
+.canvasHint { display: grid; align-content: start; gap: 10px; padding: 16px; overflow: auto; border: 1px solid var(--el-border-color-light); border-radius: var(--el-border-radius-base); background: var(--el-fill-color-blank); }
+.canvasHint p { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.75; }
+.overviewPanel { display: grid; align-content: start; gap: 8px; height: 100%; padding: 16px; overflow: auto; border: 1px solid var(--el-border-color-light); border-radius: var(--el-border-radius-base); background: var(--el-bg-color); }
+.overviewRow { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 9px; }
+.overviewRow > span { color: var(--el-text-color-secondary); font-size: 12px; text-align: right; }
+.choiceOverview { display: grid; justify-items: stretch; }
+.choiceRow { display: flex; justify-content: space-between; gap: 16px; padding-top: 6px; color: var(--el-text-color-secondary); font-size: 12px; }
+.choiceRow .missing { color: var(--el-color-danger); }
 
 @media (max-width: 900px) {
   .editorShell { height: 88vh; }

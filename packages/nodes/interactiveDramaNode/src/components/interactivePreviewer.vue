@@ -67,6 +67,8 @@ const started = ref(false);
 const ended = ref(false);
 const choicesVisible = ref(false);
 const needsGesture = ref(false);
+const autoPlayPending = ref(false);
+let playAttempt = 0;
 const playbackError = ref("");
 const video = ref<HTMLVideoElement>();
 let disposed = false;
@@ -78,6 +80,11 @@ const fileUrl = files.useFileUrl(media, error => {
   if (!disposed) playbackError.value = error instanceof Error ? error.message : "无法读取视频";
 });
 const { src: previewSrc, preparing, error: previewError, handleError, handleLoaded } = useMediaPreview(fileUrl, "video");
+const sourcePending = ref(false);
+watch(currentClip, () => { sourcePending.value = true; }, { flush: "sync" });
+watch(previewSrc, source => {
+  if (source) sourcePending.value = false;
+});
 
 watch(() => props.project.startSceneId, sceneId => {
   if (!started.value) currentSceneId.value = sceneId;
@@ -87,6 +94,7 @@ watch(fileUrl, () => {
   playbackError.value = "";
   needsGesture.value = false;
 });
+
 
 onBeforeUnmount(() => {
   disposed = true;
@@ -114,21 +122,32 @@ function resume() {
 }
 
 async function playCurrent() {
-  await nextTick();
-  if (disposed) return;
-  const player = video.value;
-  if (!player) {
-    needsGesture.value = false;
+  const attempt = ++playAttempt;
+  const clipId = currentClip.value?.id;
+  autoPlayPending.value = true;
+  for (let index = 0; index < 120; index++) {
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    if (disposed || attempt !== playAttempt || currentClip.value?.id !== clipId) return;
+    const player = video.value;
+    const source = previewSrc.value;
+    if (!player || !source || sourcePending.value) continue;
+    const expected = new URL(source, document.baseURI).href;
+    if (!player.currentSrc || player.currentSrc !== expected || player.readyState < 2) continue;
+    try {
+      player.currentTime = 0;
+      await player.play();
+      autoPlayPending.value = false;
+      needsGesture.value = false;
+    } catch {
+      autoPlayPending.value = false;
+      needsGesture.value = true;
+    }
     return;
   }
-  try {
-    player.currentTime = 0;
-    await player.play();
-  } catch {
-    needsGesture.value = true;
-  }
+  autoPlayPending.value = false;
+  needsGesture.value = true;
 }
-
 function finishClip() {
   if (!currentScene.value) return;
   if (currentClipIndex.value < currentScene.value.clips.length - 1) {

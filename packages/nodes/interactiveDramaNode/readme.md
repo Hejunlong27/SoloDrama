@@ -1,6 +1,6 @@
 # 互动影游
 
-在现有视频生成能力之上组织互动剧情，提供剧情树、连接器、选择器、互动预览、视频规范化拼接，以及 H5 和 B 站制作包导出。
+互动影游总控节点。剧情由画布中的多个“互动影游 · 场景”节点组成：用户直接连接视频输入、入口端口、自动续接端口和互动选项端口。本节点负责识别整张画布剧情图、校验、预览、生成调度以及 H5、B 站和 Android 工程导出。
 
 ## 使用
 
@@ -16,7 +16,7 @@ B 站剧情树需要按其官方编辑器手工连线；本插件不自动投稿
 
 本插件配套 `interactiveDrama` Skill，用于按题材、风格和目标平台策划剧情树。Skill 只生成和校验剧情母版，通过节点函数写入画布，不直接调用视频生成或修改画布 JSON。
 
-Agent 需要先查询 `remote-interactiveDramaNode` 的 `getNodeTools`，再调用 `node:getStory`、`node:replaceStory`、`node:startGeneration`、`node:getGenerationStatus`、`node:startExport` 和 `node:getExportStatus`，以真实工具返回为准。
+Agent 需要先查询 `remote-interactiveDramaNode` 的 `getNodeTools`，再调用 `node:getStory`、`node:applyStoryPlan`、`node:startGeneration`、`node:getGenerationStatus`、`node:startExport` 和 `node:getExportStatus`，以真实工具返回为准。`applyStoryPlan` 只在空剧情画布上创建节点和连线，不覆盖用户已有连接。
 
 ## Android/TapTap
 
