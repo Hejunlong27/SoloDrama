@@ -100,8 +100,8 @@
         </ul>
       </el-alert>
       <el-alert
-        v-if="generationState.status === 'running' || generationState.status === 'failed' || generationState.error"
-        :type="generationState.status === 'failed' ? 'error' : 'info'"
+        v-if="generationState.status === 'running' || generationState.status === 'failed' || generationState.status === 'interrupted' || generationState.error"
+        :type="generationState.status === 'failed' ? 'error' : 'warning'"
         :closable="false"
         show-icon
         :title="generationState.error || generationState.message || '视频生成中'">
@@ -165,6 +165,7 @@ import { useVueFlow } from "@vue-flow/core";
 import { ElAlert, ElButton, ElDialog, ElInput, ElMessage, ElMessageBox, ElProgress, ElTabPane, ElTabs } from "element-plus";
 import { IconAffiliate, IconEdit, IconLayoutDashboard, IconPackageExport, IconPlayerPlay, IconPlus, IconSparkles } from "@tabler/icons-vue";
 import { isNodeOutput, nodeSkeleton, nodeTools, useNode, useNodeFfmpeg, useNodeToolsContext, z, type NodeHandle, type NodeMediaValue } from "@solodrama/nodes-scaffold/runtime";
+import { useNodePersistence } from "@solodrama/nodes-scaffold/nodeDocument";
 import storyTree from "./components/storyTree.vue";
 import sceneEditor from "./components/sceneEditor.vue";
 import connectorPanel from "./components/connectorPanel.vue";
@@ -193,6 +194,7 @@ import {
   buildBilibiliPlan,
   buildGameHtml,
   buildGameManifest,
+  buildAndroidProjectFiles,
   type ExportedScene,
 } from "./gameExporter";
 
@@ -202,9 +204,8 @@ defineOptions({
   handles: [{ id: "game", type: "source", dataType: "FILE", label: "互动游戏清单" }] satisfies NodeHandle[],
 });
 
-type DramaNodeData = { label?: string; drama?: DramaProject };
 type RuntimeState = {
-  status: "idle" | "running" | "succeeded" | "failed" | "cancelled";
+  status: "idle" | "running" | "interrupted" | "succeeded" | "failed" | "cancelled";
   message: string;
   error: string;
   errorSceneId: string;
@@ -217,10 +218,15 @@ type RuntimeState = {
   finishedAt: number;
 };
 
+
+type DramaRuntimeData = { generation?: RuntimeState; export?: RuntimeState & { outputPath: string } };
+type DramaNodeData = { label?: string; drama?: DramaProject; runtime?: DramaRuntimeData };
+
 const { id, node, config, nodeProps, outputs, nodeEvent, files } = useNode({ label: "互动影游" });
 const flow = useVueFlow();
 const getNodeTools = useNodeToolsContext();
 const createFfmpeg = useNodeFfmpeg();
+const getPersistence = useNodePersistence();
 
 const nodeData = computed(() => node.data as DramaNodeData);
 const storedDrama = nodeData.value.drama;
@@ -237,9 +243,19 @@ const generationState = reactive<RuntimeState>({
   status: "idle", message: "", error: "", errorSceneId: "", queueId: "", currentSceneId: "", currentSourceNodeId: "",
   total: 0, completed: 0, startedAt: 0, finishedAt: 0,
 });
+const savedGeneration = nodeData.value.runtime?.generation;
+const savedExport = nodeData.value.runtime?.export;
 const exportState = reactive<RuntimeState & { outputPath: string }>({
   status: "idle", message: "", error: "", errorSceneId: "", queueId: "", currentSceneId: "", currentSourceNodeId: "",
   total: 0, completed: 0, startedAt: 0, finishedAt: 0, outputPath: "",
+});
+if (savedGeneration) Object.assign(generationState, savedGeneration, {
+  status: savedGeneration.status === "running" ? "interrupted" : savedGeneration.status,
+  message: savedGeneration.status === "running" ? "上次生成在页面关闭时中断，请重新调度以复查绑定节点" : savedGeneration.message,
+});
+if (savedExport) Object.assign(exportState, savedExport, {
+  status: savedExport.status === "running" ? "interrupted" : savedExport.status,
+  message: savedExport.status === "running" ? "上次导出在页面关闭时中断，已写出的文件保留" : savedExport.message,
 });
 let generationController: AbortController | undefined;
 let exportController: AbortController | undefined;
@@ -262,8 +278,18 @@ function exportedSettings() {
     height: Math.max(2, Number(config.value.height) || 1920),
     fps: Math.max(1, Number(config.value.fps) || 30),
     outputDirectory: typeof config.value.outputDirectory === "string" && config.value.outputDirectory.trim() ? config.value.outputDirectory.trim() : "互动影游",
+    androidPackageName: typeof config.value.androidPackageName === "string" && config.value.androidPackageName.trim() ? config.value.androidPackageName.trim() : "com.solodrama.interactivegame",
+    androidAppName: typeof config.value.androidAppName === "string" ? config.value.androidAppName.trim() : "",
   };
 }
+async function persistRuntime(signal?: AbortSignal) {
+  nodeData.value.runtime = {
+    generation: JSON.parse(JSON.stringify(generationState)) as RuntimeState,
+    export: JSON.parse(JSON.stringify(exportState)) as RuntimeState & { outputPath: string },
+  };
+  await getPersistence?.()?.save(signal).catch(() => {});
+}
+if (savedGeneration?.status === "running" || savedExport?.status === "running") void persistRuntime();
 
 function getVideoOutput(nodeId: string): NodeMediaValue | undefined {
   const sourceNode = flow.findNode(nodeId);
@@ -482,11 +508,13 @@ async function startGeneration(sceneIds?: string[], force = false) {
     status: "running", message: "准备调度视频生成", error: "", errorSceneId: "", queueId: crypto.randomUUID(),
     currentSceneId: "", currentSourceNodeId: "", total: candidates.length, completed: 0, startedAt: Date.now(), finishedAt: 0,
   });
+  await persistRuntime();
   void runGeneration(scenes, force, controller.signal).catch(error => {
     if (controller.signal.aborted) {
       generationState.status = "cancelled";
       generationState.message = "视频生成已取消";
       generationState.finishedAt = Date.now();
+       void persistRuntime();
       return;
     }
     generationState.status = "failed";
@@ -494,6 +522,7 @@ async function startGeneration(sceneIds?: string[], force = false) {
     generationState.errorSceneId = generationState.currentSceneId;
     generationState.message = "视频生成失败";
     generationState.finishedAt = Date.now();
+     void persistRuntime();
   }).finally(() => {
     if (generationController === controller) generationController = undefined;
   });
@@ -523,12 +552,14 @@ async function runGeneration(scenes: DramaScene[], force: boolean, signal: Abort
       const hasRunningTask = current.status === "running" || !!current.task && !["failed", "cancelled"].includes(current.task.state || "");
       if (!force && resolveClipMedia(clip) && !hasRunningTask) {
         generationState.completed++;
+        await persistRuntime(signal);
         continue;
       }
       if (!hasRunningTask) await tools.call({ nodeId: clip.sourceNodeId, name: "node:generateVideo", args: {} }, signal);
       await waitForSourceVideo(clip.sourceNodeId, signal);
       generationState.completed++;
       generationState.message = `已完成 ${generationState.completed}/${generationState.total} 个片段`;
+      await persistRuntime(signal);
     }
   }
   generationState.status = "succeeded";
@@ -536,6 +567,7 @@ async function runGeneration(scenes: DramaScene[], force: boolean, signal: Abort
   generationState.currentSceneId = "";
   generationState.currentSourceNodeId = "";
   generationState.finishedAt = Date.now();
+   void persistRuntime();
 }
 
 async function waitForSourceVideo(nodeId: string, signal: AbortSignal) {
@@ -579,6 +611,7 @@ async function cancelGeneration() {
   generationState.status = "cancelled";
   generationState.message = "视频生成已取消";
   generationState.finishedAt = Date.now();
+   void persistRuntime();
 }
 
 function getGenerationStatus() {
@@ -625,17 +658,20 @@ async function startExport() {
     currentSceneId: "", currentSourceNodeId: "", total: project.value.scenes.length, completed: 0,
     startedAt: Date.now(), finishedAt: 0, outputPath: "",
   });
+  await persistRuntime();
   void runExport(settings, controller.signal).catch(error => {
     if (controller.signal.aborted) {
       exportState.status = "cancelled";
       exportState.message = "导出已取消";
       exportState.finishedAt = Date.now();
+       void persistRuntime();
       return;
     }
     exportState.status = "failed";
     exportState.error = error instanceof Error ? error.message : "导出失败";
     exportState.message = "导出失败";
     exportState.finishedAt = Date.now();
+     void persistRuntime();
   }).finally(() => {
     if (exportController === controller) exportController = undefined;
   });
@@ -644,6 +680,7 @@ async function startExport() {
 
 async function runExport(settings: ReturnType<typeof exportedSettings>, signal: AbortSignal) {
   const workspace = files.getWorkspaceFiles();
+  if (!/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/.test(settings.androidPackageName)) throw new Error("Android 包名格式无效");
   const root = `${normalizeOutputDirectory(settings.outputDirectory)}/${safeOutputName(project.value.title)}-${timestampId()}`;
   await ensureDirectory(workspace, `${root}/segments`);
   await ensureDirectory(workspace, `${root}/bilibili`);
@@ -664,6 +701,7 @@ async function runExport(settings: ReturnType<typeof exportedSettings>, signal: 
     const result = await renderSceneVideo(ffmpeg, clips, `${root}/${videoPath}`, settings, signal);
     exported.push({ scene, partNumber: index + 1, videoPath, duration: result.duration });
     exportState.completed = index + 1;
+     await persistRuntime(signal);
   }
   const warnings = [...validation.value.warnings, ...bilibiliWarnings.value];
   const manifest = buildGameManifest(project.value, exported, settings);
@@ -674,11 +712,21 @@ async function runExport(settings: ReturnType<typeof exportedSettings>, signal: 
   await workspace.writeJson(`${root}/bilibili/bilibiliPlan.json`, bilibili, true);
   await workspace.write(`${root}/bilibili/bilibiliGuide.md`, buildBilibiliGuide(bilibili), true);
   await workspace.write(`${root}/bilibili/bilibiliChecklist.csv`, buildBilibiliChecklist(bilibili), true);
+  for (const file of buildAndroidProjectFiles({
+    title: project.value.title,
+    appName: settings.androidAppName,
+    packageName: settings.androidPackageName,
+    orientation: settings.width >= settings.height ? "landscape" : "portrait",
+  })) {
+    await ensureDirectory(workspace, `${root}/android/${file.path.split("/").slice(0, -1).join("/")}`);
+    await workspace.write(`${root}/android/${file.path}`, file.content, true);
+  }
   exportState.outputPath = root;
   exportState.message = `互动游戏包已导出：${root}`;
   exportState.status = "succeeded";
   exportState.completed = exported.length;
   exportState.finishedAt = Date.now();
+   void persistRuntime();
   outputs.value.game = { dataType: "FILE", value: { url: `${root}/game.json`, mimeType: "application/json" } };
 }
 
@@ -687,6 +735,7 @@ function cancelExport() {
   exportState.status = "cancelled";
   exportState.message = "导出已取消";
   exportState.finishedAt = Date.now();
+   void persistRuntime();
 }
 
 function getExportStatus() {

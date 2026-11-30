@@ -322,3 +322,57 @@ export function buildGameHtml(manifest: GameManifest) {
 </body>
 </html>`;
 }
+
+export type AndroidProjectOptions = {
+  title: string;
+  appName: string;
+  packageName: string;
+  orientation: "portrait" | "landscape";
+};
+
+export type GeneratedTextFile = { path: string; content: string };
+
+
+export function buildAndroidProjectFiles(options: AndroidProjectOptions): GeneratedTextFile[] {
+  const packagePath = options.packageName.replaceAll(".", "/");
+  const appName = escapeHtml(options.appName || options.title || "互动影游");
+  const orientation = options.orientation;
+  return [
+    {
+      path: "settings.gradle.kts",
+      content: `pluginManagement {\n    repositories {\n        google()\n        mavenCentral()\n        gradlePluginPortal()\n    }\n}\n\ndependencyResolutionManagement {\n    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\n    repositories {\n        google()\n        mavenCentral()\n    }\n}\n\nrootProject.name = "InteractiveDramaGame"\ninclude(":app")\n`,
+    },
+    {
+      path: "build.gradle.kts",
+      content: `plugins {\n    id("com.android.application") version "8.7.3" apply false\n}\n`,
+    },
+    {
+      path: "gradle.properties",
+      content: `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=false\n`,
+    },
+    {
+      path: "app/build.gradle.kts",
+      content: `plugins {\n    id("com.android.application")\n}\n\nandroid {\n    namespace = "${options.packageName}"\n    compileSdk = 35\n\n    defaultConfig {\n        applicationId = "${options.packageName}"\n        minSdk = 26\n        targetSdk = 35\n        versionCode = 1\n        versionName = "1.0.0"\n    }\n\n    buildTypes {\n        release {\n            isMinifyEnabled = false\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")\n        }\n    }\n\n    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }\n}\n\nval copyGameAssets by tasks.registering(Sync::class) {\n    val gameRoot = rootProject.projectDir.parentFile\n    from(gameRoot.resolve("index.html"))\n    from(gameRoot.resolve("game.json"))\n    from(gameRoot.resolve("segments")) { into("segments") }\n    into(layout.projectDirectory.dir("src/main/assets/game"))\n}\n\ntasks.named("preBuild") {\n    dependsOn(copyGameAssets)\n}\n`,
+    },
+    {
+      path: "app/proguard-rules.pro",
+      content: "",
+    },
+    {
+      path: "app/src/main/AndroidManifest.xml",
+      content: `<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <application\n        android:allowBackup="false"\n        android:hardwareAccelerated="true"\n        android:label="@string/app_name"\n        android:supportsRtl="true"\n        android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen"\n        android:usesCleartextTraffic="false">\n        <activity\n            android:name=".MainActivity"\n            android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"\n            android:exported="true"\n            android:screenOrientation="${orientation}">\n            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n                <category android:name="android.intent.category.LAUNCHER" />\n            </intent-filter>\n        </activity>\n    </application>\n</manifest>\n`,
+    },
+    {
+      path: `app/src/main/java/${packagePath}/MainActivity.java`,
+      content: `package ${options.packageName};\n\nimport android.annotation.SuppressLint;\nimport android.app.Activity;\nimport android.os.Bundle;\nimport android.view.View;\nimport android.view.ViewGroup;\nimport android.view.WindowManager;\nimport android.webkit.WebChromeClient;\nimport android.webkit.WebSettings;\nimport android.webkit.WebView;\nimport android.webkit.WebViewClient;\nimport android.widget.FrameLayout;\n\npublic class MainActivity extends Activity {\n    private FrameLayout root;\n    private WebView webView;\n    private WebChromeClient chromeClient;\n    private View customView;\n    private WebChromeClient.CustomViewCallback customViewCallback;\n\n    @SuppressLint("SetJavaScriptEnabled")\n    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n        super.onCreate(savedInstanceState);\n        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);\n        root = new FrameLayout(this);\n        webView = new WebView(this);\n        root.addView(webView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));\n        setContentView(root);\n\n        WebSettings settings = webView.getSettings();\n        settings.setJavaScriptEnabled(true);\n        settings.setDomStorageEnabled(true);\n        settings.setMediaPlaybackRequiresUserGesture(false);\n        settings.setAllowFileAccess(true);\n        settings.setAllowContentAccess(false);\n        webView.setWebViewClient(new WebViewClient());\n        chromeClient = new WebChromeClient() {\n            @Override\n            public void onShowCustomView(View view, CustomViewCallback callback) {\n                if (customView != null) {\n                    callback.onCustomViewHidden();\n                    return;\n                }\n                customView = view;\n                customViewCallback = callback;\n                webView.setVisibility(View.GONE);\n                root.addView(customView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));\n            }\n\n            @Override\n            public void onHideCustomView() {\n                if (customView == null) return;\n                root.removeView(customView);\n                customView = null;\n                webView.setVisibility(View.VISIBLE);\n                if (customViewCallback != null) customViewCallback.onCustomViewHidden();\n                customViewCallback = null;\n            }\n        };\n        webView.setWebChromeClient(chromeClient);\n        webView.loadUrl("file:///android_asset/game/index.html");\n    }\n\n    @Override\n    public void onBackPressed() {\n        if (customView != null) {\n            chromeClient.onHideCustomView();\n            return;\n        }\n        if (webView.canGoBack()) {\n            webView.goBack();\n            return;\n        }\n        super.onBackPressed();\n    }\n\n    @Override\n    protected void onPause() {\n        webView.onPause();\n        webView.pauseTimers();\n        super.onPause();\n    }\n\n    @Override\n    protected void onResume() {\n        super.onResume();\n        webView.resumeTimers();\n        webView.onResume();\n    }\n\n    @Override\n    protected void onDestroy() {\n        webView.destroy();\n        super.onDestroy();\n    }\n}\n`,
+    },
+    {
+      path: "app/src/main/res/values/strings.xml",
+      content: `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">${appName}</string>\n</resources>\n`,
+    },
+    {
+      path: "README.md",
+      content: `# ${appName} · Android 工程\n\n这是由 SoloDrama 互动影游插件生成的 Android WebView 外壳。\n\n## 构建\n\n1. 安装 Android Studio 和 Android SDK 35。\n2. 用 Android Studio 打开本目录，或执行：\n\n   \`\`\`sh\n   gradle assembleDebug\n   \`\`\`\n\n3. 调试 APK 位于 \`app/build/outputs/apk/debug/app-debug.apk\`。\n4. 正式发布前配置正式签名、应用商店包名、隐私政策和平台要求的资质。\n\nGradle 的 \`copyGameAssets\` 任务会把上级目录的 \`index.html\`、\`game.json\` 和 \`segments/\` 复制到 APK 本地 assets，再加载 \`file:///android_asset/game/index.html\`。\n\n## TapTap\n\nTapTap 移动端商店上传的是 APK，不是普通 H5 文件夹。构建正式 APK 后，还需完成 TapTap 开发者认证、游戏资料、版本提交、资质和平台审核。\n\n## 安全边界\n\n外壳不申请网络权限，不访问远程地址。正式发布时应按平台要求补充隐私声明、内容审核和签名材料。\n`,
+    },
+  ];
+}

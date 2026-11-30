@@ -17,3 +17,7 @@ B 站剧情树需要按其官方编辑器手工连线；本插件不自动投稿
 本插件配套 `interactiveDrama` Skill，用于按题材、风格和目标平台策划剧情树。Skill 只生成和校验剧情母版，通过节点函数写入画布，不直接调用视频生成或修改画布 JSON。
 
 Agent 需要先查询 `remote-interactiveDramaNode` 的 `getNodeTools`，再调用 `node:getStory`、`node:replaceStory`、`node:startGeneration`、`node:getGenerationStatus`、`node:startExport` 和 `node:getExportStatus`，以真实工具返回为准。
+
+## Android/TapTap
+
+导出目录还会生成 `android/` WebView 工程。工程通过 Gradle 任务把 `index.html`、`game.json` 和 `segments/` 复制到 APK 本地 assets，适合继续构建 TapTap 移动端需要的 APK。插件只生成工程和构建说明，正式签名、上架资质、备案与审核仍需按平台流程完成。
