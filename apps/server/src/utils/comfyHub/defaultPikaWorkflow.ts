@@ -1410,8 +1410,8 @@ const sourceWorkflow: Record<string, unknown> = {
         "ver": "0.30.0",
         "models": [
           {
-            "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+            "name": "minimax_h3_ref2va_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_int8_convrot.safetensors",
             "directory": "diffusion_models"
           }
         ],
@@ -1426,11 +1426,11 @@ const sourceWorkflow: Record<string, unknown> = {
         }
       },
       "widgets_values": [
-        "minimax_h3_fl2va_int8_convrot.safetensors",
+        "minimax_h3_ref2va_int8_convrot.safetensors",
         "default"
       ],
       "widgets_values_named": {
-        "unet_name": "minimax_h3_fl2va_int8_convrot.safetensors",
+        "unet_name": "minimax_h3_ref2va_int8_convrot.safetensors",
         "weight_dtype": "default"
       },
       "color": "#233",
