@@ -34,6 +34,27 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     return added;
   }
 
+  async function discoverProjects(signal?: AbortSignal) {
+    const { data } = await axios.get<{ code: number; data?: Project[]; message?: string }>("/api/workspaces/discover", {
+      headers: { "x-solodrama-workspace": "1" }, signal,
+    });
+    if (data.code !== 200 || !Array.isArray(data.data)) throw new Error(data.message || "读取服务器项目失败");
+    const existing = new Map(projectList.value.map(project => [project.directory, project]));
+    const discovered = new Map<string, Project>();
+    for (const project of data.data) {
+      const previous = existing.get(project.directory);
+      discovered.set(project.directory, {
+        directory: project.directory,
+        name: previous?.name || project.name || project.directory.split(/[\\/]/).filter(Boolean).at(-1) || project.directory,
+        lastOpenedAt: Math.max(previous?.lastOpenedAt ?? 0, project.lastOpenedAt ?? 0),
+      });
+    }
+    for (const project of projectList.value) if (!discovered.has(project.directory)) discovered.set(project.directory, project);
+    projectList.value = [...discovered.values()].sort((left, right) => right.lastOpenedAt - left.lastOpenedAt);
+    if (project.value) project.value = projectList.value.find(item => item.directory === project.value!.directory) ?? project.value;
+    return projectList.value.length;
+  }
+
   async function ensureAssetsDirectory(directory: string) {
     // ACT: 动态导入避免 workspaceFiles 与本 Store 的初始化循环；assets 是画布和素材库的保留目录。
     const { default: useWorkspaceFiles } = await import("@/lib/workspaceFiles");
@@ -61,7 +82,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (project.value?.directory === path) project.value = null;
   }
 
-  return { project, projectList, projectLoading, projectLoadingDrawn, projectLoadingVisible, pendingAgentMessage, addProject, openProject, renameProject, removeProject };
+  return { project, projectList, projectLoading, projectLoadingDrawn, projectLoadingVisible, pendingAgentMessage, addProject, discoverProjects, openProject, renameProject, removeProject };
 }, {
   persist: {
     key: "solodrama.projectList",
