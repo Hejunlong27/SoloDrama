@@ -28,7 +28,10 @@ const referenceVersion = 2;
 const referenceLongEdge = 2048;
 const native2kAttempts = 3;
 const videoGroupVersion = 1;
-const maxVideoReferences = 4;
+const minVideoTaskSeconds = 5;
+const maxVideoTaskSeconds = 12;
+const maxGroupedShots = 5;
+const maxVideoReferences = 6;
 
 function pathJoin(...parts: string[]) {
   return parts.filter(Boolean).map(part => part.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "")).join("/");
@@ -125,7 +128,7 @@ async function generateImage(context: ToolContext, model: MediaModel, prompt: st
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const images = await Promise.all(references.map(path => imageReference(context, path)));
   const request: MediaGenerationRequest = { providerId: model.providerId, modelId: model.modelId, prompt, outputDirectory, size: "2048x2048",
-    images: images.length ? images : undefined, other: { ...(negativePrompt ? { negativePrompt } : {}), ...(instanceId ? { instanceId } : {}) } };
+    images: images.length ? images : undefined, other: { megapixels: 16, ...(negativePrompt ? { negativePrompt } : {}), ...(instanceId ? { instanceId } : {}) } };
   let lastPath = "";
   for (let attempt = 1; attempt <= native2kAttempts; attempt += 1) {
     const attemptTask = task ? { ...task, key: `${task.key}:2k:${attempt}` } : undefined;
@@ -162,7 +165,8 @@ function dramaVideoSeed(plan: DramaPlan) {
 function characterPrompt(plan: DramaPlan, key: string, sheet = false) {
   const character = plan.characters.find(item => item.key === key);
   if (!character) throw new Error(`镜头引用了不存在的角色：${key}`);
-  return [plan.stylePrompt, character.basePrompt, sheet ? character.sheetPrompt || "角色标准四视图，面部特写、正面全身、侧面全身、背面全身，统一角色一致性，横向四格排列" : ""].filter(Boolean).join("\n");
+  const sheetComposition = "角色设定图严格构图：左侧40%为脸部特写，右侧60%平均分为两份，分别为正面全身站立照和背面全身站立照，双手自然下垂，自然光，纯白背景；同一角色身份、发型、服装和比例一致，不添加其他人物、文字或水印。";
+  return [plan.stylePrompt, character.basePrompt, sheet ? sheetComposition : ""].filter(Boolean).join("\n");
 }
 
 function locationPrompt(plan: DramaPlan, key: string | undefined) {
@@ -279,7 +283,8 @@ async function runMediaTask(context: ToolContext, mediaType: "image" | "video" |
 }
 
 type VideoReferenceInfo = { key: string; label: string; path: string; role: "character" | "scene" | "prop" };
-type ShotGroup = { key: string; shots: DramaPlan["episodes"][number]["shots"] };
+type ShotGroup = { key: string; shots: DramaPlan["episodes"][number]["shots"]; duration: number };
+type ShotGroupPlan = { groups: number; penalty: number; next: number };
 
 function videoReferencesForShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress) {
   const references: VideoReferenceInfo[] = [
@@ -293,23 +298,53 @@ function videoReferencesForShots(plan: DramaPlan, shots: DramaPlan["episodes"][n
       ? [{ key, label: plan.props.find(item => item.key === key)?.name || key, path: progress.props[key]!, role: "prop" as const }]
       : [])),
   ];
-  return [...new Map(references.map(reference => [`${reference.role}:${reference.key}`, reference])).values()].slice(0, maxVideoReferences);
+  return [...new Map(references.map(reference => [`${reference.role}:${reference.key}`, reference])).values()];
 }
 
-function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress, maxShots: number) {
+function shotGroupPenalty(shotCount: number, preferredShots: number) {
+  const preferred = Math.max(2, Math.min(preferredShots, maxGroupedShots));
+  if (shotCount === preferred) return 0;
+  if (shotCount === 2 || shotCount === 3) return 1;
+  return 2 + Math.max(0, shotCount - 4);
+}
+
+function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress, preferredShots: number) {
+  const memo = new Map<number, ShotGroupPlan | null>();
+  const solve = (start: number): ShotGroupPlan | null => {
+    if (start === shots.length) return { groups: 0, penalty: 0, next: shots.length };
+    const cached = memo.get(start);
+    if (cached !== undefined) return cached;
+    let best: ShotGroupPlan | null = null;
+    let totalDuration = 0;
+    for (let end = start; end < shots.length && end - start < maxGroupedShots; end += 1) {
+      totalDuration += shots[end]!.duration;
+      if (totalDuration > maxVideoTaskSeconds) break;
+      if (totalDuration < minVideoTaskSeconds) continue;
+      if (videoReferencesForShots(plan, shots.slice(start, end + 1), progress).length > maxVideoReferences) break;
+      const rest = solve(end + 1);
+      if (!rest) continue;
+      const candidate = {
+        groups: rest.groups + 1,
+        penalty: rest.penalty + shotGroupPenalty(end - start + 1, preferredShots),
+        next: end + 1,
+      };
+      if (!best || candidate.penalty < best.penalty || (candidate.penalty === best.penalty && candidate.groups < best.groups)) best = candidate;
+    }
+    memo.set(start, best);
+    return best;
+  };
+
   const groups: ShotGroup[] = [];
   let offset = 0;
   while (offset < shots.length) {
-    const groupShots: typeof shots = [shots[offset]!];
-    while (groupShots.length < maxShots && offset + groupShots.length < shots.length) {
-      const candidate = [...groupShots, shots[offset + groupShots.length]!];
-      if (videoReferencesForShots(plan, candidate, progress).length > maxVideoReferences) break;
-      groupShots.push(shots[offset + groupShots.length]!);
-    }
+    const plan = solve(offset);
+    if (!plan) throw new Error(`无法从第 ${shots[offset]!.number} 镜开始组成 5-12 秒视频任务；请检查镜头时长或参考图数量`);
+    const groupShots = shots.slice(offset, plan.next);
+    const duration = groupShots.reduce((sum, shot) => sum + shot.duration, 0);
     const start = groupShots[0]!.number;
     const end = groupShots.at(-1)!.number;
-    groups.push({ key: `${start}-${end}`, shots: groupShots });
-    offset += groupShots.length;
+    groups.push({ key: `${start}-${end}`, shots: groupShots, duration });
+    offset = plan.next;
   }
   return groups;
 }
@@ -383,51 +418,22 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     const episodeProgress = progress.episodes[episodeKey] ?? { shots: {} };
     progress.episodes[episodeKey] = episodeProgress;
     const orderedShots = [...episode.shots].sort((left, right) => left.number - right.number);
-    const imagePaths = new Map<number, string>();
 
-    // ACT: imageReferences 视频直接消费角色/场景/道具多参，不再为每个视频镜头生成无用的首帧分镜图。
-    if (config.videoMode !== "imageReferences") await mapConcurrent(orderedShots, config.concurrency, async shot => {
-      const existing = episodeProgress.shots[String(shot.number)];
-      if (existing && await exists(context, existing)) { imagePaths.set(shot.number, existing); return; }
-      // ACT: 默认 Qwen 图像编辑工作流只有 4 个参考图槽；角色优先，其次场景，最后道具，避免提交 5 张图导致整集中断。
-      const refs = [...new Set([
-        ...shot.characterKeys.flatMap(key => progress.characters[key]?.sheetPath ? [progress.characters[key]!.sheetPath!] : []),
-        ...(shot.locationKey && progress.locations[shot.locationKey] ? [progress.locations[shot.locationKey]!] : []),
-        ...shot.propKeys.flatMap(key => progress.props[key] ? [progress.props[key]!] : []),
-      ])].slice(0, 4);
-      const prompt = [plan.stylePrompt, shot.prompt, shot.camera, shot.action].filter(Boolean).join("\n");
-      const outputDirectory = pathJoin(job.directory, `05-分镜/${String(episode.number).padStart(2, "0")}`);
-      const generated = refs.length
-        ? await generateImage(context, imageEdit, prompt, outputDirectory, refs, shot.negativePrompt, signal, nextInstance(), mediaTask(`episodes:${episode.number}:shots:${shot.number}:image`))
-        : await generateImage(context, textToImage, prompt, outputDirectory, [], shot.negativePrompt, signal, nextInstance(), mediaTask(`episodes:${episode.number}:shots:${shot.number}:image`));
-      episodeProgress.shots[String(shot.number)] = generated;
-      imagePaths.set(shot.number, generated);
-      await saveProgress(context, job.directory, progress);
-    }, signal);
-
-    const shotGroups: ShotGroup[] = config.videoMode === "imageReferences"
-      ? groupEpisodeShots(plan, orderedShots, progress, config.shotsPerVideoTask)
-      : orderedShots.map(shot => ({ key: String(shot.number), shots: [shot] }));
+    // ACT: imageReferences 直接消费 2K 角色/场景/道具多参，不生成分镜图、首帧图或首尾帧图。
+    const shotGroups: ShotGroup[] = groupEpisodeShots(plan, orderedShots, progress, config.shotsPerVideoTask);
     const groupPaths = new Map<string, string>();
     await mapConcurrent(shotGroups, config.concurrency, async group => {
       const existing = episodeProgress.videos?.[group.key];
       if (existing && await exists(context, existing)) { groupPaths.set(group.key, existing); return; }
-      const firstShot = group.shots[0]!;
-      const nextShot = orderedShots[orderedShots.findIndex(shot => shot.number === group.shots.at(-1)!.number) + 1];
-      const firstFrame = imagePaths.get(firstShot.number) ?? episodeProgress.shots[String(firstShot.number)];
-      if (config.videoMode !== "imageReferences" && config.videoMode !== "text" && !firstFrame) throw new Error(`镜头 ${firstShot.number} 缺少首帧图`);
-      const lastFrame = config.videoMode === "firstLastFrame" && nextShot ? imagePaths.get(nextShot.number) ?? episodeProgress.shots[String(nextShot.number)] : undefined;
       const uniqueVideoReferences = videoReferencesForShots(plan, group.shots, progress);
       const videoReferences = uniqueVideoReferences.map(reference => reference.path);
       const videoPrompt = buildH3VideoPrompt({ plan, episode, shots: group.shots, language: config.language, references: uniqueVideoReferences });
       const rangeLabel = group.key.replace("-", "To");
       await writeText(context, pathJoin(job.directory, `06-提示词/视频/Episode${String(episode.number).padStart(2, "0")}/Group${rangeLabel.padStart(7, "0")}.txt`), videoPrompt);
-      const firstFrameInput = config.videoMode === "text" || config.videoMode === "imageReferences" ? undefined : firstFrame;
       const totalDuration = group.shots.reduce((sum, shot) => sum + shot.duration, 0);
       const negativePrompt = [...new Set(group.shots.map(shot => shot.negativePrompt.trim()).filter(Boolean))].join("\n");
       const generated = await generateVideo(context, config, video, videoPrompt, negativePrompt,
-        firstFrameInput, lastFrame,
-        config.videoMode === "imageReferences" ? videoReferences : [],
+        undefined, undefined, videoReferences,
         pathJoin(job.directory, `07-成片/${String(episode.number).padStart(2, "0")}/shots`), totalDuration, videoSeed, signal, nextInstance(), mediaTask(`episodes:${episode.number}:groups:${group.key}:video:groupv${videoGroupVersion}`));
       episodeProgress.videos ??= {};
       episodeProgress.videos[group.key] = generated;

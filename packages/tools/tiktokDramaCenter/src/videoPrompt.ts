@@ -67,7 +67,7 @@ function dialogueSentence(plan: DramaPlan, shot: DramaShot, references: VideoRef
   const referenceIndex = references.findIndex(item => item.role === "character" && item.key === character?.key);
   const speaker = referenceIndex >= 0 ? `<Subject ${referenceIndex + 1}>` : speakerName || "An off-screen voice";
   const speakerId = speakers.get(character?.key ?? speakerName.toLowerCase()) ?? "S1";
-  const languageTag = language === "es" ? "Spanish" : "English";
+  const languageTag = language === "es" ? "Spanish" : language === "zh" ? "Chinese" : "English";
   return `${speaker} (${speakerId}) says, <d>[${languageTag}] ${content}</d>`;
 }
 
@@ -81,6 +81,7 @@ export function buildH3VideoPrompt(input: {
   const { plan, episode, shots, language, references } = input;
   if (!shots.length) throw new Error("视频任务至少需要一个镜头");
   const totalDuration = shots.reduce((sum, shot) => sum + shot.duration, 0);
+  const stylePrompt = plan.stylePrompt.trim() || "Follow the selected project visual style consistently.";
   const speakers = speakerAssignments(plan, shots);
   const sceneLabels = references.filter(item => item.role === "scene");
   const characterLabels = references.filter(item => item.role === "character");
@@ -91,9 +92,11 @@ export function buildH3VideoPrompt(input: {
     sceneLabels.length ? `${sceneLabels.map(item => item.label).join(" and ")} anchor the environments.` : "Use the referenced scene as the background anchor.",
     characterLabels.length ? `${characterLabels.map(item => item.label).join(" and ")} provide character identity only.` : "",
     propLabels.length ? `${propLabels.map(item => item.label).join(" and ")} provide prop continuity.` : "",
+    "Reference images are not first frames: never freeze, copy, or reuse a reference image as the opening composition. Each shot must have a new, story-motivated camera setup.",
   ].filter(Boolean).join(" ");  const detailed: string[] = [
-    "The target video is a realistic 2.5D cinematic vertical drama with natural adult faces, realistic skin texture, coherent anatomy and stable wardrobe.",
-    `It uses ${shots.length} consecutive shots totaling ${totalDuration.toFixed(2)} seconds. Keep screen direction, scene geography, lighting, character identity and wardrobe continuous across the sequence. When changing camera position, use a motivated cut or a short continuous camera move rather than an unrelated hard splice.`,
+    `Follow this selected visual style consistently across every shot: ${stylePrompt}`,
+    "Preserve natural adult faces, coherent anatomy and stable wardrobe within the selected style. Reference images are identity, environment and prop anchors only; they are never literal first frames or reusable compositions.",
+    `This generation task uses ${shots.length} consecutive shots totaling ${totalDuration.toFixed(2)} seconds and must stay within 5-12 seconds. Keep screen direction, scene geography, lighting, character identity and wardrobe continuous across the sequence. Each shot must begin from a distinct camera angle and visible action; do not repeat the previous shot's framing, pose or opening composition. Use motivated cuts or a short continuous camera move rather than an unrelated hard splice.`,
   ];
   let cursor = 0;
   shots.forEach((shot, index) => {

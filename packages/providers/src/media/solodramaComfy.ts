@@ -125,8 +125,6 @@ type OutputFile = {
   url: string;
 };
 
-const EMPTY_IMAGE_BASE64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=";
 const DEFAULT_POLL_SECONDS = 2;
 const DEFAULT_TIMEOUT_MINUTES = 30;
 
@@ -518,14 +516,56 @@ function isLocalAddress(baseUrl: string): boolean {
     || privateIpv4 || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:");
 }
 
-async function prepareImages(workflow: Record<string, unknown>, mapping: WorkflowMapping, inputs: MediaInput[] | undefined, context: Context, baseUrl: string, fillEmpty: boolean) {
+function targetNodeId(target: NodeTarget) {
+  return Array.isArray(target) ? target[0] : target.nodeId;
+}
+
+function referencedNodeId(value: unknown) {
+  return Array.isArray(value) && value.length === 2 && typeof value[0] === "string" ? value[0] : undefined;
+}
+
+function nodeIsReferenced(workflow: Record<string, unknown>, nodeId: string) {
+  return Object.values(workflow).some(node => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return false;
+    const inputs = (node as Record<string, unknown>).inputs;
+    return !!inputs && typeof inputs === "object" && !Array.isArray(inputs)
+      && Object.values(inputs).some(value => referencedNodeId(value) === nodeId);
+  });
+}
+
+function removeWorkflowNode(workflow: Record<string, unknown>, nodeId: string) {
+  for (const rawNode of Object.values(workflow)) {
+    if (!rawNode || typeof rawNode !== "object" || Array.isArray(rawNode)) continue;
+    const inputs = (rawNode as Record<string, unknown>).inputs;
+    if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) continue;
+    for (const [field, value] of Object.entries(inputs as Record<string, unknown>)) {
+      if (referencedNodeId(value) === nodeId) delete (inputs as Record<string, unknown>)[field];
+    }
+  }
+  delete workflow[nodeId];
+}
+
+async function prepareImages(workflow: Record<string, unknown>, mapping: WorkflowMapping, inputs: MediaInput[] | undefined, context: Context, baseUrl: string) {
   const slots = targets(mapping.images);
   if (!slots.length) return;
-  const images = inputs?.length ? inputs : fillEmpty ? [{ type: "base64" as const, data: EMPTY_IMAGE_BASE64, mimeType: "image/png", name: "solodrama-empty.png" }] : [];
-  if (!images.length) return;
-  for (let index = 0; index < slots.length; index++) {
-    const input = images[Math.min(index, images.length - 1)]!;
-    applyTarget(workflow, slots[index]!, await uploadImage(context, baseUrl, input));
+  const images = inputs ?? [];
+  if (images.length > slots.length) throw new Error(`工作流只有 ${slots.length} 个参考图槽位，但收到 ${images.length} 张参考图`);
+  const usedNodeIds = new Set(slots.slice(0, images.length).map(targetNodeId));
+  for (let index = 0; index < images.length; index++) {
+    applyTarget(workflow, slots[index]!, await uploadImage(context, baseUrl, images[index]!));
+  }
+  // ACT: 只提交实际使用的参考图；未使用槽位连同其 LoadImage 节点一起删除，避免空槽被重复图片填充。
+  for (let index = images.length; index < slots.length; index++) {
+    const nodeId = targetNodeId(slots[index]!);
+    if (!usedNodeIds.has(nodeId)) removeWorkflowNode(workflow, nodeId);
+  }
+  // ACT: 用户工作流可能保留未映射的旧图片节点；删除所有已经没有任何下游引用的 LoadImage。
+  for (const [nodeId, node] of Object.entries(workflow)) {
+    if (!node || typeof node !== "object" || Array.isArray(node)) continue;
+    const type = (node as Record<string, unknown>).class_type;
+    if (typeof type !== "string" || !/(?:LoadImage|ImageLoader|Load.*Image)/i.test(type)) continue;
+    if (nodeIsReferenced(workflow, nodeId)) continue;
+    delete workflow[nodeId];
   }
 }
 
@@ -579,7 +619,7 @@ export default {
       const match = /^(\d+)x(\d+)$/i.exec(request.size);
       if (match) { applyTarget(workflow, targets(mapping.width)[0]!, Number(match[1])); applyTarget(workflow, targets(mapping.height)[0]!, Number(match[2])); }
     }
-    await prepareImages(workflow, mapping, request.images, routeContext, baseUrl, false);
+    await prepareImages(workflow, mapping, request.images, routeContext, baseUrl);
     const data: ComfyTaskData = { kind: "solodramaComfy", mediaType: "image", promptId: "", deadline: deadlineOf(routeContext), baseUrl };
     try {
       data.promptId = await submitPrompt(routeContext, baseUrl, workflow);
@@ -604,7 +644,7 @@ export default {
     if (request.duration !== undefined) applyTargets(workflow, mapping.duration, request.duration);
     if (request.ratio) applyTargets(workflow, mapping.ratio, request.ratio);
     const images = request.images?.length ? request.images : request.firstFrame ? [request.firstFrame, ...(request.lastFrame ? [request.lastFrame] : [])] : [];
-    await prepareImages(workflow, mapping, images, routeContext, baseUrl, true);
+    await prepareImages(workflow, mapping, images, routeContext, baseUrl);
     const data: ComfyTaskData = { kind: "solodramaComfy", mediaType: "video", promptId: "", deadline: deadlineOf(routeContext), baseUrl };
     try {
       data.promptId = await submitPrompt(routeContext, baseUrl, workflow);

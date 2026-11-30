@@ -1,21 +1,22 @@
 # TikTok Drama Center
 
-面向英语或拉美西语的单语言短剧持续生产流水线。插件内置 21 个题材 Skill，启动时确认题材和语言，默认使用 Qwen 文生图/编辑与 MiniMax H3 视频工作流，之后按剧逐部生成并写入发行目录。
+面向英语、拉美西语或中文的单语言短剧持续生产流水线。插件内置 21 个题材 Skill，启动时确认题材、语言和项目画风；默认使用 MiniMax H3 Image 高质量 16MP 文生图、Qwen 图像编辑与 MiniMax H3 多参考图视频工作流，之后按剧逐部生成并写入发行目录。
 
 ## 启动
 
-1. 调用 `startTikTokDramaBatch`，确认题材、英语或西语、总剧数、每部集数、输出目录、视频输入模式和并行数。
+1. 调用 `startTikTokDramaBatch`，确认题材、英语/西语/中文、画风、总剧数、每部集数、输出目录和并行数。视频固定为多参考图。
 2. 未明确指定工作流时，自动使用以下全局默认工作流：
-   - 文生图与图像编辑：`Qwen Image 2.1 Turbo 图生图（4 图）`（`solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002`）
-   - 视频：`MiniMax H3 短剧视频（稳定版）`（`solodramaComfyHub::f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081`）
+   - 文生图：`MiniMax H3 Image 文生图（高质量 16MP）`（`solodramaComfyHub::8f2b4d61-7c3a-4e9b-9a10-5f6d21b8c4e2`）
+   - 图像编辑：`Qwen Image 2.1 Turbo 图生图（4 图）`（`solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002`）
+   - 视频：`MiniMax H3 短剧视频 Pika 2采（种子锁定版）`（`solodramaComfyHub::7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57`）
 3. 启动时填写已签章权利声明路径；没有则留空，交付时会生成未签章 DOCX 并明确标记。
 
 ## 单部生产
 
 1. 调用 `getTikTokDramaThemeSkill` 读取所选题材的完整 Skill。
-2. Agent 按 Skill 生成整部结构化制作计划，并把原 Skill 的 4 分钟默认值改成当前每集秒数。
-3. 调用 `saveTikTokDramaPlan` 写入计划、剧本、分镜和提示词。
-4. 调用 `runTikTokDramaProduction` 生成资产、首帧、镜头视频、逐集字幕与母版、剧壳封面和版权资料。
+2. Agent 按 Skill 生成整部结构化制作计划。Skill 统一为每集 60-90 秒，并有强开头钩子和结尾悬念规则。
+3. 调用 `saveTikTokDramaPlan` 写入计划、剧本、分镜和提示词。单镜头不超过 6 秒、平均 2-3 秒；单个视频任务必须为 5-12 秒，可自动拼接相邻镜头。
+4. 调用 `runTikTokDramaProduction` 生成 2K 角色/场景/道具参考资产，直接以最多 6 张多参考图生成视频任务、逐集字幕与母版、剧壳封面和版权资料；不生成分镜图或首帧图。
 5. 该部标记 `delivered` 后继续下一部，不等待逐部人工验收。
 
 ## 工作台与画布
@@ -63,7 +64,7 @@
 
 ## 规则
 
-- 一次只生产英语或西语中的一种，不做双语版本。
+- 一次只生产英语、西语或中文中的一种，不做双语版本。
 - 视频工作流自带声音优先；字幕由 FFmpeg 后期烧录。
 - 成功镜头持久化到进度文件，重跑时跳过已真实存在的文件。
 - 签章文件只做复制和登记，不核验真实性、不伪造签章。

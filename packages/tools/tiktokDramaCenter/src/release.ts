@@ -29,8 +29,8 @@ async function fileSize(context: ToolContext, path: string) {
   return info?.size ?? 0;
 }
 
-function languageLabel(language: "en" | "es") {
-  return language === "es" ? "西语（拉美）" : "英语（美式）";
+function languageLabel(language: "en" | "es" | "zh") {
+  return language === "es" ? "西语（拉美）" : language === "zh" ? "中文" : "英语（美式）";
 }
 
 function markdownTable(rows: string[][]) {

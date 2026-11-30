@@ -8,22 +8,24 @@ const relativePath = z.string().trim().min(1).max(4096).refine(value => {
 const modelKey = z.string().trim().min(1).max(512).describe("providerId::modelId；也接受可唯一匹配的 modelId");
 const prompt = z.string().max(100000);
 
-export const languageSchema = z.enum(["en", "es"]);
+export const languageSchema = z.enum(["en", "es", "zh"]);
 export const videoModeSchema = z.enum(["firstFrame", "firstLastFrame", "imageReferences", "text"]);
 
 export const batchConfigSchema = z.strictObject({
   themeId: z.string().trim().min(1).max(128),
-  language: languageSchema.describe("en 为英语，es 为拉美西语"),
+  language: languageSchema.describe("en 为英语，es 为拉美西语，zh 为中文"),
   dramaCount: z.number().int().min(1).max(100).default(30),
   episodesPerDrama: z.number().int().min(1).max(100).default(30),
-  episodeSeconds: z.number().int().min(15).max(600).default(60),
+  episodeSeconds: z.number().int().min(60).max(90).default(60),
   shotsPerEpisode: z.number().int().min(4).max(60).default(20),
-  shotsPerVideoTask: z.number().int().min(2).max(3).default(3),
+  shotsPerVideoTask: z.number().int().min(2).max(5).default(3),
   outputDirectory: relativePath.default("tiktokDramaCenter"),
+  styleKey: z.string().trim().max(128).optional(),
+  stylePrompt: z.string().max(10000).optional(),
   textToImageModel: modelKey,
   imageEditModel: modelKey,
   videoModel: modelKey,
-  videoMode: videoModeSchema.default("firstFrame"),
+  videoMode: videoModeSchema.default("imageReferences"),
   videoDuration: z.number().positive().max(60).default(5),
   videoRatio: z.string().trim().min(1).max(32).default("9:16"),
   videoResolution: z.string().trim().max(32).optional(),

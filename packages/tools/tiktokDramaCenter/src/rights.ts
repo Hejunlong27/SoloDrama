@@ -12,7 +12,7 @@ function paragraph(text: string, options: { bold?: boolean; size?: number; align
   return `<w:p><w:pPr><w:spacing w:after="${options.after ?? 120}" w:line="360" w:lineRule="auto"/>${align}</w:pPr><w:r><w:rPr>${bold}${size}</w:rPr><w:t xml:space="preserve">${xml(text)}</w:t></w:r></w:p>`;
 }
 
-export function createUnsignedRightsDocx(plan: DramaPlan, language: "en" | "es") {
+export function createUnsignedRightsDocx(plan: DramaPlan, language: "en" | "es" | "zh") {
   const now = new Date();
   const dateText = `【${now.getFullYear()}】年【${String(now.getMonth() + 1).padStart(2, "0")}】月【${String(now.getDate()).padStart(2, "0")}】日`;
   const titleLabel = language === "es" ? `《${plan.title}》` : `《${plan.title}》`;

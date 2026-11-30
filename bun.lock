@@ -968,6 +968,8 @@
       "version": "1.0.0",
       "dependencies": {
         "@solodrama/file": "workspace:*",
+        "@solodrama/node-shared": "workspace:*",
+        "@solodrama/production": "workspace:*",
         "fflate": "^0.8.3",
         "zod": "^4.6.2",
       },

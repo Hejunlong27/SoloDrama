@@ -1,6 +1,7 @@
 import { parseComfyJsonWithReport } from "@solodrama/providers/comfyWorkflow";
 import type { RuntimeComfyWorkflow } from "./store";
 import pikaSourceWorkflow from "./defaultPikaWorkflow";
+import minimaxImageSourceWorkflow from "./defaultMiniMaxImageWorkflow";
 
 const mossSourceWorkflow: Record<string, unknown> = {
   "id": "87ca06ba-464b-4ce1-9f8b-1c0344ca7cfa",
@@ -4893,6 +4894,7 @@ const minimaxSourceWorkflow: Record<string, unknown> = {
 };
 const minimaxParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSourceWorkflow));
 const pikaParsed = parseComfyJsonWithReport(JSON.stringify(pikaSourceWorkflow));
+const minimaxImageParsed = parseComfyJsonWithReport(JSON.stringify(minimaxImageSourceWorkflow));
 
 const mossParsed = parseComfyJsonWithReport(JSON.stringify(mossSourceWorkflow));
 
@@ -4936,6 +4938,13 @@ const minimaxMapping = {
   prefix: ["156", "filename_prefix"],
 };
 
+const minimaxImageMapping = {
+  prompt: ["38", "value"],
+  seed: ["63", "seed"],
+  prefix: ["57", "filename_prefix"],
+  extra: { megapixels: ["32", "megapixels"] },
+};
+
 const pikaMapping = {
   prompt: ["136", "prompt"],
   images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"]],
@@ -4947,6 +4956,25 @@ const pikaMapping = {
 };
 
 const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
+  {
+    id: "8f2b4d61-7c3a-4e9b-9a10-5f6d21b8c4e2",
+    name: "MiniMax H3 Image 文生图（高质量 16MP）",
+    description: "MiniMax H3 Image 高质量文生图工作流，已删除独立 CLIP 提示词优化节点和无效 UI 辅助节点；使用当前镜像可用模型：minimax_h3_image_pruned_int8_convrot、qwen3vl_32b_minimax_h3_nvfp4_awq、minimax_h3_image_vae_fp16、KOOK-Minimax-H3-image-尘星。默认使用 ResolutionSelector 16MP，使用 ComfyUI 核心 SaveImage 输出。",
+    category: "默认工作流",
+    type: "image",
+    format: "ui",
+    apiWorkflow: JSON.stringify(minimaxImageParsed.workflow, null, 2),
+    sourceWorkflow: JSON.stringify(minimaxImageSourceWorkflow, null, 2),
+    mapping: JSON.stringify(minimaxImageMapping, null, 2),
+    requiredNodes: nodeTypes(minimaxImageParsed.workflow),
+    requiredModels: [],
+    sourceType: "local",
+    sourceRef: "用户提供：Minimax+H3+Image+文生图高质量（Kook+尘星）",
+    version: 1,
+    versions: [],
+    createdAt: seededAt,
+    updatedAt: seededAt,
+  },
   {
     id: "91966584-48b2-4f01-9d9c-d94329ae8001",
     name: "Moss 文生图",

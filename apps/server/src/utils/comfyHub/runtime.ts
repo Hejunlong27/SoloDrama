@@ -96,6 +96,15 @@ function closeUnusedImageSlots(workflow: Record<string, unknown>, slots: Target[
     delete workflow[nodeId];
     if (!closed.includes(nodeId)) closed.push(nodeId);
   }
+  // ACT: 用户工作流可能保留未映射的旧图片节点；删除所有已经没有任何下游引用的 LoadImage。
+  for (const [nodeId, node] of Object.entries(workflow)) {
+    if (!node || typeof node !== "object" || Array.isArray(node)) continue;
+    const classType = (node as Record<string, unknown>).class_type;
+    if (typeof classType !== "string" || !/(?:LoadImage|ImageLoader|Load.*Image)/i.test(classType)) continue;
+    if (nodeIsReferenced(workflow, nodeId) || closed.includes(nodeId)) continue;
+    delete workflow[nodeId];
+    closed.push(nodeId);
+  }
   return closed;
 }
 function mappingOf(workflow: RuntimeComfyWorkflow): Mapping {
