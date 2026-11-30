@@ -86,17 +86,34 @@ export async function probeMedia(context: ToolContext, absolutePath: string, sig
   };
 }
 
-export async function renderEpisode(context: ToolContext, config: BatchConfig, episode: DramaEpisode, clips: EpisodeClip[], outputPath: string, srtPath: string, signal?: AbortSignal) {
-  const clipPaths = await Promise.all(clips.map(clip => context.resolvePath(clip.path, true)));
+export async function writeEpisodeSrt(context: ToolContext, config: BatchConfig, episode: DramaEpisode, srtPath: string) {
   const subtitlePath = await context.resolvePath(srtPath);
-  const srt = makeSrt(episode, config.episodeSeconds);
   await context.files.mkdir(dirname(subtitlePath), true);
-  await writeAtomic(subtitlePath, srt);
+  await writeAtomic(subtitlePath, makeSrt(episode, config.episodeSeconds));
+  return srtPath.replaceAll("\\", "/");
+}
+
+function baseResolution(config: BatchConfig, media: { width: number; height: number }[]) {
+  const valid = media.filter(item => Number.isFinite(item.width) && item.width > 0 && Number.isFinite(item.height) && item.height > 0);
+  if (!valid.length) return { width: config.width, height: config.height };
+  const aspect = config.width / config.height;
+  const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
+  if (aspect >= 1) {
+    const width = Math.max(2, Math.floor(Math.min(...valid.map(item => item.width)) / 2) * 2);
+    return { width, height: even(width / aspect) };
+  }
+  const height = Math.max(2, Math.floor(Math.min(...valid.map(item => item.height)) / 2) * 2);
+  return { width: even(height * aspect), height };
+}
+
+export async function renderEpisodeBase(context: ToolContext, config: BatchConfig, episode: DramaEpisode, clips: EpisodeClip[], outputPath: string, signal?: AbortSignal) {
+  const clipPaths = await Promise.all(clips.map(clip => context.resolvePath(clip.path, true)));
   const absoluteOutput = await context.resolvePath(outputPath);
   await context.files.mkdir(dirname(absoluteOutput), true);
   const partial = `${absoluteOutput}.partial.mp4`;
   await context.files.remove(partial).catch(() => {});
   const media = await Promise.all(clipPaths.map(path => probeMedia(context, path, signal)));
+  const resolution = baseResolution(config, media);
   const normalized = normalizedDurations(episode, config.episodeSeconds);
   const shotDurations = new Map(episode.shots.map((shot, index) => [shot.number, normalized[index] ?? 0]));
   const durations = clips.map(clip => clip.shotNumbers.reduce((sum, number) => sum + (shotDurations.get(number) ?? 0), 0));
@@ -105,22 +122,21 @@ export async function renderEpisode(context: ToolContext, config: BatchConfig, e
   const filters: string[] = [];
   const videoLabels: string[] = [];
   const audioLabels: string[] = [];
-  for (const [index, path] of clipPaths.entries()) {
+  for (const [index] of clipPaths.entries()) {
     const duration = durations[index] ?? config.videoDuration;
-    filters.push(`[${index}:v]scale=${config.width}:${config.height}:force_original_aspect_ratio=decrease,pad=${config.width}:${config.height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=${config.fps},setsar=1,tpad=stop_mode=clone:stop_duration=${duration},trim=duration=${duration},setpts=PTS-STARTPTS[v${index}]`);
+    filters.push(`[${index}:v]scale=${resolution.width}:${resolution.height}:force_original_aspect_ratio=decrease,pad=${resolution.width}:${resolution.height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=${config.fps},setsar=1,tpad=stop_mode=clone:stop_duration=${duration},trim=duration=${duration},setpts=PTS-STARTPTS[v${index}]`);
     videoLabels.push(`[v${index}]`);
     if (media[index]?.hasAudio) filters.push(`[${index}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${duration},asetpts=PTS-STARTPTS[a${index}]`);
     else filters.push(`anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=${duration},asetpts=PTS-STARTPTS[a${index}]`);
     audioLabels.push(`[a${index}]`);
   }
-  filters.push(`${videoLabels.join("")}concat=n=${videoLabels.length}:v=1:a=0[basev]`);
-  if (srt.trim()) filters.push(`[basev]subtitles='${escapeFilterPath(subtitlePath)}':force_style='FontName=Arial,FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,MarginV=90,Alignment=2'[outv]`);
-  else filters.push(`[basev]null[outv]`);
+  filters.push(`${videoLabels.join("")}concat=n=${videoLabels.length}:v=1:a=0[outv]`);
   filters.push(`${audioLabels.join("")}concat=n=${audioLabels.length}:v=0:a=1[outa]`);
   calls.push({ method: "complexFilter", args: [filters.join(";")] });
+  calls.push({ method: "outputOptions", args: ["-map", "[outv]", "-map", "[outa]"] });
   calls.push({ method: "videoCodec", args: ["libx264"] });
   calls.push({ method: "audioCodec", args: ["aac"] });
-  calls.push({ method: "outputOptions", args: ["-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-map", "[outv]", "-map", "[outa]", "-shortest"] });
+  calls.push({ method: "outputOptions", args: ["-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-shortest"] });
   calls.push({ method: "output", args: [partial] });
   let failure: Error | undefined;
   await context.executeFfmpeg({
@@ -131,9 +147,52 @@ export async function renderEpisode(context: ToolContext, config: BatchConfig, e
     operation: { method: "run", args: [] },
   }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
   if (failure) throw failure;
-  await context.files.access(partial).catch(() => { throw new Error("FFmpeg 已结束，但没有找到剧集输出文件"); });
+  await context.files.access(partial).catch(() => { throw new Error("FFmpeg 已结束，但没有找到无字幕拼接母版"); });
   await context.files.rename(partial, absoluteOutput);
-  return { outputPath: outputPath.replaceAll("\\", "/"), srtPath: srtPath.replaceAll("\\", "/"), duration: durations.reduce((sum, item) => sum + item, 0) };
+  return {
+    outputPath: outputPath.replaceAll("\\", "/"),
+    duration: durations.reduce((sum, item) => sum + item, 0),
+    width: resolution.width,
+    height: resolution.height,
+  };
+}
+
+export async function burnEpisodeSubtitles(context: ToolContext, config: BatchConfig, inputPath: string, srtPath: string, outputPath: string, signal?: AbortSignal) {
+  const source = await context.resolvePath(inputPath, true);
+  const subtitlePath = await context.resolvePath(srtPath, true);
+  const output = await context.resolvePath(outputPath);
+  await context.files.mkdir(dirname(output), true);
+  const partial = `${output}.partial.mp4`;
+  await context.files.remove(partial).catch(() => {});
+  const srt = await context.files.readFile(subtitlePath, true, { maxBytes: 10 * 1024 * 1024 });
+  if (!srt.toString("utf8").trim()) {
+    await context.files.remove(output).catch(() => {});
+    await context.files.copyFile(source, output);
+    return outputPath.replaceAll("\\", "/");
+  }
+  const fontSize = Math.max(20, Math.round(Math.min(1080, 1920) * 0.038));
+  const margin = Math.max(48, Math.round(1920 * 0.075));
+  const filter = `subtitles='${escapeFilterPath(subtitlePath)}':force_style='FontName=Arial,FontSize=${fontSize},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=0,MarginV=${margin},Alignment=2'`;
+  let failure: Error | undefined;
+  await context.executeFfmpeg({
+    directory: context.cwd,
+    requestId: crypto.randomUUID(),
+    options: { cwd: context.cwd },
+    calls: [
+      { method: "input", args: [source] },
+      { method: "outputOptions", args: ["-map", "0:v:0", "-map", "0:a?"] },
+      { method: "videoFilters", args: [filter] },
+      { method: "videoCodec", args: ["libx264"] },
+      { method: "audioCodec", args: ["copy"] },
+      { method: "outputOptions", args: ["-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"] },
+      { method: "output", args: [partial] },
+    ],
+    operation: { method: "run", args: [] },
+  }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
+  if (failure) throw failure;
+  await context.files.access(partial).catch(() => { throw new Error("字幕烧录结束但没有找到发行母版"); });
+  await context.files.rename(partial, output);
+  return outputPath.replaceAll("\\", "/");
 }
 
 export async function renderCover(context: ToolContext, config: BatchConfig, backgroundPath: string, title: string, subtitle: string, outputPath: string, signal?: AbortSignal) {

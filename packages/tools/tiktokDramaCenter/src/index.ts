@@ -80,6 +80,7 @@ const defaultWorkflowKeys = {
   textToImageModel: "solodramaComfyHub::8f2b4d61-7c3a-4e9b-9a10-5f6d21b8c4e2",
   imageEditModel: "solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002",
   videoModel: "solodramaComfyHub::7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57",
+  rtxVsrModel: "solodramaComfyHub::c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42",
 } as const;
 
 function languageFromText(value: unknown): "en" | "es" | "zh" | undefined {
@@ -107,7 +108,9 @@ async function ensureBatchStyle(context: ToolContext, state: BatchState) {
 async function modelListText(context: ToolContext) {
   if (!context.media) return "当前宿主没有媒体模型，无法选择工作流。";
   const models = await context.media.listModels();
-  return models.filter(item => item.type === "image" || item.type === "video").slice(0, 40).map(item => `${item.type}｜${item.providerLabel} / ${item.label}｜${item.providerId}::${item.modelId}`).join("\n").slice(0, 3200);
+  return models.filter(item => item.type === "image" || item.type === "video")
+    .filter(item => `${item.providerId}::${item.modelId}` !== defaultWorkflowKeys.rtxVsrModel)
+    .slice(0, 40).map(item => `${item.type}｜${item.providerLabel} / ${item.label}｜${item.providerId}::${item.modelId}`).join("\n").slice(0, 3200);
 }
 
 async function resolveStartConfig(context: ToolContext, request: z.infer<typeof startSchema>, toolCallId: string, signal?: AbortSignal) {
@@ -145,6 +148,7 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
   const imageEditModel = String(request.imageEditModel ?? defaultWorkflowKeys.imageEditModel).trim();
   const videoModel = String(request.videoModel ?? defaultWorkflowKeys.videoModel).trim();
   if (!textToImageModel || !imageEditModel || !videoModel) throw new Error("必须确认文生图、图像编辑和视频三条工作流");
+  if (videoModel === defaultWorkflowKeys.rtxVsrModel) throw new Error("RTX VSR 是流水线内部后期工作流，不能作为视频生成工作流");
   await resolveMediaModel(context, textToImageModel, "image");
   await resolveMediaModel(context, imageEditModel, "image");
   await resolveMediaModel(context, videoModel, "video");
@@ -629,6 +633,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
     executionMode: "sequential",
     async execute(_id, params) {
       const request = modelsSchema.parse(params);
+      if (request.videoModel === defaultWorkflowKeys.rtxVsrModel) throw new Error("RTX VSR 是流水线内部后期工作流，不能作为视频生成工作流");
       if (request.videoMode && request.videoMode !== "imageReferences") throw new Error("视频模式已固定为多参考图 imageReferences；不再支持首帧、首尾帧或文生视频模式");
       await requireBatchState(context);
       const textToImage = request.textToImageModel ? await resolveMediaModel(context, request.textToImageModel, "image") : undefined;

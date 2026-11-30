@@ -173,8 +173,9 @@ export async function packageDramaRelease(context: ToolContext, directory: strin
     episodes: plan.episodes.length,
     episodeSeconds: config.episodeSeconds,
     aspect: config.videoRatio,
-    resolution: `${config.width}x${config.height}`,
+    resolution: "1080x1920",
     fps: config.fps,
+    postprocess: { upscale: { method: "nvidia-rtx-vsr", quality: "ULTRA", resolution: "1080x1920" }, subtitles: "burned" },
     models: { textToImage: config.textToImageModel, imageEdit: config.imageEditModel, video: config.videoModel, videoMode: config.videoMode, videoDuration: config.videoDuration },
     rightsStatus,
     rightsFile,
@@ -192,8 +193,8 @@ export async function packageDramaRelease(context: ToolContext, directory: strin
   const evidenceRows = evidenceFiles.map((file, index) => `| ${String(index + 1).padStart(2, "0")} | \`AI生成过程/${file.split("/").at(-1)}\` | 真实提示词 + 真实生成结果 |`);
   const sourceRows = sourceAssets.map((item, index) => `| ${String(index + 1).padStart(2, "0")} | \`原始文件/${item.target.split("/").at(-1)}\` | 未加工的角色/场景资产 |`);
   await writeText(context, pathJoin(rightsRoot, "版权资料清单.md"), `# 版权资料清单 · ${plan.title}\n\n## AI 生成过程（4 张）\n\n| 序号 | 文件 | 说明 |\n|---|---|---|\n${evidenceRows.join("\n")}\n\n## 原始文件（4 张）\n\n| 序号 | 文件 | 说明 |\n|---|---|---|\n${sourceRows.join("\n")}\n\n## 权利声明\n\n- 文件：\`${rightsFile.split("/").at(-1)}\`\n- 状态：${rightsStatus === "provided" ? "用户已提供签章文件" : "未签章，交付时需人工补签"}\n`);
-  await writeText(context, pathJoin(releaseRoot, "发布清单.md"), `# 发布清单 · ${plan.title}\n\n- [x] 剧集 ${plan.episodes.length} 集\n- [x] 封面\n- [x] 文案\n- [x] 4 张 AI 生成过程材料\n- [x] 4 张原始资产\n- [${rightsStatus === "provided" ? "x" : " "}] 权利声明签章\n\n## 剧集\n\n| 集号 | 文件 | 时长 |\n|---|---|---|\n${episodeRows.join("\n")}\n\n> ${rightsStatus === "provided" ? "权利声明由用户提供并已纳入发行包；未对签章真实性作法律核验。" : "权利声明尚未签章，发行前必须由承制方签署并盖章。"}\n`);
-  await writeText(context, pathJoin(releaseRoot, "README.md"), `# ${plan.title} · 09-发行\n\n- 语言：${languageLabel(config.language)}\n- 画幅：${config.videoRatio} / ${config.width}×${config.height} / ${config.fps}fps\n- 剧集：\`剧集/Episode01.mp4 … Episode${String(plan.episodes.length).padStart(2, "0")}.mp4\`\n- 封面：\`封面/cover.jpg\`\n- 文案：\`文案/copy.json\`、\`文案/copy.md\`\n- 版权资料：\`版权资料/\`\n\n> ${plan.aigcDisclosure}\n>\n> 权利声明状态：${rightsStatus === "provided" ? "已提供" : "未签章"}。\n`);
+  await writeText(context, pathJoin(releaseRoot, "发布清单.md"), `# 发布清单 · ${plan.title}\n\n- [x] 剧集 ${plan.episodes.length} 集（拼接后 RTX VSR 放大到 1080p，再烧录字幕）\n- [x] 封面\n- [x] 文案\n- [x] 4 张 AI 生成过程材料\n- [x] 4 张原始资产\n- [${rightsStatus === "provided" ? "x" : " "}] 权利声明签章\n\n## 剧集\n\n| 集号 | 文件 | 时长 |\n|---|---|---|\n${episodeRows.join("\n")}\n\n> ${rightsStatus === "provided" ? "权利声明由用户提供并已纳入发行包；未对签章真实性作法律核验。" : "权利声明尚未签章，发行前必须由承制方签署并盖章。"}\n`);
+  await writeText(context, pathJoin(releaseRoot, "README.md"), `# ${plan.title} · 09-发行\n\n- 语言：${languageLabel(config.language)}\n- 画幅：${config.videoRatio} / 1080×1920 / ${config.fps}fps\n- 后期：片段拼接 → NVIDIA RTX VSR 1080p → 字幕烧录\n- 剧集：\`剧集/Episode01.mp4 … Episode${String(plan.episodes.length).padStart(2, "0")}.mp4\`\n- 封面：\`封面/cover.jpg\`\n- 文案：\`文案/copy.json\`、\`文案/copy.md\`\n- 版权资料：\`版权资料/\`\n\n> ${plan.aigcDisclosure}\n>\n> 权利声明状态：${rightsStatus === "provided" ? "已提供" : "未签章"}。\n`);
   return { releaseRoot, rightsStatus, rightsFile, cover, episodeFiles, evidenceFiles, sourceAssets: sourceAssets.map(item => item.target), manifestPath: pathJoin(releaseRoot, "release-manifest.json") };
 }
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ProviderTaskData } from "@solodrama/providers";
 import { assertProviderUrl } from "@/utils/media/providerUrl";
-import { cancelQueuedPrompt, probeInstance, queueLoad, submitWorkflow, uploadImage, waitForResult } from "./connector";
+import { cancelQueuedPrompt, probeInstance, queueLoad, submitWorkflow, uploadMedia, waitForResult } from "./connector";
 import { comfyHubStore, type RuntimeComfyInstance, type RuntimeComfyWorkflow } from "./store";
 import { ensureComfyInstance } from "./launcher";
 
@@ -10,6 +10,7 @@ type Mapping = Record<string, unknown> & {
   prompt?: Target | Target[];
   negativePrompt?: Target | Target[];
   images?: Target[];
+  videos?: Target[];
   width?: Target;
   height?: Target;
   size?: Target;
@@ -21,7 +22,7 @@ type Mapping = Record<string, unknown> & {
   extra?: Record<string, Target | Target[]>;
 };
 type HubTaskData = { kind: "solodramaComfyHub"; promptId: string; instanceId: string; baseUrl: string; mediaType: "image" | "video" | "audio"; deadline: number };
-export type ComfyHubGenerationObservation = { imageSlotCount: number; imageCount: number; closedNodeIds: string[] };
+export type ComfyHubGenerationObservation = { imageSlotCount: number; imageCount: number; videoSlotCount?: number; videoCount?: number; closedNodeIds: string[] };
 type HubRequest = {
   model: string;
   prompt?: string;
@@ -130,9 +131,21 @@ async function prepareImages(workflow: Record<string, unknown>, mapping: Mapping
   for (let index = 0; index < images.length; index++) {
     signal.throwIfAborted();
     const media = await mediaBytes(images[index]!, signal);
-    applyTarget(workflow, slots[index]!, await uploadImage(instance, media.data, media.mimeType, media.name));
+    applyTarget(workflow, slots[index]!, await uploadMedia(instance, media.data, media.mimeType, media.name));
   }
   return { imageSlotCount: slots.length, imageCount: images.length, closedNodeIds: closeUnusedImageSlots(workflow, slots, images.length) };
+}
+async function prepareVideos(workflow: Record<string, unknown>, mapping: Mapping, inputs: MediaInput[] | undefined, instance: RuntimeComfyInstance, signal: AbortSignal) {
+  const slots = targets(mapping.videos);
+  const videos = inputs ?? [];
+  if (videos.length && !slots.length) throw new Error("当前工作流没有配置参考视频输入映射");
+  if (videos.length > slots.length) throw new Error(`工作流最多支持 ${slots.length} 条参考视频，本次收到 ${videos.length} 条`);
+  for (let index = 0; index < videos.length; index++) {
+    signal.throwIfAborted();
+    const media = await mediaBytes(videos[index]!, signal);
+    applyTarget(workflow, slots[index]!, await uploadMedia(instance, media.data, media.mimeType, media.name));
+  }
+  return { videoSlotCount: slots.length, videoCount: videos.length };
 }
 async function evaluateInstance(instance: RuntimeComfyInstance, requiredNodes: string[], signal?: AbortSignal) {
   const cached = healthCache.get(instance.id);
@@ -216,7 +229,7 @@ function buildWorkflow(workflow: RuntimeComfyWorkflow, request: HubRequest, inst
     if (match) { applyTarget(parsed, targets(mapping.width)[0]!, Number(match[1])); applyTarget(parsed, targets(mapping.height)[0]!, Number(match[2])); }
   }
   if (mapping.extra && typeof mapping.extra === "object") for (const [field, target] of Object.entries(mapping.extra)) if (Object.hasOwn(request.other || {}, field)) applyTargets(parsed, target, request.other![field]);
-  return { workflow: parsed, mapping, images: request.images?.length ? request.images : request.firstFrame ? [request.firstFrame, ...(request.lastFrame ? [request.lastFrame] : [])] : [] };
+  return { workflow: parsed, mapping, images: request.images?.length ? request.images : request.firstFrame ? [request.firstFrame, ...(request.lastFrame ? [request.lastFrame] : [])] : [], videos: request.videos ?? [] };
 }
 
 function markNotSubmitted(error: unknown) {
@@ -246,7 +259,8 @@ export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskDa
         selected = await selectInstance(request, workflow, activeSignal);
         prepared = buildWorkflow(workflow, request, selected, activeSignal);
         const imagePlan = await prepareImages(prepared.workflow, prepared.mapping, prepared.images, selected, activeSignal);
-        observe?.(imagePlan);
+        const videoPlan = await prepareVideos(prepared.workflow, prepared.mapping, prepared.videos, selected, activeSignal);
+        observe?.({ ...imagePlan, ...videoPlan });
       } catch (error) {
         console.error("ComfyHub 预提交阶段异常", error);
         throw markNotSubmitted(error);

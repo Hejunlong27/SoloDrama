@@ -182,7 +182,7 @@ export async function submitWorkflow(instance: RuntimeComfyInstance, workflow: R
   return payload.prompt_id;
 }
 
-export async function uploadImage(instance: RuntimeComfyInstance, data: Uint8Array, mimeType: string, name: string) {
+export async function uploadMedia(instance: RuntimeComfyInstance, data: Uint8Array, mimeType: string, name: string) {
   const extension = mimeType.split("/")[1]?.replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "") || "png";
   const safeName = name.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "reference";
   const unique = `solodrama_${randomUUID().replaceAll("-", "")}_${safeName}`;
@@ -273,7 +273,9 @@ export async function waitForResult(instance: RuntimeComfyInstance, promptId: st
           if (status.completed === true) {
             const candidates = outputFiles(history!, instance).filter(file => file.mediaType === expected);
             const durable = candidates.filter(file => file.referenceType === "output");
-            const files = (durable.length ? durable : candidates).slice(0, 8);
+            const files = (durable.length ? durable : candidates)
+              .sort((left, right) => Number(right.filename.includes("-audio")) - Number(left.filename.includes("-audio")))
+              .slice(0, 8);
             if (!files.length) throw Object.assign(new Error("ComfyUI 任务完成但没有返回可用媒体"), { code: "MEDIA_TASK_FAILED" });
             const assets: MediaAsset[] = [];
             for (const file of files) {

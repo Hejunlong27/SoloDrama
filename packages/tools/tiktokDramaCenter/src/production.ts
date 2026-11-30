@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import type { MediaGenerationRequest, MediaModel, MediaReference, ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaPlan, DramaJob } from "./types";
-import { probeMedia, renderCover, renderEpisode, type EpisodeClip } from "./render";
+import { burnEpisodeSubtitles, probeMedia, renderCover, renderEpisodeBase, writeEpisodeSrt, type EpisodeClip } from "./render";
 import { buildH3VideoPrompt } from "./videoPrompt";
 
 type ModelType = "image" | "video" | "audio";
@@ -13,7 +13,7 @@ export type DramaProgress = {
   characters: Record<string, { basePath?: string; sheetPath?: string }>;
   locations: Record<string, string>;
   props: Record<string, string>;
-  episodes: Record<string, { shots: Record<string, string>; videos?: Record<string, string>; finalPath?: string; srtPath?: string }>;
+  episodes: Record<string, { shots: Record<string, string>; videos?: Record<string, string>; basePath?: string; upscaledPath?: string; finalPath?: string; srtPath?: string; postprocessVersion?: number }>;
   tasks?: Record<string, { taskId: string }>;
   videoSeed?: number;
   coverPath?: string;
@@ -32,6 +32,10 @@ const minVideoTaskSeconds = 5;
 const maxVideoTaskSeconds = 12;
 const maxGroupedShots = 5;
 const maxVideoReferences = 6;
+const postprocessVersion = 1;
+const deliveryWidth = 1080;
+const deliveryHeight = 1920;
+const rtxVsrWorkflowKey = "solodramaComfyHub::c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42";
 
 function pathJoin(...parts: string[]) {
   return parts.filter(Boolean).map(part => part.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "")).join("/");
@@ -142,6 +146,13 @@ async function generateImage(context: ToolContext, model: MediaModel, prompt: st
   if (!lastPath) throw new Error("图片工作流没有返回可校验的图片");
   return upscaleImageTo2K(context, lastPath, signal);
 }
+async function videoReference(context: ToolContext, path: string): Promise<MediaReference> {
+  await context.files.access(await context.resolvePath(path, true), true);
+  const extension = path.split(".").at(-1)?.toLowerCase();
+  const mimeType = extension === "webm" ? "video/webm" : extension === "mov" ? "video/quicktime" : "video/mp4";
+  return { path: path.replaceAll("\\", "/"), mimeType };
+}
+
 async function generateVideo(context: ToolContext, config: BatchConfig, model: MediaModel, prompt: string, negativePrompt: string, firstFrame: string | undefined, lastFrame: string | undefined, referenceImages: string[], outputDirectory: string, duration: number, seed: number, signal?: AbortSignal, instanceId?: string, task?: MediaRunState) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const images = await Promise.all(referenceImages.map(path => imageReference(context, path)));
@@ -154,6 +165,30 @@ async function generateVideo(context: ToolContext, config: BatchConfig, model: M
   const files = await runMediaTask(context, "video", request, task, signal);
   const video = files.find(item => item.mediaType === "video");
   if (!video) throw new Error("视频工作流没有返回视频结果");
+  return video.path.replaceAll("\\", "/");
+}
+
+async function upscaleVideoWithRtxVsr(context: ToolContext, config: BatchConfig, model: MediaModel, inputPath: string, outputDirectory: string, signal?: AbortSignal, instanceId?: string, task?: MediaRunState) {
+  if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
+  const request: MediaGenerationRequest = {
+    providerId: model.providerId,
+    modelId: model.modelId,
+    prompt: "RTX VSR 1080p postprocess",
+    outputDirectory,
+    videos: [await videoReference(context, inputPath)],
+    other: {
+      outputWidth: deliveryWidth,
+      outputHeight: deliveryHeight,
+      frameRate: config.fps,
+      quality: "ULTRA",
+      crf: 18,
+      ...(instanceId ? { instanceId } : {}),
+      timeoutMinutes: 120,
+    },
+  };
+  const files = await runMediaTask(context, "video", request, task, signal);
+  const video = files.find(item => item.mediaType === "video" && item.path.includes("rtxvsr")) ?? files.find(item => item.mediaType === "video");
+  if (!video) throw new Error("RTX VSR 工作流没有返回视频结果");
   return video.path.replaceAll("\\", "/");
 }
 
@@ -353,6 +388,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
   const textToImage = await resolveMediaModel(context, config.textToImageModel, "image");
   const imageEdit = await resolveMediaModel(context, config.imageEditModel, "image");
   const video = await resolveMediaModel(context, config.videoModel, "video");
+  const rtxUpscaler = await resolveMediaModel(context, rtxVsrWorkflowKey, "video");
   let dispatchIndex = 0;
   const nextInstance = () => config.instanceIds.length ? config.instanceIds[dispatchIndex++ % config.instanceIds.length] : undefined;
   const progress = await loadProgress(context, job.directory);
@@ -366,8 +402,11 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     for (const episodeProgress of Object.values(progress.episodes)) {
       episodeProgress.shots = {};
       delete episodeProgress.videos;
+      delete episodeProgress.basePath;
+      delete episodeProgress.upscaledPath;
       delete episodeProgress.finalPath;
       delete episodeProgress.srtPath;
+      delete episodeProgress.postprocessVersion;
     }
     delete progress.coverPath;
     await save();
@@ -377,8 +416,11 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     progress.videoGroupVersion = videoGroupVersion;
     for (const episodeProgress of Object.values(progress.episodes)) {
       delete episodeProgress.videos;
+      delete episodeProgress.basePath;
+      delete episodeProgress.upscaledPath;
       delete episodeProgress.finalPath;
       delete episodeProgress.srtPath;
+      delete episodeProgress.postprocessVersion;
     }
     await save();
   }
@@ -441,22 +483,54 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
       await saveProgress(context, job.directory, progress);
     }, signal);
     await onStage("assembling");
-    const episodeDir = pathJoin(job.directory, "07-成片", String(episode.number).padStart(2, "0"));
-    const finalPath = pathJoin(episodeDir, `Episode${String(episode.number).padStart(2, "0")}.mp4`);
-    const srtPath = pathJoin(episodeDir, `Episode${String(episode.number).padStart(2, "0")}.srt`);
-    if (!episodeProgress.finalPath || !await exists(context, finalPath)) {
-      await context.files.remove(await context.resolvePath(finalPath, true)).catch(() => {});
+    const episodeToken = String(episode.number).padStart(2, "0");
+    const episodeDir = pathJoin(job.directory, "07-成片", episodeToken);
+    const basePath = pathJoin(episodeDir, `Episode${episodeToken}.base.mp4`);
+    const upscaledPath = pathJoin(episodeDir, `Episode${episodeToken}.rtx1080.mp4`);
+    const finalPath = pathJoin(episodeDir, `Episode${episodeToken}.mp4`);
+    const srtPath = pathJoin(episodeDir, `Episode${episodeToken}.srt`);
+    const stalePostprocess = episodeProgress.postprocessVersion !== postprocessVersion;
+    await writeEpisodeSrt(context, config, episode, srtPath);
+    if (stalePostprocess || !episodeProgress.basePath || !await exists(context, basePath)) {
+      await context.files.remove(await context.resolvePath(basePath, true)).catch(() => {});
       const clips: EpisodeClip[] = shotGroups.map(group => {
         const path = groupPaths.get(group.key);
         if (!path) throw new Error(`第 ${episode.number} 集缺少 ${group.key} 视频片段`);
         return { path, shotNumbers: group.shots.map(shot => shot.number) };
       });
-      await renderEpisode(context, config, episode, clips, finalPath, srtPath, signal);
+      await renderEpisodeBase(context, config, episode, clips, basePath, signal);
+      episodeProgress.basePath = basePath;
+      delete episodeProgress.upscaledPath;
+      delete episodeProgress.finalPath;
+      delete episodeProgress.postprocessVersion;
+      await saveProgress(context, job.directory, progress);
     }
-    const releasePath = pathJoin(job.directory, "09-发行/剧集", `Episode${String(episode.number).padStart(2, "0")}.mp4`);
+    if (stalePostprocess || !episodeProgress.upscaledPath || !await exists(context, upscaledPath)) {
+      const generated = await upscaleVideoWithRtxVsr(context, config, rtxUpscaler, episodeProgress.basePath ?? basePath,
+        pathJoin(episodeDir, "rtx"), signal, nextInstance(), mediaTask(`episodes:${episode.number}:rtxVsr`));
+      const generatedAbsolute = await context.resolvePath(generated, true);
+      const upscaledAbsolute = await context.resolvePath(upscaledPath);
+      await context.files.remove(upscaledAbsolute).catch(() => {});
+      await context.files.rename(generatedAbsolute, upscaledAbsolute);
+      const upscaledMedia = await probeMedia(context, upscaledAbsolute, signal);
+      if (upscaledMedia.width !== deliveryWidth || upscaledMedia.height !== deliveryHeight) {
+        throw new Error(`RTX VSR 输出分辨率不正确：期望 ${deliveryWidth}×${deliveryHeight}，实际 ${upscaledMedia.width}×${upscaledMedia.height}`);
+      }
+      episodeProgress.upscaledPath = upscaledPath;
+      delete episodeProgress.finalPath;
+      delete episodeProgress.postprocessVersion;
+      await saveProgress(context, job.directory, progress);
+    }
+    if (stalePostprocess || !episodeProgress.finalPath || !await exists(context, finalPath)) {
+      await context.files.remove(await context.resolvePath(finalPath, true)).catch(() => {});
+      await burnEpisodeSubtitles(context, config, episodeProgress.upscaledPath ?? upscaledPath, srtPath, finalPath, signal);
+    }
+    const releasePath = pathJoin(job.directory, "09-发行/剧集", `Episode${episodeToken}.mp4`);
+    await context.files.remove(await context.resolvePath(releasePath, true)).catch(() => {});
     await context.files.copyFile(await context.resolvePath(finalPath, true), await context.resolvePath(releasePath));
     episodeProgress.finalPath = finalPath;
     episodeProgress.srtPath = srtPath;
+    episodeProgress.postprocessVersion = postprocessVersion;
     await onEpisodeComplete?.();
     await saveProgress(context, job.directory, progress);
   }
