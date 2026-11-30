@@ -32,6 +32,10 @@ const minVideoTaskSeconds = 5;
 const maxVideoTaskSeconds = 12;
 const maxGroupedShots = 5;
 const maxVideoReferences = 6;
+type ImageAspectPreset = { ratio: "1:1" | "16:9" | "9:16"; size: string; label: string };
+const squareAssetAspect: ImageAspectPreset = { ratio: "1:1", size: "2048x2048", label: "1:1 (Square)" };
+const widescreenAssetAspect: ImageAspectPreset = { ratio: "16:9", size: "2048x1152", label: "16:9 (Widescreen)" };
+const portraitCoverAspect: ImageAspectPreset = { ratio: "9:16", size: "1152x2048", label: "9:16 (Portrait Widescreen)" };
 const postprocessVersion = 1;
 const deliveryWidth = 1080;
 const deliveryHeight = 1920;
@@ -128,11 +132,11 @@ async function upscaleImageTo2K(context: ToolContext, path: string, signal?: Abo
   return outputPath;
 }
 
-async function generateImage(context: ToolContext, model: MediaModel, prompt: string, outputDirectory: string, references: string[], negativePrompt = "", signal?: AbortSignal, instanceId?: string, task?: MediaRunState) {
+async function generateImage(context: ToolContext, model: MediaModel, prompt: string, outputDirectory: string, references: string[], negativePrompt = "", signal?: AbortSignal, instanceId?: string, task?: MediaRunState, aspect: ImageAspectPreset = squareAssetAspect) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const images = await Promise.all(references.map(path => imageReference(context, path)));
-  const request: MediaGenerationRequest = { providerId: model.providerId, modelId: model.modelId, prompt, outputDirectory, size: "2048x2048",
-    images: images.length ? images : undefined, other: { megapixels: 16, ...(negativePrompt ? { negativePrompt } : {}), ...(instanceId ? { instanceId } : {}) } };
+  const request: MediaGenerationRequest = { providerId: model.providerId, modelId: model.modelId, prompt, outputDirectory, ratio: aspect.ratio, size: aspect.size,
+    images: images.length ? images : undefined, other: { aspectRatioLabel: aspect.label, megapixels: 16, ...(negativePrompt ? { negativePrompt } : {}), ...(instanceId ? { instanceId } : {}) } };
   let lastPath = "";
   for (let attempt = 1; attempt <= native2kAttempts; attempt += 1) {
     const attemptTask = task ? { ...task, key: `${task.key}:2k:${attempt}` } : undefined;
@@ -431,12 +435,12 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     signal?.throwIfAborted();
     const entry = progress.characters[character.key] ?? {};
     if (!entry.basePath || !await is2KReference(context, entry.basePath, signal)) {
-      entry.basePath = await generateImage(context, textToImage, characterPrompt(plan, character.key), pathJoin(job.directory, "04-资产/characters/base"), [], character.negativePrompt, signal, nextInstance(), mediaTask(`characters:${character.key}:base`));
+      entry.basePath = await generateImage(context, textToImage, characterPrompt(plan, character.key), pathJoin(job.directory, "04-资产/characters/base"), [], character.negativePrompt, signal, nextInstance(), mediaTask(`characters:${character.key}:base`), squareAssetAspect);
       progress.characters[character.key] = entry;
       await saveProgress(context, job.directory, progress);
     }
     if (!entry.sheetPath || !await is2KReference(context, entry.sheetPath, signal)) {
-      entry.sheetPath = await generateImage(context, imageEdit, characterPrompt(plan, character.key, true), pathJoin(job.directory, "04-资产/characters/sheet"), [entry.basePath], character.negativePrompt, signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`));
+      entry.sheetPath = await generateImage(context, imageEdit, characterPrompt(plan, character.key, true), pathJoin(job.directory, "04-资产/characters/sheet"), [entry.basePath], character.negativePrompt, signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), widescreenAssetAspect);
       progress.characters[character.key] = entry;
       await saveProgress(context, job.directory, progress);
     }
@@ -444,13 +448,13 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
 
   await mapConcurrent(plan.locations, config.concurrency, async location => {
     if (progress.locations[location.key] && await is2KReference(context, progress.locations[location.key]!, signal)) return;
-    progress.locations[location.key] = await generateImage(context, textToImage, locationPrompt(plan, location.key), pathJoin(job.directory, "04-资产/scenes"), [], location.negativePrompt, signal, nextInstance(), mediaTask(`locations:${location.key}`));
+    progress.locations[location.key] = await generateImage(context, textToImage, locationPrompt(plan, location.key), pathJoin(job.directory, "04-资产/scenes"), [], location.negativePrompt, signal, nextInstance(), mediaTask(`locations:${location.key}`), widescreenAssetAspect);
     await saveProgress(context, job.directory, progress);
   }, signal);
 
   await mapConcurrent(plan.props, config.concurrency, async prop => {
     if (progress.props[prop.key] && await is2KReference(context, progress.props[prop.key]!, signal)) return;
-    progress.props[prop.key] = await generateImage(context, textToImage, propPrompt(plan, prop.key), pathJoin(job.directory, "04-资产/props"), [], prop.negativePrompt, signal, nextInstance(), mediaTask(`props:${prop.key}`));
+    progress.props[prop.key] = await generateImage(context, textToImage, propPrompt(plan, prop.key), pathJoin(job.directory, "04-资产/props"), [], prop.negativePrompt, signal, nextInstance(), mediaTask(`props:${prop.key}`), squareAssetAspect);
     await saveProgress(context, job.directory, progress);
   }, signal);
 
@@ -537,7 +541,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
 
   await onStage("packaging");
   if (!progress.coverPath || !await exists(context, progress.coverPath)) {
-    progress.coverPath = await generateImage(context, textToImage, [plan.stylePrompt, plan.coverPrompt, "竖屏短剧封面，无文字，无水印，留出下方标题安全区"].filter(Boolean).join("\n"), pathJoin(job.directory, "09-发行/封面/_raw"), [], "", signal, nextInstance(), mediaTask("cover"));
+    progress.coverPath = await generateImage(context, textToImage, [plan.stylePrompt, plan.coverPrompt, "竖屏短剧封面，无文字，无水印，留出下方标题安全区"].filter(Boolean).join("\n"), pathJoin(job.directory, "09-发行/封面/_raw"), [], "", signal, nextInstance(), mediaTask("cover"), portraitCoverAspect);
     await saveProgress(context, job.directory, progress);
   }
   const coverPath = pathJoin(job.directory, "09-发行/封面/cover.jpg");

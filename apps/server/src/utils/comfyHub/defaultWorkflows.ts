@@ -4943,7 +4943,7 @@ const minimaxImageMapping = {
   prompt: ["38", "value"],
   seed: ["63", "seed"],
   prefix: ["57", "filename_prefix"],
-  extra: { megapixels: ["32", "megapixels"] },
+  extra: { megapixels: ["32", "megapixels"], aspectRatioLabel: ["32", "aspect_ratio"] },
 };
 
 const pikaMapping = {
