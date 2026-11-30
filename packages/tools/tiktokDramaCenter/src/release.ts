@@ -105,31 +105,39 @@ export async function packageDramaRelease(context: ToolContext, directory: strin
     if (!await exists(context, item.target)) await context.files.copyFile(await context.resolvePath(item.source, true), await context.resolvePath(item.target));
   }
 
-  const evidencePool = plan.episodes.flatMap(episode => {
-    const episodeProgress = progress.episodes[String(episode.number)];
-    return episode.shots.flatMap(shot => {
-      const source = episodeProgress?.shots[String(shot.number)];
-      return source ? [{ episode: episode.number, shot: shot.number, source, prompt: shot.prompt }] : [];
-    });
-  });
-  if (evidencePool.length < 4) throw new Error("可用于版权资料的真实生成结果不足 4 张，无法完成 AI 生成过程材料");
-  const selected: typeof evidencePool = [];
+  const evidencePool = [
+    ...plan.characters.flatMap(character => {
+      const source = progress.characters[character.key]?.basePath;
+      return source ? [{ source, prompt: character.basePrompt, key: character.key, kind: "character" as const }] : [];
+    }),
+    ...plan.locations.flatMap(location => {
+      const source = progress.locations[location.key];
+      return source ? [{ source, prompt: location.prompt, key: location.key, kind: "scene" as const }] : [];
+    }),
+    ...plan.props.flatMap(prop => {
+      const source = progress.props[prop.key];
+      return source ? [{ source, prompt: prop.prompt, key: prop.key, kind: "prop" as const }] : [];
+    }),
+  ];
+  const uniqueEvidence = evidencePool.filter((item, index, list) => list.findIndex(entry => entry.source === item.source) === index);
+  if (uniqueEvidence.length < 4) throw new Error("可用于版权资料的真实生成结果不足 4 张，无法完成 AI 生成过程材料");
+  const selected: typeof uniqueEvidence = [];
   for (let index = 0; index < 4; index++) {
-    const position = Math.floor(index * (evidencePool.length - 1) / 3);
-    const item = evidencePool[position]!;
-    if (!selected.some(existing => existing.episode === item.episode && existing.shot === item.shot)) selected.push(item);
+    const position = Math.floor(index * (uniqueEvidence.length - 1) / 3);
+    const item = uniqueEvidence[position]!;
+    if (!selected.some(existing => existing.source === item.source)) selected.push(item);
   }
-  for (const item of evidencePool) {
+  for (const item of uniqueEvidence) {
     if (selected.length >= 4) break;
-    if (!selected.some(existing => existing.episode === item.episode && existing.shot === item.shot)) selected.push(item);
+    if (!selected.some(existing => existing.source === item.source)) selected.push(item);
   }
   const evidenceFiles: string[] = [];
   for (const [index, item] of selected.entries()) {
-    const output = pathJoin(rightsRoot, "AI生成过程", `ai-gen-${String(index + 1).padStart(2, "0")}-ep${String(item.episode).padStart(2, "0")}-shot${String(item.shot).padStart(3, "0")}.png`);
-    if (!await exists(context, output)) await renderEvidenceBoard(context, item.source, item.prompt, `EP${String(item.episode).padStart(2, "0")} · SHOT${String(item.shot).padStart(3, "0")} · AI GENERATION PROCESS`, output, signal);
+    const output = pathJoin(rightsRoot, "AI生成过程", `ai-gen-${String(index + 1).padStart(2, "0")}-${item.kind}-${item.key}.png`);
+    const label = `${item.kind.toUpperCase()} · ${item.key.toUpperCase()} · AI GENERATION PROCESS`;
+    if (!await exists(context, output)) await renderEvidenceBoard(context, item.source, [plan.stylePrompt, item.prompt].filter(Boolean).join("\n"), label, output, signal);
     evidenceFiles.push(output);
   }
-
   const copyJson = {
     title: plan.coverTitle,
     subtitle: plan.coverSubtitle,
