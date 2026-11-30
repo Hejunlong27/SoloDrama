@@ -30,6 +30,8 @@ Story idea
   → First frame / last frame / video Takes
   → Voice-over, narration, subtitles, Remotion clips
   → Timeline assembly
+  → Pipeline mode: NVIDIA RTX VSR upscale to 1080p
+  → Subtitle burn-in
   → Final video export / Jianying draft
 ```
 
@@ -107,6 +109,7 @@ The timeline supports official Takes, narration, subtitles, Remotion or pre-rend
 - Generate subtitles and edit text and duration manually.
 - Add rendered Remotion videos as timeline clips.
 - Assemble video clips, mix audio, and export MP4/MOV from the timeline.
+- Pipeline mode produces delivery masters through “clip assembly → NVIDIA RTX VSR upscale to 1080×1920 → subtitle burn-in”. A resolution mismatch fails explicitly instead of silently substituting ordinary scaling for RTX output.
 - Reuse the existing Jianying draft tool for episode or season drafts.
 
 ### Agent, Skills, and Plugins
@@ -125,7 +128,7 @@ The timeline supports official Takes, narration, subtitles, Remotion or pre-rend
 | RunningHub | AI Apps, closed-source models, China/international sites, task recovery, and balance queries |
 | CompShare | Image, video, multimodal models, and multiple provider channels |
 | TTS | OpenAI TTS-compatible endpoints, local/self-hosted IndexTTS 2.5, and third-party speech APIs |
-| Post-production | FFmpeg, Jianying drafts, project budgets, cover design, and pipeline rendering |
+| Post-production | FFmpeg, NVIDIA RTX VSR, Jianying drafts, project budgets, cover design, and pipeline rendering |
 
 Cloud ComfyUI supports instance health checks, node capability probing, priority, and queue-length scheduling. Queued tasks can be removed precisely; when no reliable targeted cancellation capability exists for a running task, SoloDrama only stops local waiting and does not issue a global interrupt without a target ID.
 

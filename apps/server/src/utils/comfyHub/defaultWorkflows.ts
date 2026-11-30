@@ -2,6 +2,7 @@ import { parseComfyJsonWithReport } from "@solodrama/providers/comfyWorkflow";
 import type { RuntimeComfyWorkflow } from "./store";
 import pikaSourceWorkflow from "./defaultPikaWorkflow";
 import minimaxImageSourceWorkflow from "./defaultMiniMaxImageWorkflow";
+import rtxVsrSourceWorkflow from "./defaultRtxVsrWorkflow";
 
 const mossSourceWorkflow: Record<string, unknown> = {
   "id": "87ca06ba-464b-4ce1-9f8b-1c0344ca7cfa",
@@ -4955,6 +4956,8 @@ const pikaMapping = {
   prefix: ["156", "filename_prefix"],
 };
 
+const { rtxVsrApiWorkflow, rtxVsrMapping } = rtxVsrSourceWorkflow;
+
 const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   {
     id: "8f2b4d61-7c3a-4e9b-9a10-5f6d21b8c4e2",
@@ -5027,6 +5030,25 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: [],
     sourceType: "local",
     sourceRef: "SoloDrama 默认工作流",
+    version: 1,
+    versions: [],
+    createdAt: seededAt,
+    updatedAt: seededAt,
+  },
+  {
+    id: "c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42",
+    name: "SoloDrama RTX VSR 视频放大 1080p",
+    description: "流水线后期补充工作流。流式读取无字幕拼接母版，使用 NVIDIA RTX Video Super Resolution ULTRA 放大到 1080p，保留原音轨并以 HEVC 输出；字幕在放大完成后烧录。",
+    category: "默认工作流",
+    type: "video",
+    format: "api",
+    apiWorkflow: JSON.stringify(rtxVsrApiWorkflow, null, 2),
+    sourceWorkflow: JSON.stringify(rtxVsrApiWorkflow, null, 2),
+    mapping: JSON.stringify(rtxVsrMapping, null, 2),
+    requiredNodes: nodeTypes(rtxVsrApiWorkflow),
+    requiredModels: [],
+    sourceType: "local",
+    sourceRef: "SoloDrama RTX VSR 后期工作流",
     version: 1,
     versions: [],
     createdAt: seededAt,
