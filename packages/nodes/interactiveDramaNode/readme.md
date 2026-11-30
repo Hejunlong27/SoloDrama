@@ -1,0 +1,19 @@
+# 互动影游
+
+在现有视频生成能力之上组织互动剧情，提供剧情树、连接器、选择器、互动预览、视频规范化拼接，以及 H5 和 B 站制作包导出。
+
+## 使用
+
+1. 在画布中添加“互动影游”节点。
+2. 打开编辑器，建立场景并绑定现有视频生成节点的输出。
+3. 用连接器设置自动续接，或用选择器配置互动分支。
+4. 生成缺失视频后，在预览器中走查分支。
+5. 导出游戏包。输出目录包含网页播放器、剧情清单、规范化场景视频和 B 站人工连线资料。
+
+B 站剧情树需要按其官方编辑器手工连线；本插件不自动投稿或修改平台账号数据。
+
+## 故事策划 Skill
+
+本插件配套 `interactiveDrama` Skill，用于按题材、风格和目标平台策划剧情树。Skill 只生成和校验剧情母版，通过节点函数写入画布，不直接调用视频生成或修改画布 JSON。
+
+Agent 需要先查询 `remote-interactiveDramaNode` 的 `getNodeTools`，再调用 `node:getStory`、`node:replaceStory`、`node:startGeneration`、`node:getGenerationStatus`、`node:startExport` 和 `node:getExportStatus`，以真实工具返回为准。

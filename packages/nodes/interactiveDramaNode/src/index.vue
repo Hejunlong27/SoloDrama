@@ -1,0 +1,890 @@
+<template>
+  <nodeSkeleton
+    v-bind="nodeProps"
+    v-model:bottomVisible="node.selected"
+    :topVisible="node.selected"
+    topWidth="max-content"
+    :downloadUrl="gameDownloadUrl"
+    downloadName="game.json"
+    @fullscreen="openEditor">
+    <template #topActions>
+      <el-button :icon="IconEdit" text @click.stop="openEditor">打开编辑器</el-button>
+      <el-button :icon="IconPlayerPlay" text :disabled="!project.scenes.some(scene => scene.clips.length)" @click.stop="openPreview">预览</el-button>
+      <el-button :icon="IconSparkles" text :loading="generationState.status === 'running'" :disabled="!missingGenerationCount" @click.stop="confirmGenerate">生成缺失视频</el-button>
+      <el-button :icon="IconPackageExport" text :loading="exportState.status === 'running'" @click.stop="confirmExport">导出互动游戏包</el-button>
+    </template>
+
+    <div class="dramaSummary">
+      <div class="summaryHero">
+        <div class="summaryIcon"><icon-affiliate :size="24" stroke="1.6" /></div>
+        <div>
+          <strong>{{ project.title }}</strong>
+          <span>{{ project.scenes.length }} 个场景 · 入口「{{ startScene?.title || '未设置' }}」</span>
+        </div>
+      </div>
+      <div class="summaryStats">
+        <span><b>{{ readySceneCount }}</b> 就绪场景</span>
+        <span><b>{{ choiceCount }}</b> 互动选项</span>
+        <span><b>{{ connectorCount }}</b> 自动连接</span>
+      </div>
+      <el-alert
+        v-if="validation.errors.length"
+        :title="`剧情结构有 ${validation.errors.length} 个错误，导出前需要修复`"
+        type="error"
+        :closable="false"
+        show-icon />
+      <el-alert
+        v-else-if="validation.warnings.length"
+        :title="`剧情结构有 ${validation.warnings.length} 个提醒`"
+        type="warning"
+        :closable="false"
+        show-icon />
+      <div class="summaryActions">
+        <el-button type="primary" :icon="IconLayoutDashboard" @click="openEditor">编辑剧情</el-button>
+        <el-button :icon="IconPlayerPlay" @click="openPreview">互动预览</el-button>
+      </div>
+      <div v-if="generationState.status === 'running'" class="runtimeState">
+        <span>{{ generationState.message || '正在调度视频生成…' }}</span>
+        <el-progress :percentage="generationProgress" :showText="false" />
+      </div>
+      <div v-if="exportState.status === 'running'" class="runtimeState">
+        <span>{{ exportState.message || '正在导出互动游戏包…' }}</span>
+        <el-progress :percentage="exportProgress" :showText="false" />
+      </div>
+    </div>
+  </nodeSkeleton>
+
+  <el-dialog
+    v-model="editorVisible"
+    class="interactiveDramaDialog"
+    title="互动影游编辑器"
+    width="min(1500px, calc(100vw - 24px))"
+    top="2vh"
+    appendToBody
+    destroyOnClose>
+    <div class="editorShell">
+      <header class="editorHeader">
+        <div class="titleArea">
+          <el-input :modelValue="project.title" maxlength="200" aria-label="剧情标题" @update:modelValue="updateProjectTitle" />
+          <span>修订 {{ project.revision }} · {{ project.scenes.length }} 个场景</span>
+        </div>
+        <div class="editorActions">
+          <el-button :icon="IconPlus" @click="addScene">新增场景</el-button>
+          <el-button :icon="IconSparkles" :loading="generationState.status === 'running'" :disabled="!missingGenerationCount" @click="confirmGenerate">生成缺失视频</el-button>
+          <el-button v-if="generationState.status === 'running'" type="danger" plain @click="cancelGeneration">取消生成</el-button>
+          <el-button type="primary" :icon="IconPackageExport" :loading="exportState.status === 'running'" @click="confirmExport">导出</el-button>
+          <el-button v-if="exportState.status === 'running'" type="danger" plain @click="cancelExport">取消导出</el-button>
+        </div>
+      </header>
+
+      <el-alert
+        v-if="validation.errors.length"
+        type="error"
+        :closable="false"
+        show-icon
+        title="剧情结构需要修复">
+        <ul class="issueList">
+          <li v-for="issue in validation.errors.slice(0, 6)" :key="`${issue.code}-${issue.sceneId}-${issue.choiceId}`">{{ issue.message }}</li>
+          <li v-if="validation.errors.length > 6">另有 {{ validation.errors.length - 6 }} 项错误</li>
+        </ul>
+      </el-alert>
+      <el-alert
+        v-else-if="validation.warnings.length || bilibiliWarnings.length"
+        type="warning"
+        :closable="false"
+        show-icon
+        :title="`${validation.warnings.length + bilibiliWarnings.length} 个制作提醒`">
+        <ul class="issueList">
+          <li v-for="issue in [...validation.warnings, ...bilibiliWarnings].slice(0, 6)" :key="`${issue.code}-${issue.message}`">{{ issue.message }}</li>
+          <li v-if="validation.warnings.length + bilibiliWarnings.length > 6">另有 {{ validation.warnings.length + bilibiliWarnings.length - 6 }} 项提醒</li>
+        </ul>
+      </el-alert>
+      <el-alert
+        v-if="generationState.status === 'running' || generationState.status === 'failed' || generationState.error"
+        :type="generationState.status === 'failed' ? 'error' : 'info'"
+        :closable="false"
+        show-icon
+        :title="generationState.error || generationState.message || '视频生成中'">
+        <el-progress v-if="generationState.status === 'running'" :percentage="generationProgress" />
+      </el-alert>
+      <el-alert
+        v-if="exportState.outputPath"
+        type="success"
+        :closable="false"
+        show-icon
+        :title="exportState.status === 'running' ? '正在导出互动游戏包' : `已导出：${exportState.outputPath}`">
+        <el-progress v-if="exportState.status === 'running'" :percentage="exportProgress" />
+      </el-alert>
+
+      <el-tabs v-model="activeTab" class="editorTabs">
+        <el-tab-pane label="剧情树" name="tree">
+          <div class="treeWorkspace">
+            <storyTree
+              :project="project"
+              :selectedSceneId="selectedSceneId"
+              :statuses="sceneStatuses"
+              @selectScene="selectScene"
+              @addScene="addScene" />
+            <sceneEditor
+              :scene="selectedScene"
+              :isStart="selectedScene?.id === project.startSceneId"
+              :status="selectedScene ? sceneStatuses[selectedScene.id]! : emptyStatus"
+              :sourceNodes="videoSourceNodes"
+              @changeTitle="updateSceneTitle"
+              @setStart="setStartScene"
+              @deleteScene="deleteSelectedScene"
+              @addClip="addClip"
+              @updateClip="updateClip"
+              @removeClip="removeClip"
+              @moveClip="moveClip" />
+          </div>
+        </el-tab-pane>
+        <el-tab-pane label="连接器" name="connector">
+          <connectorPanel :project="project" :selectedSceneId="selectedSceneId" @setNextScene="setNextScene" />
+        </el-tab-pane>
+        <el-tab-pane label="选择器" name="choice">
+          <choiceSelector
+            :project="project"
+            :selectedSceneId="selectedSceneId"
+            @selectScene="selectScene"
+            @addChoice="addChoice"
+            @updateChoice="updateChoice"
+            @removeChoice="removeChoice" />
+        </el-tab-pane>
+        <el-tab-pane label="预览器" name="preview">
+          <interactivePreviewer :project="project" :resolveClip="resolveClipMedia" />
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+  </el-dialog>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { useVueFlow } from "@vue-flow/core";
+import { ElAlert, ElButton, ElDialog, ElInput, ElMessage, ElMessageBox, ElProgress, ElTabPane, ElTabs } from "element-plus";
+import { IconAffiliate, IconEdit, IconLayoutDashboard, IconPackageExport, IconPlayerPlay, IconPlus, IconSparkles } from "@tabler/icons-vue";
+import { isNodeOutput, nodeSkeleton, nodeTools, useNode, useNodeFfmpeg, useNodeToolsContext, z, type NodeHandle, type NodeMediaValue } from "@solodrama/nodes-scaffold/runtime";
+import storyTree from "./components/storyTree.vue";
+import sceneEditor from "./components/sceneEditor.vue";
+import connectorPanel from "./components/connectorPanel.vue";
+import choiceSelector from "./components/choiceSelector.vue";
+import interactivePreviewer from "./components/interactivePreviewer.vue";
+import {
+  createScene,
+  dramaProjectSchema,
+  getBilibiliWarnings,
+  getSceneOrder,
+  normalizeDramaProject,
+  snapshotProject,
+  touchProject,
+  validateDramaProject,
+  type DramaChoice,
+  type DramaClip,
+  type DramaProject,
+  type DramaScene,
+  type SceneRuntimeStatus,
+  type VideoSourceNode,
+} from "./dramaModel";
+import { normalizeWorkspacePath, renderSceneVideo, safeOutputName } from "./mediaAssembly";
+import {
+  buildBilibiliChecklist,
+  buildBilibiliGuide,
+  buildBilibiliPlan,
+  buildGameHtml,
+  buildGameManifest,
+  type ExportedScene,
+} from "./gameExporter";
+
+defineOptions({
+  inheritAttrs: false,
+  icon: IconAffiliate,
+  handles: [{ id: "game", type: "source", dataType: "FILE", label: "互动游戏清单" }] satisfies NodeHandle[],
+});
+
+type DramaNodeData = { label?: string; drama?: DramaProject };
+type RuntimeState = {
+  status: "idle" | "running" | "succeeded" | "failed" | "cancelled";
+  message: string;
+  error: string;
+  errorSceneId: string;
+  queueId: string;
+  currentSceneId: string;
+  currentSourceNodeId: string;
+  total: number;
+  completed: number;
+  startedAt: number;
+  finishedAt: number;
+};
+
+const { id, node, config, nodeProps, outputs, nodeEvent, files } = useNode({ label: "互动影游" });
+const flow = useVueFlow();
+const getNodeTools = useNodeToolsContext();
+const createFfmpeg = useNodeFfmpeg();
+
+const nodeData = computed(() => node.data as DramaNodeData);
+const storedDrama = nodeData.value.drama;
+if (!storedDrama || !dramaProjectSchema.safeParse(storedDrama).success) {
+  nodeData.value.drama = normalizeDramaProject(storedDrama, node.data.label || "互动影游");
+}
+const project = computed(() => nodeData.value.drama!);
+const editorVisible = ref(false);
+const activeTab = ref<"tree" | "connector" | "choice" | "preview">("tree");
+const selectedSceneId = ref(project.value.startSceneId);
+const emptyStatus: SceneRuntimeStatus = { ready: 0, total: 0, generating: false, missing: 0 };
+
+const generationState = reactive<RuntimeState>({
+  status: "idle", message: "", error: "", errorSceneId: "", queueId: "", currentSceneId: "", currentSourceNodeId: "",
+  total: 0, completed: 0, startedAt: 0, finishedAt: 0,
+});
+const exportState = reactive<RuntimeState & { outputPath: string }>({
+  status: "idle", message: "", error: "", errorSceneId: "", queueId: "", currentSceneId: "", currentSourceNodeId: "",
+  total: 0, completed: 0, startedAt: 0, finishedAt: 0, outputPath: "",
+});
+let generationController: AbortController | undefined;
+let exportController: AbortController | undefined;
+
+const selectedScene = computed(() => project.value.scenes.find(scene => scene.id === selectedSceneId.value));
+const startScene = computed(() => project.value.scenes.find(scene => scene.id === project.value.startSceneId));
+const choiceCount = computed(() => project.value.scenes.reduce((total, scene) => total + scene.choices.length, 0));
+const connectorCount = computed(() => project.value.scenes.filter(scene => scene.nextSceneId).length);
+const validation = computed(() => validateDramaProject(project.value));
+const bilibiliWarnings = computed(() => getBilibiliWarnings(project.value));
+const gameOutput = computed(() => {
+  const output = outputs.value.game;
+  return output?.dataType === "FILE" ? output.value : undefined;
+});
+const gameDownloadUrl = computed(() => gameOutput.value?.url || "");
+
+function exportedSettings() {
+  return {
+    width: Math.max(2, Number(config.value.width) || 1080),
+    height: Math.max(2, Number(config.value.height) || 1920),
+    fps: Math.max(1, Number(config.value.fps) || 30),
+    outputDirectory: typeof config.value.outputDirectory === "string" && config.value.outputDirectory.trim() ? config.value.outputDirectory.trim() : "互动影游",
+  };
+}
+
+function getVideoOutput(nodeId: string): NodeMediaValue | undefined {
+  const sourceNode = flow.findNode(nodeId);
+  const output = sourceNode?.data?.outputs?.video;
+  if (!output || !isNodeOutput(output) || output.dataType !== "VIDEO") return;
+  return output.value;
+}
+
+const nodeToolVersion = computed(() => getNodeTools().version);
+const videoSourceNodes = computed<VideoSourceNode[]>(() => {
+  void nodeToolVersion.value;
+  return flow.getNodes.value.flatMap(sourceNode => {
+    if (sourceNode.id === id) return [];
+    const output = sourceNode.data?.outputs?.video;
+    const video = output && isNodeOutput(output) && output.dataType === "VIDEO" ? output.value : undefined;
+    const tools = [...getNodeTools().list([sourceNode.id])];
+    const canGenerate = tools.some(tool => tool.name === "node:generateVideo");
+    if (!video && !canGenerate) return [];
+    const mediaTask = (sourceNode.data as { mediaTask?: { state?: string; error?: string } }).mediaTask;
+    return [{
+      id: sourceNode.id,
+      label: String(sourceNode.data?.label || sourceNode.label || sourceNode.id),
+      path: video?.url,
+      mimeType: video?.mimeType,
+      canGenerate,
+      generating: !!mediaTask?.state && ["submitting", "submitted", "running", "interrupted", "unknown"].includes(mediaTask.state),
+      error: typeof mediaTask?.error === "string" ? mediaTask.error : undefined,
+    } satisfies VideoSourceNode];
+  });
+});
+
+function resolveClipMedia(clip: DramaClip): NodeMediaValue | undefined {
+  if (clip.sourceNodeId) return getVideoOutput(clip.sourceNodeId);
+  const path = clip.path?.trim();
+  return path ? { url: path, mimeType: clip.mimeType || "video/mp4" } : undefined;
+}
+
+const sceneStatuses = computed<Record<string, SceneRuntimeStatus>>(() => Object.fromEntries(project.value.scenes.map(scene => {
+  const ready = scene.clips.filter(clip => !!resolveClipMedia(clip)).length;
+  const total = scene.clips.length;
+  return [scene.id, {
+    ready,
+    total,
+    generating: generationState.status === "running" && generationState.currentSceneId === scene.id,
+    missing: Math.max(0, total - ready),
+    ...(generationState.errorSceneId === scene.id && generationState.error ? { error: generationState.error } : {}),
+  }];
+})));
+
+const readySceneCount = computed(() => Object.values(sceneStatuses.value).filter(status => status.total > 0 && status.ready === status.total).length);
+const missingGenerationCount = computed(() => project.value.scenes.reduce((total, scene) => total + scene.clips.filter(clip => clip.sourceNodeId && !resolveClipMedia(clip)).length, 0));
+const generationProgress = computed(() => generationState.total ? Math.round(generationState.completed / generationState.total * 100) : 0);
+const exportProgress = computed(() => exportState.total ? Math.round(exportState.completed / exportState.total * 100) : 0);
+
+watch(() => project.value.scenes, scenes => {
+  if (!scenes.some(scene => scene.id === selectedSceneId.value)) selectedSceneId.value = scenes[0]?.id || "";
+}, { deep: false });
+watch(() => generationState.status, status => {
+  if (status === "failed" && generationState.error) ElMessage.error(generationState.error);
+  if (status === "succeeded") ElMessage.success(generationState.message || "视频生成完成");
+});
+watch(() => exportState.status, status => {
+  if (status === "failed" && exportState.error) ElMessage.error(exportState.error);
+  if (status === "succeeded") ElMessage.success(exportState.message || "互动游戏包导出完成");
+});
+
+function touch() {
+  touchProject(project.value);
+}
+
+function updateProjectTitle(value: string) {
+  project.value.title = value;
+  touch();
+}
+
+function selectScene(sceneId: string) {
+  selectedSceneId.value = sceneId;
+}
+
+function openEditor() {
+  if (!project.value.scenes.some(scene => scene.id === selectedSceneId.value)) selectedSceneId.value = project.value.startSceneId;
+  editorVisible.value = true;
+}
+
+function openPreview() {
+  editorVisible.value = true;
+  activeTab.value = "preview";
+}
+
+function addScene() {
+  const scene = createScene(`场景 ${project.value.scenes.length + 1}`);
+  project.value.scenes.push(scene);
+  selectedSceneId.value = scene.id;
+  touch();
+}
+
+async function deleteSelectedScene() {
+  const scene = selectedScene.value;
+  if (!scene) return;
+  try {
+    await ElMessageBox.confirm(`确定删除场景“${scene.title || scene.id}”吗？已生成的视频文件不会删除。`, "删除场景", {
+      confirmButtonText: "删除场景",
+      cancelButtonText: "取消",
+      type: "warning",
+    });
+  } catch { return; }
+  project.value.scenes = project.value.scenes.filter(item => item.id !== scene.id);
+  for (const item of project.value.scenes) {
+    if (item.nextSceneId === scene.id) item.nextSceneId = undefined;
+    item.choices = item.choices.filter(choice => choice.targetSceneId !== scene.id);
+  }
+  if (!project.value.scenes.length) project.value.scenes.push(createScene("开场"));
+  if (project.value.startSceneId === scene.id) project.value.startSceneId = project.value.scenes[0]!.id;
+  selectedSceneId.value = project.value.startSceneId;
+  touch();
+}
+
+function updateSceneTitle(title: string) {
+  if (!selectedScene.value) return;
+  selectedScene.value.title = title;
+  touch();
+}
+
+function setStartScene() {
+  if (!selectedScene.value) return;
+  project.value.startSceneId = selectedScene.value.id;
+  touch();
+}
+
+function addClip() {
+  if (!selectedScene.value) return;
+  selectedScene.value.clips.push({ id: crypto.randomUUID(), title: "", mimeType: "video/mp4", prompt: "" });
+  touch();
+}
+
+function updateClip(clipId: string, patch: Partial<DramaClip>) {
+  const clip = selectedScene.value?.clips.find(item => item.id === clipId);
+  if (!clip) return;
+  Object.assign(clip, patch);
+  touch();
+}
+
+function removeClip(clipId: string) {
+  if (!selectedScene.value) return;
+  selectedScene.value.clips = selectedScene.value.clips.filter(clip => clip.id !== clipId);
+  touch();
+}
+
+function moveClip(clipId: string, direction: -1 | 1) {
+  const scene = selectedScene.value;
+  if (!scene) return;
+  const index = scene.clips.findIndex(clip => clip.id === clipId);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= scene.clips.length) return;
+  const [clip] = scene.clips.splice(index, 1);
+  scene.clips.splice(target, 0, clip!);
+  touch();
+}
+
+function setNextScene(sceneId: string, targetSceneId: string) {
+  const scene = project.value.scenes.find(item => item.id === sceneId);
+  if (!scene) return;
+  scene.nextSceneId = targetSceneId || undefined;
+  touch();
+}
+
+function addChoice() {
+  const scene = selectedScene.value;
+  if (!scene || scene.nextSceneId) return;
+  const target = project.value.scenes.find(item => item.id !== scene.id) ?? scene;
+  scene.choices.push({ id: crypto.randomUUID(), label: "新选项", targetSceneId: target.id });
+  touch();
+}
+
+function updateChoice(choiceId: string, patch: Partial<DramaChoice>) {
+  const choice = selectedScene.value?.choices.find(item => item.id === choiceId);
+  if (!choice) return;
+  Object.assign(choice, patch);
+  touch();
+}
+
+function removeChoice(choiceId: string) {
+  if (!selectedScene.value) return;
+  selectedScene.value.choices = selectedScene.value.choices.filter(choice => choice.id !== choiceId);
+  touch();
+}
+
+async function confirmGenerate() {
+  if (generationState.status === "running") return;
+  const candidates = project.value.scenes.flatMap(scene => scene.clips.filter(clip => clip.sourceNodeId && !resolveClipMedia(clip)).map(clip => ({ scene, clip })));
+  if (!candidates.length) {
+    ElMessage.info("没有需要生成的视频片段");
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      `将按照剧情树顺序调度 ${candidates.length} 个视频生成任务。生成会调用现有视频节点，可能产生供应商费用，是否继续？`,
+      "生成缺失视频",
+      { confirmButtonText: "开始生成", cancelButtonText: "取消", type: "warning" },
+    );
+  } catch { return; }
+  void startGeneration(undefined, false);
+}
+
+async function startGeneration(sceneIds?: string[], force = false) {
+  if (generationState.status === "running") throw new Error("视频生成队列正在运行");
+  const targetSceneIds = sceneIds?.length ? new Set(sceneIds) : undefined;
+  const scenes = getSceneOrder(project.value)
+    .map(sceneId => project.value.scenes.find(scene => scene.id === sceneId))
+    .filter((scene): scene is DramaScene => !!scene && (!targetSceneIds || targetSceneIds.has(scene.id)));
+  const candidates = scenes.flatMap(scene => scene.clips.filter(clip => clip.sourceNodeId && (force || !resolveClipMedia(clip))).map(clip => ({ scene, clip })));
+  if (!candidates.length) throw new Error("没有可调度的视频片段");
+  const controller = new AbortController();
+  generationController = controller;
+  Object.assign(generationState, {
+    status: "running", message: "准备调度视频生成", error: "", errorSceneId: "", queueId: crypto.randomUUID(),
+    currentSceneId: "", currentSourceNodeId: "", total: candidates.length, completed: 0, startedAt: Date.now(), finishedAt: 0,
+  });
+  void runGeneration(scenes, force, controller.signal).catch(error => {
+    if (controller.signal.aborted) {
+      generationState.status = "cancelled";
+      generationState.message = "视频生成已取消";
+      generationState.finishedAt = Date.now();
+      return;
+    }
+    generationState.status = "failed";
+    generationState.error = error instanceof Error ? error.message : "视频生成失败";
+    generationState.errorSceneId = generationState.currentSceneId;
+    generationState.message = "视频生成失败";
+    generationState.finishedAt = Date.now();
+  }).finally(() => {
+    if (generationController === controller) generationController = undefined;
+  });
+  return getGenerationStatus();
+}
+
+async function runGeneration(scenes: DramaScene[], force: boolean, signal: AbortSignal) {
+  for (const scene of scenes) {
+    generationState.currentSceneId = scene.id;
+    generationState.message = `生成场景：${scene.title || scene.id}`;
+    for (const clip of scene.clips) {
+      signal.throwIfAborted();
+      if (!clip.sourceNodeId) continue;
+      if (!force && resolveClipMedia(clip)) continue;
+      generationState.currentSourceNodeId = clip.sourceNodeId;
+      const sourceNode = flow.findNode(clip.sourceNodeId);
+      if (!sourceNode) throw new Error(`场景“${scene.title}”绑定的生成节点不存在`);
+      const tools = getNodeTools();
+      const available = [...tools.list([clip.sourceNodeId], ["node:generateVideo", "node:getGenerationStatus", "node:setPrompt"])].map(tool => tool.name);
+      if (!available.includes("node:generateVideo") || !available.includes("node:getGenerationStatus")) {
+        throw new Error(`节点“${sourceNode.data?.label || sourceNode.id}”不支持视频生成调度`);
+      }
+      if (clip.prompt.trim() && available.includes("node:setPrompt")) {
+        await tools.call({ nodeId: clip.sourceNodeId, name: "node:setPrompt", args: { prompt: clip.prompt } }, signal);
+      }
+      const current = await tools.call({ nodeId: clip.sourceNodeId, name: "node:getGenerationStatus", args: {} }, signal) as { status?: string; error?: string; task?: { state?: string } };
+      const hasRunningTask = current.status === "running" || !!current.task && !["failed", "cancelled"].includes(current.task.state || "");
+      if (!force && resolveClipMedia(clip) && !hasRunningTask) {
+        generationState.completed++;
+        continue;
+      }
+      if (!hasRunningTask) await tools.call({ nodeId: clip.sourceNodeId, name: "node:generateVideo", args: {} }, signal);
+      await waitForSourceVideo(clip.sourceNodeId, signal);
+      generationState.completed++;
+      generationState.message = `已完成 ${generationState.completed}/${generationState.total} 个片段`;
+    }
+  }
+  generationState.status = "succeeded";
+  generationState.message = `已完成 ${generationState.completed} 个视频片段生成`;
+  generationState.currentSceneId = "";
+  generationState.currentSourceNodeId = "";
+  generationState.finishedAt = Date.now();
+}
+
+async function waitForSourceVideo(nodeId: string, signal: AbortSignal) {
+  const deadline = Date.now() + 2 * 60 * 60 * 1000;
+  while (Date.now() < deadline) {
+    signal.throwIfAborted();
+    const tools = getNodeTools();
+    const status = await tools.call({ nodeId, name: "node:getGenerationStatus", args: {} }, signal) as { status?: string; error?: string; task?: { state?: string } };
+    if (resolveClipMediaForNode(nodeId)) return;
+    if (status.status === "failed") throw new Error(status.error || "视频生成失败");
+    if (status.task?.state === "cancelled") throw new DOMException("视频生成已取消", "AbortError");
+    await delay(2000, signal);
+  }
+  throw new Error("视频生成等待超过 2 小时，请检查生成节点状态");
+}
+
+function resolveClipMediaForNode(nodeId: string) {
+  const sourceNode = flow.findNode(nodeId);
+  const output = sourceNode?.data?.outputs?.video;
+  return output && isNodeOutput(output) && output.dataType === "VIDEO" ? output.value : undefined;
+}
+
+function delay(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+  });
+}
+
+async function cancelGeneration() {
+  const activeNodeId = generationState.currentSourceNodeId;
+  generationController?.abort();
+  if (activeNodeId) {
+    await getNodeTools().call({ nodeId: activeNodeId, name: "node:cancelGeneration", args: {} }).catch(() => {});
+  }
+  generationState.status = "cancelled";
+  generationState.message = "视频生成已取消";
+  generationState.finishedAt = Date.now();
+}
+
+function getGenerationStatus() {
+  return {
+    ...generationState,
+    scenes: Object.fromEntries(Object.entries(sceneStatuses.value).map(([sceneId, status]) => [sceneId, status])),
+  };
+}
+
+async function confirmExport() {
+  if (exportState.status === "running") return;
+  if (validation.value.errors.length) {
+    ElMessage.error("请先修复剧情结构错误");
+    return;
+  }
+  if (!project.value.scenes.length || project.value.scenes.some(scene => !scene.clips.length)) {
+    ElMessage.error("每个场景至少需要一个视频片段");
+    return;
+  }
+  const missing = project.value.scenes.flatMap(scene => scene.clips.filter(clip => !resolveClipMedia(clip)).map(clip => `${scene.title || scene.id}/${clip.title || clip.id}`));
+  if (missing.length) {
+    ElMessage.error(`还有 ${missing.length} 个片段没有可用视频`);
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      `将导出一个自包含互动游戏包${bilibiliWarnings.value.length ? `，并附带 ${bilibiliWarnings.value.length} 项 B 站平台提醒` : ""}。是否继续？`,
+      "导出互动游戏包",
+      { confirmButtonText: "开始导出", cancelButtonText: "取消", type: "info" },
+    );
+  } catch { return; }
+  void startExport();
+}
+
+async function startExport() {
+  if (exportState.status === "running") throw new Error("导出任务正在运行");
+  if (validation.value.errors.length) throw new Error("剧情结构存在错误，不能导出");
+  if (project.value.scenes.some(scene => !scene.clips.length)) throw new Error("每个场景至少需要一个视频片段");
+  const settings = exportedSettings();
+  const controller = new AbortController();
+  exportController = controller;
+  Object.assign(exportState, {
+    status: "running", message: "准备导出", error: "", errorSceneId: "", queueId: crypto.randomUUID(),
+    currentSceneId: "", currentSourceNodeId: "", total: project.value.scenes.length, completed: 0,
+    startedAt: Date.now(), finishedAt: 0, outputPath: "",
+  });
+  void runExport(settings, controller.signal).catch(error => {
+    if (controller.signal.aborted) {
+      exportState.status = "cancelled";
+      exportState.message = "导出已取消";
+      exportState.finishedAt = Date.now();
+      return;
+    }
+    exportState.status = "failed";
+    exportState.error = error instanceof Error ? error.message : "导出失败";
+    exportState.message = "导出失败";
+    exportState.finishedAt = Date.now();
+  }).finally(() => {
+    if (exportController === controller) exportController = undefined;
+  });
+  return getExportStatus();
+}
+
+async function runExport(settings: ReturnType<typeof exportedSettings>, signal: AbortSignal) {
+  const workspace = files.getWorkspaceFiles();
+  const root = `${normalizeOutputDirectory(settings.outputDirectory)}/${safeOutputName(project.value.title)}-${timestampId()}`;
+  await ensureDirectory(workspace, `${root}/segments`);
+  await ensureDirectory(workspace, `${root}/bilibili`);
+  const order = getSceneOrder(project.value).filter(sceneId => validation.value.reachableSceneIds.includes(sceneId));
+  const ffmpeg = await createFfmpeg(signal);
+  const exported: ExportedScene[] = [];
+  for (const [index, sceneId] of order.entries()) {
+    const scene = project.value.scenes.find(item => item.id === sceneId);
+    if (!scene) continue;
+    exportState.currentSceneId = scene.id;
+    exportState.message = `合成场景 ${index + 1}/${order.length}：${scene.title || scene.id}`;
+    const clips = scene.clips.map(clip => {
+      const media = resolveClipMedia(clip);
+      if (!media) throw new Error(`场景“${scene.title || scene.id}”存在未就绪视频`);
+      return { ...media, id: clip.id, title: clip.title };
+    });
+    const videoPath = `segments/P${String(index + 1).padStart(2, "0")}.mp4`;
+    const result = await renderSceneVideo(ffmpeg, clips, `${root}/${videoPath}`, settings, signal);
+    exported.push({ scene, partNumber: index + 1, videoPath, duration: result.duration });
+    exportState.completed = index + 1;
+  }
+  const warnings = [...validation.value.warnings, ...bilibiliWarnings.value];
+  const manifest = buildGameManifest(project.value, exported, settings);
+  const bilibili = buildBilibiliPlan(project.value, exported, warnings);
+  await workspace.writeJson(`${root}/game.json`, manifest, true);
+  await workspace.write(`${root}/index.html`, buildGameHtml(manifest), true);
+  await workspace.writeJson(`${root}/project.json`, snapshotProject(project.value), true);
+  await workspace.writeJson(`${root}/bilibili/bilibiliPlan.json`, bilibili, true);
+  await workspace.write(`${root}/bilibili/bilibiliGuide.md`, buildBilibiliGuide(bilibili), true);
+  await workspace.write(`${root}/bilibili/bilibiliChecklist.csv`, buildBilibiliChecklist(bilibili), true);
+  exportState.outputPath = root;
+  exportState.message = `互动游戏包已导出：${root}`;
+  exportState.status = "succeeded";
+  exportState.completed = exported.length;
+  exportState.finishedAt = Date.now();
+  outputs.value.game = { dataType: "FILE", value: { url: `${root}/game.json`, mimeType: "application/json" } };
+}
+
+function cancelExport() {
+  exportController?.abort();
+  exportState.status = "cancelled";
+  exportState.message = "导出已取消";
+  exportState.finishedAt = Date.now();
+}
+
+function getExportStatus() {
+  return { ...exportState };
+}
+
+function normalizeOutputDirectory(value: string) {
+  const normalized = normalizeWorkspacePath(value);
+  if (normalized.split("/").includes("..")) throw new Error("导出目录必须是工作区内的相对路径");
+  return normalized;
+}
+
+function timestampId() {
+  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
+  return `${stamp}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+function isEexist(error: unknown) {
+  return (error as { response?: { data?: { data?: { code?: string } } } })?.response?.data?.data?.code === "EEXIST";
+}
+
+async function ensureDirectory(workspace: ReturnType<typeof files.getWorkspaceFiles>, path: string) {
+  let current = "";
+  for (const part of path.split("/")) {
+    current = current ? `${current}/${part}` : part;
+    await workspace.mkdir(current).catch(error => { if (!isEexist(error)) throw error; });
+  }
+}
+
+nodeTools.register({
+  name: "getStory",
+  description: "读取当前互动影游剧情母版、校验结果、生成状态、导出状态和可绑定的视频节点。",
+  parameters: z.strictObject({}),
+  execute() {
+    return {
+      project: snapshotProject(project.value),
+      validation: validation.value,
+      bilibiliWarnings: bilibiliWarnings.value,
+      generation: getGenerationStatus(),
+      export: getExportStatus(),
+      sources: videoSourceNodes.value,
+    };
+  },
+});
+
+nodeTools.register({
+  name: "replaceStory",
+  description: "用完整的互动剧情母版替换当前剧情树。先读取 getStory 了解真实结构；复杂剧情由 interactiveDrama Skill 生成后再调用。",
+  parameters: z.strictObject({ project: dramaProjectSchema }),
+  execute({ project: incoming }) {
+    const parsed = dramaProjectSchema.parse(incoming);
+    const validationResult = validateDramaProject(parsed);
+    if (validationResult.errors.length) {
+      throw new Error(JSON.stringify({ message: "剧情母版存在结构错误，未写入", errors: validationResult.errors }, null, 2));
+    }
+    touchProject(parsed);
+    nodeData.value.drama = parsed;
+    selectedSceneId.value = parsed.startSceneId;
+    return { project: snapshotProject(parsed), validation: validationResult };
+  },
+});
+
+nodeTools.register({
+  name: "validateStory",
+  description: "校验剧情起点、连接器、选择器、不可达场景、回跳和平台限制。",
+  parameters: z.strictObject({}),
+  execute() {
+    return { ...validation.value, bilibiliWarnings: bilibiliWarnings.value };
+  },
+});
+
+nodeTools.register({
+  name: "startGeneration",
+  description: "按剧情顺序调度绑定的现有视频生成节点；只对缺失片段启动生成，立即返回队列状态，用 getGenerationStatus 查询。",
+  parameters: z.strictObject({
+    sceneIds: z.array(z.string().min(1).max(128)).max(200).optional(),
+    force: z.boolean().default(false),
+  }),
+  async execute({ sceneIds, force }) {
+    return startGeneration(sceneIds, force);
+  },
+});
+
+nodeTools.register({
+  name: "getGenerationStatus",
+  description: "读取互动影游视频生成队列和每个场景的片段就绪状态。",
+  parameters: z.strictObject({}),
+  execute: getGenerationStatus,
+});
+
+nodeTools.register({
+  name: "cancelGeneration",
+  description: "停止当前互动影游生成队列等待，并请求取消当前绑定生成节点任务；不会删除已有视频。",
+  parameters: z.strictObject({}),
+  async execute() {
+    await cancelGeneration();
+    return getGenerationStatus();
+  },
+});
+
+nodeTools.register({
+  name: "startExport",
+  description: "校验并后台导出 H5 互动游戏包和 B 站制作资料；立即返回状态，用 getExportStatus 查询。",
+  parameters: z.strictObject({}),
+  async execute() {
+    return startExport();
+  },
+});
+
+nodeTools.register({
+  name: "getExportStatus",
+  description: "读取互动影游导出进度、错误和输出目录。",
+  parameters: z.strictObject({}),
+  execute: getExportStatus,
+});
+
+nodeTools.register({
+  name: "cancelExport",
+  description: "取消当前互动影游导出，不删除已经写出的部分文件。",
+  parameters: z.strictObject({}),
+  execute() {
+    cancelExport();
+    return getExportStatus();
+  },
+});
+
+nodeEvent.on("copy", () => ({ drama: snapshotProject(project.value) }));
+nodeEvent.on("delete", () => {
+  generationController?.abort();
+  exportController?.abort();
+});
+nodeEvent.on("save", () => {
+  if (!project.value.scenes.some(scene => scene.id === project.value.startSceneId)) project.value.startSceneId = project.value.scenes[0]?.id || "";
+});
+
+onBeforeUnmount(() => {
+  generationController?.abort();
+  exportController?.abort();
+});
+</script>
+
+<style scoped lang="scss">
+.dramaSummary {
+  display: grid;
+  gap: 12px;
+  min-width: 320px;
+  padding: 4px;
+}
+
+.summaryHero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  > div:last-child { display: grid; gap: 3px; min-width: 0; }
+  strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  span { color: var(--el-text-color-secondary); font-size: 11px; }
+}
+
+.summaryIcon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+
+.summaryStats {
+  display: flex;
+  gap: 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+  b { color: var(--el-text-color-primary); font-size: 13px; }
+}
+
+.summaryActions { display: flex; gap: 8px; }
+.runtimeState { display: grid; gap: 6px; color: var(--el-text-color-secondary); font-size: 11px; }
+
+.interactiveDramaDialog {
+  :global(.el-dialog__body) { padding: 0 20px 20px; }
+}
+
+.editorShell { display: flex; flex-direction: column; gap: 12px; height: min(84vh, 980px); min-height: 620px; }
+.editorHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.titleArea { display: grid; gap: 4px; min-width: 260px; max-width: 520px; }
+.titleArea span { color: var(--el-text-color-secondary); font-size: 12px; }
+.editorActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.editorTabs { flex: 1; min-height: 0; }
+.editorTabs :deep(.el-tabs__content) { height: calc(100% - 42px); }
+.editorTabs :deep(.el-tab-pane) { height: 100%; min-height: 0; }
+.treeWorkspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); gap: 12px; height: 100%; min-height: 0; }
+.issueList { margin: 6px 0 0; padding-left: 18px; line-height: 1.7; }
+
+@media (max-width: 900px) {
+  .editorShell { height: 88vh; }
+  .treeWorkspace { grid-template-columns: 1fr; overflow: auto; }
+  .editorHeader { flex-direction: column; }
+  .editorActions { justify-content: flex-start; }
+}
+</style>
