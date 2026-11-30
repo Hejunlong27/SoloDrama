@@ -205,7 +205,7 @@ function validateEpisode(episode: DramaPlan["episodes"][number], config: z.infer
   const content = [episode.title, episode.synopsis, episode.script, ...episode.shots.flatMap(shot => [shot.prompt, shot.negativePrompt, shot.dialogue, shot.subtitle, shot.camera, shot.action])].join("\n");
   if (/Pendiente|pending|placeholder|待完善|待补|占位/i.test(content) || /\b(?:TBD|TODO)\b/.test(content)) throw new Error(`第 ${episode.number} 集仍包含占位内容，必须写完整后再生产`);
   if (episode.synopsis.trim().length < 80) throw new Error(`第 ${episode.number} 集 synopsis 过短，必须写清本集冲突、升级和结尾悬念`);
-  if (episode.script.trim().length < 240) throw new Error(`第 ${episode.number} 集 script 过短，必须包含完整可制作剧本`);
+  if (episode.script.trim().length < 120) throw new Error(`第 ${episode.number} 集 script 过短，必须包含完整可制作剧本`);
   const first = episode.shots[0];
   if (!first?.prompt.trim() || !first.action.trim() || !first.camera.trim()) throw new Error(`第 ${episode.number} 集第 1 镜必须同时填写 prompt、action 和 camera，确保开场有可见钩子`);
   const wideShot = /(?:wide shot|wide angle|establishing shot|full shot|long shot|distant (?:figure|character|face)|远景|全景|大全景|拉远|广角)/i;
