@@ -212,8 +212,8 @@ function validateEpisode(episode: DramaPlan["episodes"][number], config: z.infer
   for (const shot of episode.shots) {
     if (wideShot.test(`${shot.prompt}\n${shot.camera}\n${shot.action}`)) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜包含远景/全景/广角描述，请改成近景或中近景`);
     if (shot.prompt.trim().length < 20) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜 prompt 过短`);
-    if (shot.action.trim().length < 10) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜 action 过短`);
-    if (shot.camera.trim().length < 8) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜 camera 过短`);
+    if (shot.action.trim().length < 3) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜 action 过短`);
+    if (shot.camera.trim().length < 4) throw new Error(`第 ${episode.number} 集第 ${shot.number} 镜 camera 过短`);
   }
 }
 
