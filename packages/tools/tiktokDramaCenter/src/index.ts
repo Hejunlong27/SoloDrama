@@ -70,7 +70,7 @@ const modelsSchema = z.strictObject({
   videoModel: z.string().trim().min(1).max(512).optional(),
   videoMode: videoModeSchema.optional(),
 }).refine(value => !!(value.textToImageModel || value.imageEditModel || value.videoModel || value.videoMode), "至少指定一条工作流或视频模式");
-const resetMediaSchema = z.strictObject({ episodeNumbers: z.array(z.number().int().positive()).max(100).optional() });
+const resetMediaSchema = z.strictObject({ episodeNumbers: z.array(z.number().int().positive()).min(1).max(100) });
 const videoGroupingSchema = z.strictObject({ shotsPerVideoTask: z.number().int().min(2).max(5).default(3) });
 const emptySchema = z.strictObject({});
 
@@ -244,7 +244,15 @@ function sanitizeShotText(value: string) {
     .replace(/\bfull shot\b/gi, "medium close-up")
     .replace(/\blong shot\b/gi, "medium close-up")
     .replace(/\bwide\b/gi, "tight")
-    .replace(/远景|全景|大全景|广角|拉远/g, "近景");
+    .replace(/远景|全景|大全景|广角|拉远/g, "近景")
+    .replace(/\bgran plano general\b/gi, "plano medio")
+    .replace(/\bplano general corto\b/gi, "plano medio")
+    .replace(/\bplano general\b/gi, "plano medio")
+    .replace(/\bplano entero\b/gi, "plano medio")
+    .replace(/\bplano largo\b/gi, "plano medio")
+    .replace(/\bvista general\b/gi, "plano medio")
+    .replace(/\bplano amplio\b/gi, "plano medio")
+    .replace(/\bplano medio largo\b/gi, "plano medio");
 }
 
 function splitEpisodeShots(episode: DramaPlan["episodes"][number], targetSeconds: number, maxSeconds: number) {
@@ -252,11 +260,16 @@ function splitEpisodeShots(episode: DramaPlan["episodes"][number], targetSeconds
   const cameraBeats = [
     "50mm close-up, hard snap focus on the immediate reaction.",
     "85mm over-shoulder medium close-up, face large in frame.",
-    "macro insert on the key object and hands, then snap focus to the speaker's eyes.",
+    "50mm medium close-up with a foreground object, focus kept on the speaker's face.",
     "35mm handheld medium close-up, quick reaction cut.",
-    "50mm close-up on the emotional turn, fast rack focus.",
+    "70mm close-up on the emotional turn, fast rack focus.",
+    "65mm side-profile close-up, controlled breathing and a small reaction.",
+    "45mm reaction close-up, pull focus between listener and speaker.",
+    "55mm moving medium close-up, following the action without losing the face.",
   ];
-  for (const source of episode.shots) {
+  const middleBeats = ["reaction beat", "escalation beat", "turning point beat", "reversal beat"];
+  let microShotIndex = 0;
+  for (const [sourceIndex, source] of episode.shots.entries()) {
     const parts = Math.max(1, Math.ceil(source.duration / Math.min(targetSeconds, maxSeconds)));
     const baseDuration = source.duration / parts;
     const dialogueParts = splitText(source.dialogue, parts);
@@ -264,20 +277,25 @@ function splitEpisodeShots(episode: DramaPlan["episodes"][number], targetSeconds
     for (let index = 0; index < parts; index++) {
       const duration = Number(baseDuration.toFixed(3));
       if (duration > maxSeconds + 0.001) throw new Error(`第 ${episode.number} 集镜头拆分后仍超过 ${maxSeconds} 秒`);
-      const beat = index === 0 ? "immediate hook" : index === parts - 1 ? "reaction cliffhanger" : `escalation beat ${index + 1}`;
+      const beat = sourceIndex === 0 && index === 0
+        ? "immediate hook"
+        : sourceIndex === episode.shots.length - 1 && index === parts - 1
+          ? "reaction cliffhanger"
+          : middleBeats[microShotIndex % middleBeats.length]!;
       microShots.push({
         number: microShots.length + 1,
         duration,
-        prompt: `${sanitizeShotText(source.prompt)} Micro-shot ${index + 1}/${parts}: ${beat}; tight close-up or medium close-up, faces large and readable, compressed action, no text, no watermark.`,
+        prompt: `${sanitizeShotText(source.prompt)} Micro-shot ${index + 1}/${parts}: ${beat}; no text, no watermark.`,
         negativePrompt: [source.negativePrompt, "no wide shot", "no establishing shot", "no full-body shot", "no distant figures", "no tiny faces", "no deformed faces", "no extra limbs", "no text", "no watermark"].filter(Boolean).join(", "),
         dialogue: dialogueParts[index] ?? "",
         subtitle: dialogueParts[index] ?? "",
-        camera: cameraBeats[index % cameraBeats.length],
+        camera: cameraBeats[microShotIndex % cameraBeats.length],
         action: `${sanitizeShotText(actionParts[index] || source.action)} ${beat}.`,
         characterKeys: source.characterKeys,
         locationKey: source.locationKey,
         propKeys: source.propKeys,
       });
+      microShotIndex += 1;
     }
   }
   let cursor = 0;
@@ -459,7 +477,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       const nextPlan = applyPlanStyle(dramaPlanSchema.parse({ ...plan, episodes }), nextConfig);
       await writePlanFile(context, job.directory, nextPlan);
       await writeDramaDocuments(context, job.directory, nextPlan, nextConfig);
-      const reset = await resetDramaMediaProgress(context, job.directory);
+      const reset = await resetDramaMediaProgress(context, job.directory, episodes.map(episode => episode.number));
       const updated = await editBatchState(context, next => { next.config = nextConfig; });
       const shotCount = episodes.reduce((sum, episode) => sum + episode.shots.length, 0);
       return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, previousShotCount, shotCount, shotsPerEpisode: updated.config.shotsPerEpisode, averageSeconds: Number((episodes.reduce((sum, episode) => sum + episode.shots.reduce((value, shot) => value + shot.duration, 0), 0) / shotCount).toFixed(3)), maxSeconds: Math.max(...episodes.flatMap(episode => episode.shots.map(shot => shot.duration))), reset }, null, 2) }], details: { job, previousShotCount, shotCount, reset } };
@@ -677,7 +695,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
   }, {
     name: "resetTikTokDramaMediaProgress",
     label: "重置单部媒体断点",
-    description: "清除当前剧指定集或全部集的镜头图、视频、成片和封面断点，保留角色、场景、道具资产及任务记录；旧文件不删除。用于更换工作流或重写剧本后避免混用旧内容。",
+    description: "仅清除当前剧明确指定的集数的镜头图、视频、成片和封面断点，保留角色、场景、道具资产及任务记录；旧文件不删除。生产报错时不得自动调用；必须逐集指定 episodeNumbers，禁止无参数清空全部断点。",
     parameters: z.toJSONSchema(resetMediaSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
     async execute(_id, params) {

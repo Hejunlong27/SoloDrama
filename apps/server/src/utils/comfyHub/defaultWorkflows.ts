@@ -2725,8 +2725,8 @@ const minimaxSourceWorkflow: Record<string, unknown> = {
         "ver": "0.30.0",
         "models": [
           {
-            "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+            "name": "minimax_h3_ref2va_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_int8_convrot.safetensors",
             "directory": "diffusion_models"
           }
         ],
@@ -2741,11 +2741,11 @@ const minimaxSourceWorkflow: Record<string, unknown> = {
         }
       },
       "widgets_values": [
-        "minimax_h3_fl2va_int8_convrot.safetensors",
+        "minimax_h3_ref2va_int8_convrot.safetensors",
         "default"
       ],
       "widgets_values_named": {
-        "unet_name": "minimax_h3_fl2va_int8_convrot.safetensors",
+        "unet_name": "minimax_h3_ref2va_int8_convrot.safetensors",
         "weight_dtype": "default"
       },
       "color": "#233",
@@ -5019,7 +5019,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   {
     id: "f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081",
     name: "MiniMax H3 短剧视频（稳定版）",
-    description: "MiniMax H3 默认参考图生视频工作流。模型：minimax_h3_fl2va_int8_convrot、qwen3vl_32b_minimax_h3_nvfp4_awq、minimax_h3_video_vae_fp16、minimax_h3_audio_vae_fp32。支持提示词、最多 6 张参考图、宽高、时长、Seed 和输出前缀。",
+    description: "MiniMax H3 默认参考图生视频工作流。模型：minimax_h3_ref2va_int8_convrot、qwen3vl_32b_minimax_h3_nvfp4_awq、minimax_h3_video_vae_fp16、minimax_h3_audio_vae_fp32。支持提示词、最多 6 张参考图、宽高、时长、Seed 和输出前缀。",
     category: "默认工作流",
     type: "video",
     format: "ui",

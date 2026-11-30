@@ -264,9 +264,10 @@ export async function resetDramaAssets(context: ToolContext, directory: string) 
   return { previousAssets, videoSeed: progress.videoSeed };
 }
 
-export async function resetDramaMediaProgress(context: ToolContext, directory: string, episodeNumbers?: number[]) {
+export async function resetDramaMediaProgress(context: ToolContext, directory: string, episodeNumbers: number[]) {
+  if (!episodeNumbers.length) throw new Error("必须明确指定要重置的集数，禁止无参数清空全部媒体断点");
   const progress = await loadProgress(context, directory);
-  const keys = episodeNumbers?.length ? episodeNumbers.map(String) : Object.keys(progress.episodes);
+  const keys = [...new Set(episodeNumbers.map(String))];
   for (const key of keys) {
     delete progress.episodes[key];
     for (const taskKey of Object.keys(progress.tasks ?? {})) if (taskKey.startsWith(`episodes:${key}:`)) delete progress.tasks![taskKey];
@@ -325,19 +326,28 @@ type VideoReferenceInfo = { key: string; label: string; path: string; role: "cha
 type ShotGroup = { key: string; shots: DramaPlan["episodes"][number]["shots"]; duration: number };
 type ShotGroupPlan = { groups: number; penalty: number; next: number };
 
-function videoReferencesForShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress) {
-  const references: VideoReferenceInfo[] = [
-    ...shots.flatMap(shot => shot.locationKey && progress.locations[shot.locationKey]
-      ? [{ key: shot.locationKey, label: plan.locations.find(item => item.key === shot.locationKey)?.name || shot.locationKey, path: progress.locations[shot.locationKey]!, role: "scene" as const }]
-      : []),
-    ...shots.flatMap(shot => shot.characterKeys.flatMap(key => progress.characters[key]?.basePath
-      ? [{ key, label: plan.characters.find(item => item.key === key)?.name || key, path: progress.characters[key]!.basePath!, role: "character" as const }]
-      : [])),
-    ...shots.flatMap(shot => shot.propKeys.flatMap(key => progress.props[key]
-      ? [{ key, label: plan.props.find(item => item.key === key)?.name || key, path: progress.props[key]!, role: "prop" as const }]
-      : [])),
-  ];
+function videoReferenceCandidates(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress) {
+  const references: VideoReferenceInfo[] = [];
+  for (const shot of shots) {
+    if (shot.locationKey && progress.locations[shot.locationKey]) references.push({
+      key: shot.locationKey, label: plan.locations.find(item => item.key === shot.locationKey)?.name || shot.locationKey,
+      path: progress.locations[shot.locationKey]!, role: "scene",
+    });
+    for (const key of shot.characterKeys) {
+      const path = progress.characters[key]?.basePath;
+      if (path) references.push({ key, label: plan.characters.find(item => item.key === key)?.name || key, path, role: "character" });
+    }
+    for (const key of shot.propKeys) {
+      const path = progress.props[key];
+      if (path) references.push({ key, label: plan.props.find(item => item.key === key)?.name || key, path, role: "prop" });
+    }
+  }
   return [...new Map(references.map(reference => [`${reference.role}:${reference.key}`, reference])).values()];
+}
+
+function videoReferencesForShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress) {
+  // ACT: 单镜或组合镜头超过 6 个参考实体时，按镜头顺序保留场景、角色、道具，避免整集分组失败并触发错误重置。
+  return videoReferenceCandidates(plan, shots, progress).slice(0, maxVideoReferences);
 }
 
 function shotGroupPenalty(shotCount: number, preferredShots: number) {
@@ -345,6 +355,28 @@ function shotGroupPenalty(shotCount: number, preferredShots: number) {
   if (shotCount === preferred) return 0;
   if (shotCount === 2 || shotCount === 3) return 1;
   return 2 + Math.max(0, shotCount - 4);
+}
+
+function existingEpisodeGroups(shots: DramaPlan["episodes"][number]["shots"], episodeProgress: DramaProgress["episodes"][string]) {
+  const entries = Object.keys(episodeProgress.videos ?? {}).flatMap(key => {
+    const match = /^(\d+)-(\d+)$/.exec(key);
+    return match ? [{ key, start: Number(match[1]), end: Number(match[2]) }] : [];
+  }).sort((left, right) => left.start - right.start);
+  if (!entries.length) return null;
+  const groups: ShotGroup[] = [];
+  let offset = 0;
+  for (const entry of entries) {
+    if (shots[offset]?.number !== entry.start) return null;
+    let end = offset;
+    while (end < shots.length && shots[end]!.number <= entry.end) end += 1;
+    if (end === offset || shots[end - 1]?.number !== entry.end) return null;
+    const groupShots = shots.slice(offset, end);
+    const duration = groupShots.reduce((sum, shot) => sum + shot.duration, 0);
+    if (groupShots.length > maxGroupedShots || duration < minVideoTaskSeconds || duration > maxVideoTaskSeconds) return null;
+    groups.push({ key: entry.key, shots: groupShots, duration });
+    offset = end;
+  }
+  return offset === shots.length ? groups : null;
 }
 
 function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress, preferredShots: number) {
@@ -373,11 +405,26 @@ function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]
     return best;
   };
 
+  const reachable = new Set<number>([0]);
+  for (let start = 0; start < shots.length; start++) {
+    if (!reachable.has(start)) continue;
+    let totalDuration = 0;
+    let hasCandidate = false;
+    for (let end = start; end < shots.length && end - start < maxGroupedShots; end += 1) {
+      totalDuration += shots[end]!.duration;
+      if (totalDuration > maxVideoTaskSeconds) break;
+      if (totalDuration < minVideoTaskSeconds) continue;
+      hasCandidate = true;
+      reachable.add(end + 1);
+    }
+    if (!hasCandidate) throw new Error(`无法从第 ${shots[start]!.number} 镜开始组成 5-12 秒视频任务；请检查该镜及其相邻镜头的时长`);
+  }
+
   const groups: ShotGroup[] = [];
   let offset = 0;
   while (offset < shots.length) {
     const plan = solve(offset);
-    if (!plan) throw new Error(`无法从第 ${shots[offset]!.number} 镜开始组成 5-12 秒视频任务；请检查镜头时长或参考图数量`);
+    if (!plan) throw new Error(`第 ${shots[offset]!.number} 镜附近无法形成完整的 5-12 秒相邻镜头分组；请检查镜头时长`);
     const groupShots = shots.slice(offset, plan.next);
     const duration = groupShots.reduce((sum, shot) => sum + shot.duration, 0);
     const start = groupShots[0]!.number;
@@ -466,7 +513,9 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     const orderedShots = [...episode.shots].sort((left, right) => left.number - right.number);
 
     // ACT: imageReferences 直接消费 2K 角色/场景/道具多参，不生成分镜图、首帧图或首尾帧图。
-    const shotGroups: ShotGroup[] = groupEpisodeShots(plan, orderedShots, progress, config.shotsPerVideoTask);
+    // ACT: 已有完整视频分组优先复用，避免参考图上限或分组算法调整后重新生成已完成剧集。
+    const shotGroups: ShotGroup[] = existingEpisodeGroups(orderedShots, episodeProgress)
+      ?? groupEpisodeShots(plan, orderedShots, progress, config.shotsPerVideoTask);
     const groupPaths = new Map<string, string>();
     await mapConcurrent(shotGroups, config.concurrency, async group => {
       const existing = episodeProgress.videos?.[group.key];
