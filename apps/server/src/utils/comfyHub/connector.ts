@@ -166,8 +166,16 @@ export async function verifyWorkflow(instance: RuntimeComfyInstance, workflow: R
 }
 
 export async function submitWorkflow(instance: RuntimeComfyInstance, workflow: RuntimeComfyWorkflow, prompt: Record<string, unknown>) {
+  const body: Record<string, unknown> = { prompt, client_id: `solodrama-${randomUUID()}` };
+  if (workflow.format === "ui" && workflow.sourceWorkflow) {
+    try {
+      body.extra_data = { extra_pnginfo: { workflow: JSON.parse(workflow.sourceWorkflow), prompt } };
+    } catch {
+      // ACT: 源工作流损坏时仍允许执行 API prompt，但历史任务只能回看 API 工作流。
+    }
+  }
   const response = await request(instance, "prompt", {
-    method: "POST", body: JSON.stringify({ prompt, client_id: `solodrama-${randomUUID()}` }),
+    method: "POST", body: JSON.stringify(body),
   });
   if (!response.ok) {
     const detail = (await response.text().catch(() => "")).trim().slice(0, 4000);

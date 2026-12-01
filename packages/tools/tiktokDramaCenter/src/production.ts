@@ -29,7 +29,7 @@ const referenceLongEdge = 2048;
 const native2kAttempts = 3;
 const videoGroupVersion = 1;
 const minVideoTaskSeconds = 5;
-const maxVideoTaskSeconds = 12;
+const maxVideoTaskSeconds = 8;
 const maxGroupedShots = 5;
 const maxVideoReferences = 6;
 type ImageAspectPreset = { ratio: "1:1" | "16:9" | "9:16"; size: string; label: string };
@@ -298,13 +298,15 @@ async function runMediaTask(context: ToolContext, mediaType: "image" | "video" |
       } catch (error) {
         if (signal?.aborted) throw error;
         const mediaError = error as { notSubmitted?: boolean; cancelled?: boolean } | null;
-        if (task && (mediaError?.notSubmitted === true || mediaError?.cancelled === true)) {
-          // ACT: 预提交失败和明确取消都是已知终态，可以换新 taskId；unknown/interrupted 任务永远保留原 taskId。
+        const message = error instanceof Error ? error.message : String(error);
+        const outOfMemory = /out.?of.?memory|allocation on device/i.test(message);
+        if (task && (mediaError?.notSubmitted === true || mediaError?.cancelled === true || outOfMemory)) {
+          // ACT: 预提交失败、明确取消和 OOM 都是已知失败终态，可以换新 taskId；OOM 后由 ComfyUI 卸模型，短暂等待再提交短任务。
           delete task.progress.tasks![task.key];
           await task.save();
+          if (outOfMemory) await Bun.sleep(5000);
         } else {
           const label = task?.key ?? mediaType;
-          const message = error instanceof Error ? error.message : String(error);
           throw new Error(`${label} taskId=${existing.taskId}：${message}`, { cause: error });
         }
       }
@@ -357,26 +359,29 @@ function shotGroupPenalty(shotCount: number, preferredShots: number) {
   return 2 + Math.max(0, shotCount - 4);
 }
 
-function existingEpisodeGroups(shots: DramaPlan["episodes"][number]["shots"], episodeProgress: DramaProgress["episodes"][string]) {
+function existingEpisodeGroups(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress, episodeProgress: DramaProgress["episodes"][string], preferredShots: number) {
   const entries = Object.keys(episodeProgress.videos ?? {}).flatMap(key => {
     const match = /^(\d+)-(\d+)$/.exec(key);
     return match ? [{ key, start: Number(match[1]), end: Number(match[2]) }] : [];
   }).sort((left, right) => left.start - right.start);
-  if (!entries.length) return null;
+  if (!entries.length) return groupEpisodeShots(plan, shots, progress, preferredShots);
+
+  const indexByNumber = new Map(shots.map((shot, index) => [shot.number, index]));
   const groups: ShotGroup[] = [];
   let offset = 0;
   for (const entry of entries) {
-    if (shots[offset]?.number !== entry.start) return null;
-    let end = offset;
-    while (end < shots.length && shots[end]!.number <= entry.end) end += 1;
-    if (end === offset || shots[end - 1]?.number !== entry.end) return null;
-    const groupShots = shots.slice(offset, end);
+    const start = indexByNumber.get(entry.start);
+    const end = indexByNumber.get(entry.end);
+    if (start === undefined || end === undefined || start < offset || end < start) return groupEpisodeShots(plan, shots, progress, preferredShots);
+    if (start > offset) groups.push(...groupEpisodeShots(plan, shots.slice(offset, start), progress, preferredShots));
+    const groupShots = shots.slice(start, end + 1);
     const duration = groupShots.reduce((sum, shot) => sum + shot.duration, 0);
-    if (groupShots.length > maxGroupedShots || duration < minVideoTaskSeconds || duration > maxVideoTaskSeconds) return null;
+    if (groupShots.length > maxGroupedShots || duration < minVideoTaskSeconds) return groupEpisodeShots(plan, shots, progress, preferredShots);
     groups.push({ key: entry.key, shots: groupShots, duration });
-    offset = end;
+    offset = end + 1;
   }
-  return offset === shots.length ? groups : null;
+  if (offset < shots.length) groups.push(...groupEpisodeShots(plan, shots.slice(offset), progress, preferredShots));
+  return groups;
 }
 
 function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress, preferredShots: number) {
@@ -507,6 +512,8 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
 
   for (const episode of plan.episodes) {
     signal?.throwIfAborted();
+    // ACT: 每集开始重新标记生成阶段，避免上一集 assembling 状态覆盖下一集的实际执行状态。
+    await onStage("generating");
     const episodeKey = String(episode.number);
     const episodeProgress = progress.episodes[episodeKey] ?? { shots: {} };
     progress.episodes[episodeKey] = episodeProgress;
@@ -514,8 +521,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
 
     // ACT: imageReferences 直接消费 2K 角色/场景/道具多参，不生成分镜图、首帧图或首尾帧图。
     // ACT: 已有完整视频分组优先复用，避免参考图上限或分组算法调整后重新生成已完成剧集。
-    const shotGroups: ShotGroup[] = existingEpisodeGroups(orderedShots, episodeProgress)
-      ?? groupEpisodeShots(plan, orderedShots, progress, config.shotsPerVideoTask);
+    const shotGroups: ShotGroup[] = existingEpisodeGroups(plan, orderedShots, progress, episodeProgress, config.shotsPerVideoTask);
     const groupPaths = new Map<string, string>();
     await mapConcurrent(shotGroups, config.concurrency, async group => {
       const existing = episodeProgress.videos?.[group.key];

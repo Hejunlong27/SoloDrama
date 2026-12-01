@@ -71,6 +71,34 @@ export async function writeDramaDocuments(context: ToolContext, directory: strin
   await writeText(context, pathJoin(directory, "08-合规/README.md"), `# 08-合规\n\n- AI 生成披露：${plan.aigcDisclosure}\n- 发布前必须人工复核内容、版权、字幕和平台规则。\n`);
 }
 
+async function runBaiduUpload(localRoot: string, remotePath: string, signal?: AbortSignal) {
+  const command = process.env.SOLODRAMA_BAIDU_BIN?.trim() || "/root/.local/bin/bdpan";
+  const child = Bun.spawn([command, "--json", "--no-check-update", "upload", localRoot, remotePath], {
+    stdout: "pipe", stderr: "pipe", ...(signal ? { signal } : {}),
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+  ]);
+  return { stdout, stderr, exitCode };
+}
+
+export async function archiveDramaRelease(context: ToolContext, directory: string, archiveName: string, signal?: AbortSignal) {
+  const remoteRoot = process.env.SOLODRAMA_BAIDU_REMOTE_ROOT?.trim().replace(/^\/+|\/+$/g, "");
+  if (!remoteRoot) throw new Error("未配置 SOLODRAMA_BAIDU_REMOTE_ROOT，无法归档到百度网盘");
+  const localRoot = await context.resolvePath(directory, true);
+  const remotePath = `${remoteRoot}/${archiveName}`;
+  let lastDetail = "";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { stdout, stderr, exitCode } = await runBaiduUpload(localRoot, remotePath, signal);
+    if (exitCode === 0) return { remotePath, uploadedAt: Date.now(), output: stdout.trim().slice(0, 4000) };
+    lastDetail = [stdout, stderr].filter(Boolean).join("\n").trim().slice(0, 4000);
+    const retryable = /context deadline exceeded|connection reset|timeout|temporar/i.test(lastDetail) && !/勿重复上传/.test(lastDetail);
+    if (!retryable || attempt === 1) break;
+    await Bun.sleep(5000);
+  }
+  throw new Error(`百度网盘上传失败：${lastDetail || "bdpan 未返回错误信息"}`);
+}
+
 export async function packageDramaRelease(context: ToolContext, directory: string, plan: DramaPlan, config: BatchConfig, progress: DramaProgress, signal?: AbortSignal) {
   const releaseRoot = pathJoin(directory, "09-发行");
   const rightsRoot = pathJoin(releaseRoot, "版权资料");

@@ -9,7 +9,7 @@ import { applyThemeSkillRules } from "./themeSkillRules";
 import { dramaPlanSchema, dramaEpisodeSchema, batchConfigSchema, videoModeSchema, languageSchema, type BatchState, type DramaPlan } from "./types";
 import { clearDramaTask, ensureDramaStructure, generateDramaMedia, loadProgress, resetDramaAssets, resetDramaMediaProgress, resolveMediaModel } from "./production";
 import { syncDramaToWorkbench } from "./workbenchSync";
-import { packageDramaRelease, writeDramaDocuments } from "./release";
+import { archiveDramaRelease, packageDramaRelease, writeDramaDocuments } from "./release";
 
 const configSchema = z.strictObject({
   defaultOutputDirectory: z.string().trim().min(1).max(4096).default("tiktokDramaCenter"),
@@ -401,6 +401,16 @@ const plugin: ToolPlugin = {
 export default plugin;
 
 
+function archiveFolderName(index: number, title: string, state: BatchState) {
+  const delivered = state.dramas.filter(item => item.deliveredAt).sort((left, right) => left.deliveredAt! - right.deliveredAt!)[0];
+  const anchor = delivered?.deliveredAt ?? Date.now();
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", month: "2-digit", day: "2-digit" }).formatToParts(new Date(anchor));
+  const month = parts.find(part => part.type === "month")?.value ?? "01";
+  const day = parts.find(part => part.type === "day")?.value ?? "01";
+  const safeTitle = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim() || `drama-${index}`;
+  return `${month}${day}${String(index).padStart(2, "0")}-${safeTitle}`;
+}
+
 function createProductionTools(context: ToolContext, defaults: z.infer<typeof configSchema>): ToolDefinition[] {
   return [{
     name: "getTikTokDramaPlan",
@@ -576,6 +586,8 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
         });
         stage = "package-release";
         const release = await packageDramaRelease(context, job.directory, plan, state.config, result.progress, activeSignal);
+        stage = "archive-release";
+        const archive = await archiveDramaRelease(context, job.directory, archiveFolderName(job.index, plan.title, state), activeSignal);
         await syncDramaToWorkbench(context, job, plan, state.config, result.progress);
         state = await editBatchState(context, next => {
           const current = next.dramas.find(item => item.index === job.index)!;
@@ -586,7 +598,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
           next.status = next.dramas.every(item => item.status === "delivered") ? "completed" : "running";
         });
         const delivered = state.dramas.find(item => item.index === job.index)!;
-        return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: delivered.index, title: delivered.title, status: delivered.status, release }, null, 2) }], details: { job: delivered, release } };
+        return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: delivered.index, title: delivered.title, status: delivered.status, release, archive }, null, 2) }], details: { job: delivered, release, archive } };
       } catch (error) {
         const aborted = activeSignal.aborted;
         const message = error instanceof Error ? error.message : String(error);
