@@ -7,6 +7,8 @@ export const SUBTITLE_MIN_GAP_SECONDS = 0.22;
 export const SUBTITLE_MAX_COVERAGE = 0.82;
 export const SUBTITLE_MAX_LINE_CHARS = 30;
 export const SUBTITLE_MAX_LINES = 2;
+const maxAlignedCueSeconds = 10;
+const maxAlignedSpeechGapSeconds = 0.8;
 
 function roundTime(value: number) {
   return Number(Math.max(0, value).toFixed(3));
@@ -128,6 +130,10 @@ function groupSpeechRanges(ranges: TimeRange[], weights: number[]) {
     let duration = 0;
     while (cursor < ranges.length && group.length < maxTake && remainingRanges - group.length > remainingCues - 1) {
       const next = ranges[cursor]!;
+      const previousEnd = group.at(-1)?.end;
+      const groupStart = group[0]?.start;
+      if (previousEnd !== undefined && groupStart !== undefined
+        && (next.start - previousEnd > maxAlignedSpeechGapSeconds || next.end - groupStart > maxAlignedCueSeconds)) break;
       group.push(next);
       cursor += 1;
       duration += next.end - next.start;
@@ -170,9 +176,14 @@ export function alignCuesToSpeech(planned: SubtitleCue[], speechRanges: TimeRang
   }
   const groups = groupSpeechRanges(speechRanges, captions.map(cue => Math.max(4, cue.text.length)));
   if (groups.length !== captions.length) return applySubtitleGaps(captions);
-  const aligned = applySubtitleGaps(captions.map((cue, index) => alignCueTextToRanges(cue.text, groups[index]!)));
-  const coverage = aligned.reduce((sum, cue) => sum + cue.end - cue.start, 0) / Math.max(0.1, totalDuration);
-  return coverage > 0.92 ? applySubtitleGaps(captions) : aligned;
+  const aligned = applySubtitleGaps(captions.map((cue, index) => alignCueTextToRanges(cue.text, groups[index]!))).map(cue => {
+    const minimumSeconds = Math.min(2.4, Math.max(0.9, cue.text.length / 14));
+    const duration = cue.end - cue.start;
+    return duration >= minimumSeconds ? cue : { ...cue, end: roundTime(Math.min(totalDuration, cue.end + minimumSeconds - duration)) };
+  });
+  const readable = applySubtitleGaps(aligned);
+  const coverage = readable.reduce((sum, cue) => sum + cue.end - cue.start, 0) / Math.max(0.1, totalDuration);
+  return coverage > 0.92 ? applySubtitleGaps(captions) : readable;
 }
 
 export function srtTime(seconds: number) {
