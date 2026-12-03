@@ -563,7 +563,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
       delete episodeProgress.postprocessVersion;
       await saveProgress(context, job.directory, progress);
     }
-    await writeEpisodeSrt(context, config, episode, srtPath);
+    await writeEpisodeSrt(context, config, episode, srtPath, undefined, shotGroups.map(group => group.key));
     if (stalePostprocess || !episodeProgress.upscaledPath || !await exists(context, upscaledPath)) {
       const generated = await upscaleVideoWithRtxVsr(context, config, rtxUpscaler, episodeProgress.basePath ?? basePath,
         pathJoin(episodeDir, "rtx"), signal, nextInstance(), mediaTask(`episodes:${episode.number}:rtxVsr`));

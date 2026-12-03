@@ -2,7 +2,7 @@ import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaEpisode } from "./types";
-import { alignFirstVersionCuesToAsr, applySubtitleGaps, capSubtitleCoverage, firstVersionSubtitleCues, makeAssFromSrt, makeSrt, parseSrt, SUBTITLE_MAX_COVERAGE, subtitleAudit, subtitleMetrics, type AsrWord } from "./subtitles";
+import { alignFirstVersionCuesToAsr, applySubtitleGaps, capSubtitleCoverage, firstVersionSubtitleCues, makeAssFromSrt, makeSrt, parseSrt, SUBTITLE_MAX_COVERAGE, subtitleAudit, subtitleGroupWindows, subtitleMetrics, type AsrWord } from "./subtitles";
 export type EpisodeClip = { path: string; shotNumbers: number[] };
 const minContentCropPixels = 2;
 
@@ -116,11 +116,12 @@ function contentCropFilter(crop: ContentCrop) {
   return crop.applied ? `crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}` : undefined;
 }
 
-export async function writeEpisodeSrt(context: ToolContext, config: BatchConfig, episode: DramaEpisode, srtPath: string, asrWords?: AsrWord[]) {
+export async function writeEpisodeSrt(context: ToolContext, config: BatchConfig, episode: DramaEpisode, srtPath: string, asrWords?: AsrWord[], groupKeys?: string[]) {
   const subtitlePath = await context.resolvePath(srtPath);
   await context.files.mkdir(dirname(subtitlePath), true);
   const raw = firstVersionSubtitleCues(episode, config.episodeSeconds);
-  const alignment = asrWords?.length ? alignFirstVersionCuesToAsr(raw, asrWords, config.episodeSeconds) : { cues: raw, matches: [] };
+  const groups = subtitleGroupWindows(episode, config.episodeSeconds, groupKeys);
+  const alignment = asrWords?.length ? alignFirstVersionCuesToAsr(raw, asrWords, config.episodeSeconds, groups) : { cues: raw, matches: [] };
   const cues = capSubtitleCoverage(alignment.cues, config.episodeSeconds);
   const srt = makeSrt(cues);
   await writeAtomic(subtitlePath, srt);
@@ -132,6 +133,7 @@ export async function writeEpisodeSrt(context: ToolContext, config: BatchConfig,
     asrWordCount: asrWords?.length ?? 0,
     asrMatchCount: alignment.matches.length - fallbackCount,
     asrFallbackCount: fallbackCount,
+    groupCount: groups.length,
     coverageLimitApplied: rawCoverage > SUBTITLE_MAX_COVERAGE,
     ...subtitleAudit(parseSrt(srt), config.episodeSeconds),
   };

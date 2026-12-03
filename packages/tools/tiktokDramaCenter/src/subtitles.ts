@@ -116,6 +116,27 @@ export function parseSpeechRangesFromSilence(stderr: string, totalDuration: numb
   return merged;
 }
 
+export type SubtitleGroupWindow = { key: string; start: number; end: number };
+
+export function subtitleGroupWindows(episode: DramaEpisode, targetSeconds: number, groupKeys?: string[]): SubtitleGroupWindow[] {
+  const durations = normalizedDurations(episode, targetSeconds);
+  let cursor = 0;
+  const shotWindows = new Map<number, { start: number; end: number }>();
+  for (const [index, shot] of episode.shots.entries()) {
+    const duration = durations[index] ?? 0;
+    shotWindows.set(shot.number, { start: cursor, end: cursor + duration });
+    cursor += duration;
+  }
+  const groups = (groupKeys ?? []).flatMap(key => {
+    const match = /^(\d+)-(\d+)$/.exec(key);
+    if (!match) return [];
+    const start = shotWindows.get(Number(match[1]));
+    const end = shotWindows.get(Number(match[2]));
+    return start && end ? [{ key, start: roundTime(start.start), end: roundTime(end.end) }] : [];
+  }).sort((left, right) => left.start - right.start);
+  return groups.length ? groups : [{ key: 'episode', start: 0, end: roundTime(targetSeconds) }];
+}
+
 export function firstVersionSubtitleCues(episode: DramaEpisode, targetSeconds: number): SubtitleCue[] {
   const durations = normalizedDurations(episode, targetSeconds);
   const cues: SubtitleCue[] = [];
@@ -234,6 +255,9 @@ export type SubtitleMatch = {
   startShift: number | null;
   fallback: boolean;
   fallbackShift?: number;
+  groupKey: string;
+  groupStart: number;
+  groupEnd: number;
 };
 
 export type FirstVersionAsrAlignment = {
@@ -241,25 +265,32 @@ export type FirstVersionAsrAlignment = {
   matches: SubtitleMatch[];
 };
 
-export function alignFirstVersionCuesToAsr(planned: SubtitleCue[], words: AsrWord[], totalDuration: number): FirstVersionAsrAlignment {
+export function alignFirstVersionCuesToAsr(planned: SubtitleCue[], words: AsrWord[], totalDuration: number, groups: SubtitleGroupWindow[] = [{ key: "episode", start: 0, end: totalDuration }]): FirstVersionAsrAlignment {
   const validWords = words.filter(word => Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start);
   let previousEndIndex = 0;
+  let previousGroupKey = "";
   const cues: SubtitleCue[] = [];
   const matches: SubtitleMatch[] = [];
   for (const cue of planned) {
+    const group = groups.find(item => cue.start >= item.start - 0.01 && cue.start < item.end - 0.01) ?? groups.at(-1)!;
+    if (group.key !== previousGroupKey) {
+      previousEndIndex = 0;
+      previousGroupKey = group.key;
+    }
     const query = tokenize(cue.text);
     let best: { start: number; end: number; similarity: number; matchedTokens: number; score: number } | undefined;
     if (query.length && validWords.length) {
       const searchStart = query.length <= 2 ? 0 : Math.max(0, previousEndIndex);
       for (let startIndex = searchStart; startIndex < validWords.length; startIndex += 1) {
-        if (validWords[startIndex]!.end < cue.start - 3.5) continue;
-        if (validWords[startIndex]!.start > cue.end + 4.5) break;
+        if (validWords[startIndex]!.end < Math.max(group.start, cue.start - 3.5)) continue;
+        if (validWords[startIndex]!.start > Math.min(group.end, cue.end + 4.5)) break;
         const minLength = Math.max(1, query.length - 3);
         const maxLength = Math.min(validWords.length - startIndex, query.length + 8);
         for (let length = minLength; length <= maxLength; length += 1) {
           const candidateWords = validWords.slice(startIndex, startIndex + length);
           const candidateStart = candidateWords[0]!.start;
           const candidateEnd = candidateWords.at(-1)!.end;
+          if (candidateStart < group.start - 0.25 || candidateEnd > group.end + 0.25) continue;
           if (candidateEnd <= candidateStart || candidateEnd - candidateStart > 12) continue;
           const candidateTokens = candidateWords.flatMap(word => tokenize(word.text));
           if (!candidateTokens.length) continue;
@@ -276,7 +307,7 @@ export function alignFirstVersionCuesToAsr(planned: SubtitleCue[], words: AsrWor
     }
     if (!best) {
       cues.push(cue);
-      matches.push({ text: cue.text, plannedStart: cue.start, plannedEnd: cue.end, matchedStart: null, matchedEnd: null, similarity: 0, matchedTokens: 0, startShift: null, fallback: true });
+      matches.push({ text: cue.text, plannedStart: cue.start, plannedEnd: cue.end, matchedStart: null, matchedEnd: null, similarity: 0, matchedTokens: 0, startShift: null, fallback: true, groupKey: group.key, groupStart: group.start, groupEnd: group.end });
       continue;
     }
     const matchedWords = validWords.slice(best.start, best.end);
@@ -285,14 +316,13 @@ export function alignFirstVersionCuesToAsr(planned: SubtitleCue[], words: AsrWor
     const startShift = Math.abs(start - cue.start);
     if (startShift > (query.length <= 2 ? 6 : 4) || end <= start) {
       cues.push(cue);
-      matches.push({ text: cue.text, plannedStart: cue.start, plannedEnd: cue.end, matchedStart: null, matchedEnd: null, similarity: best.similarity, matchedTokens: best.matchedTokens, startShift, fallback: true });
+      matches.push({ text: cue.text, plannedStart: cue.start, plannedEnd: cue.end, matchedStart: null, matchedEnd: null, similarity: best.similarity, matchedTokens: best.matchedTokens, startShift, fallback: true, groupKey: group.key, groupStart: group.start, groupEnd: group.end });
       continue;
     }
     previousEndIndex = best.end;
     cues.push({ ...cue, start: roundTime(start), end: roundTime(end) });
-    matches.push({ text: cue.text, plannedStart: cue.start, plannedEnd: cue.end, matchedStart: roundTime(start), matchedEnd: roundTime(end), similarity: Number(best.similarity.toFixed(3)), matchedTokens: best.matchedTokens, startShift: Number(startShift.toFixed(3)), fallback: false });
+    matches.push({ text: cue.text, plannedStart: cue.start, plannedEnd: cue.end, matchedStart: roundTime(start), matchedEnd: roundTime(end), similarity: Number(best.similarity.toFixed(3)), matchedTokens: best.matchedTokens, startShift: Number(startShift.toFixed(3)), fallback: false, groupKey: group.key, groupStart: group.start, groupEnd: group.end });
   }
-  const matchedShifts = matches.flatMap(item => item.matchedStart === null || item.startShift === null ? [] : [item.startShift]);
   for (let index = 0; index < matches.length; index += 1) {
     const match = matches[index]!;
     if (!match.fallback) continue;
@@ -301,30 +331,39 @@ export function alignFirstVersionCuesToAsr(planned: SubtitleCue[], words: AsrWor
     let previousDistance = Number.POSITIVE_INFINITY;
     let nextDistance = Number.POSITIVE_INFINITY;
     for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-      if (matches[cursor]!.startShift !== null) {
+      if (matches[cursor]!.groupKey === match.groupKey && matches[cursor]!.startShift !== null) {
         previousShift = matches[cursor]!.startShift!;
         previousDistance = index - cursor;
         break;
       }
     }
     for (let cursor = index + 1; cursor < matches.length; cursor += 1) {
-      if (matches[cursor]!.startShift !== null) {
+      if (matches[cursor]!.groupKey === match.groupKey && matches[cursor]!.startShift !== null) {
         nextShift = matches[cursor]!.startShift!;
         nextDistance = cursor - index;
         break;
       }
     }
+    const groupMatchedShifts = matches.filter(item => item.groupKey === match.groupKey && item.startShift !== null).map(item => item.startShift!);
     const fallbackShift = previousShift === undefined
-      ? nextShift ?? (matchedShifts.length ? matchedShifts[Math.floor(matchedShifts.length / 2)]! : 0)
+      ? nextShift ?? (groupMatchedShifts.length ? groupMatchedShifts[Math.floor(groupMatchedShifts.length / 2)]! : 0)
       : nextShift === undefined
         ? previousShift
         : (previousShift * nextDistance + nextShift * previousDistance) / (previousDistance + nextDistance);
-    const shift = Math.max(-4, Math.min(4, fallbackShift));
     const cue = cues[index]!;
+    const groupFirstWord = validWords.find(word => word.start >= match.groupStart - 0.2 && word.end <= match.groupEnd + 0.2);
+    if (previousShift === undefined && nextShift === undefined && groupFirstWord) {
+      const start = Math.max(0, groupFirstWord.start - 0.04);
+      const duration = Math.max(0.8, Math.min(8, cue.end - cue.start));
+      cues[index] = { ...cue, start: roundTime(start), end: roundTime(Math.min(match.groupEnd, start + duration)) };
+      match.fallbackShift = Number((start - cue.start).toFixed(3));
+      continue;
+    }
+    const shift = Math.max(-4, Math.min(4, fallbackShift));
     cues[index] = {
       ...cue,
-      start: roundTime(Math.max(0, cue.start + shift)),
-      end: roundTime(Math.min(totalDuration, cue.end + shift)),
+      start: roundTime(Math.max(match.groupStart, cue.start + shift)),
+      end: roundTime(Math.min(match.groupEnd, cue.end + shift)),
     };
     match.fallbackShift = Number(shift.toFixed(3));
   }
