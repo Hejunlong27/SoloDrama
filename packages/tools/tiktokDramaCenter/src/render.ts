@@ -2,7 +2,7 @@ import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaEpisode } from "./types";
-import { applySubtitleGaps, capSubtitleCoverage, correctFirstVersionCuesWithAsr, firstVersionSubtitleCues, makeAssFromSrt, makeSrt, parseSrt, SUBTITLE_MAX_COVERAGE, subtitleAudit, subtitleMetrics, type AsrWord } from "./subtitles";
+import { alignFirstVersionCuesToAsr, applySubtitleGaps, capSubtitleCoverage, firstVersionSubtitleCues, makeAssFromSrt, makeSrt, parseSrt, SUBTITLE_MAX_COVERAGE, subtitleAudit, subtitleMetrics, type AsrWord } from "./subtitles";
 export type EpisodeClip = { path: string; shotNumbers: number[] };
 const minContentCropPixels = 2;
 
@@ -120,19 +120,23 @@ export async function writeEpisodeSrt(context: ToolContext, config: BatchConfig,
   const subtitlePath = await context.resolvePath(srtPath);
   await context.files.mkdir(dirname(subtitlePath), true);
   const raw = firstVersionSubtitleCues(episode, config.episodeSeconds);
-  const corrected = asrWords?.length ? correctFirstVersionCuesWithAsr(raw, asrWords, config.episodeSeconds) : raw;
-  const cues = capSubtitleCoverage(corrected, config.episodeSeconds);
+  const alignment = asrWords?.length ? alignFirstVersionCuesToAsr(raw, asrWords, config.episodeSeconds) : { cues: raw, matches: [] };
+  const cues = capSubtitleCoverage(alignment.cues, config.episodeSeconds);
   const srt = makeSrt(cues);
   await writeAtomic(subtitlePath, srt);
-  const rawCoverage = corrected.reduce((sum, cue) => sum + cue.end - cue.start, 0) / Math.max(0.1, config.episodeSeconds);
+  const rawCoverage = alignment.cues.reduce((sum, cue) => sum + cue.end - cue.start, 0) / Math.max(0.1, config.episodeSeconds);
+  const fallbackCount = alignment.matches.filter(item => item.fallback).length;
   const audit = {
-    source: asrWords?.length ? "first-version-local-asr-correction" : "first-version-shot-timeline",
+    source: asrWords?.length ? "first-version-local-audio-match" : "first-version-shot-timeline",
     totalDuration: config.episodeSeconds,
     asrWordCount: asrWords?.length ?? 0,
+    asrMatchCount: alignment.matches.length - fallbackCount,
+    asrFallbackCount: fallbackCount,
     coverageLimitApplied: rawCoverage > SUBTITLE_MAX_COVERAGE,
     ...subtitleAudit(parseSrt(srt), config.episodeSeconds),
   };
   await writeAtomic(`${subtitlePath}.audit.json`, `${JSON.stringify(audit, null, 2)}\n`);
+  if (alignment.matches.length) await writeAtomic(`${subtitlePath}.asr-match.json`, `${JSON.stringify({ matches: alignment.matches }, null, 2)}\n`);
   return srtPath.replaceAll("\\", "/");
 }
 
