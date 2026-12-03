@@ -4,6 +4,7 @@ import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaEpisode } from "./types";
 import { alignCuesToSpeech, applySubtitleGaps, makeAssFromSrt, makeSrt, parseSpeechRangesFromSilence, parseSrt, plannedSubtitleCues, SUBTITLE_MAX_COVERAGE, subtitleAudit } from "./subtitles";
 export type EpisodeClip = { path: string; shotNumbers: number[] };
+const minContentCropPixels = 2;
 
 function escapeFilterPath(path: string) {
   return path.replaceAll("\\", "/").replaceAll(":", "\\:").replaceAll("'", "\\'");
@@ -103,8 +104,8 @@ async function detectContentCrop(context: ToolContext, absolutePath: string, sig
   const valid = Number.isFinite(width) && Number.isFinite(height) && Number.isFinite(x) && Number.isFinite(y)
     && width >= 2 && height >= 2 && x >= 0 && y >= 0 && x + width <= media.width && y + height <= media.height;
   const areaRatio = valid ? (width * height) / (media.width * media.height) : 0;
-  const removesHorizontal = media.width - width >= 16;
-  const removesVertical = media.height - height >= 16;
+  const removesHorizontal = media.width - width >= minContentCropPixels;
+  const removesVertical = media.height - height >= minContentCropPixels;
   const applied = valid && areaRatio >= 0.65 && width / media.width >= 0.7 && height / media.height >= 0.7
     && (removesHorizontal || removesVertical);
   return { width: applied ? width : media.width, height: applied ? height : media.height, x: applied ? x : 0, y: applied ? y : 0,
