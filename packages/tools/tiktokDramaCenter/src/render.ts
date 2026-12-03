@@ -2,7 +2,7 @@ import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaEpisode } from "./types";
-import { alignCuesToSpeech, applySubtitleGaps, makeAssFromSrt, makeSrt, parseSpeechRangesFromSilence, parseSrt, plannedSubtitleCues, SUBTITLE_MAX_COVERAGE, subtitleAudit } from "./subtitles";
+import { alignPlannedCuesToAsrWords, applySubtitleGaps, capSubtitleCoverage, makeAssFromSrt, makeSrt, parseSrt, plannedSubtitleCues, SUBTITLE_MAX_COVERAGE, subtitleAudit, subtitleMetrics, type AsrWord } from "./subtitles";
 export type EpisodeClip = { path: string; shotNumbers: number[] };
 const minContentCropPixels = 2;
 
@@ -116,46 +116,23 @@ function contentCropFilter(crop: ContentCrop) {
   return crop.applied ? `crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}` : undefined;
 }
 
-async function detectSpeechRanges(context: ToolContext, audioPath: string, duration: number, signal?: AbortSignal) {
-  const nullOutput = await context.resolvePath(`.solodrama/tiktokDramaCenter/tmp/${crypto.randomUUID()}-vad.log`);
-  const stderr: string[] = [];
-  let failure: Error | undefined;
-  await context.executeFfmpeg({
-    directory: context.cwd,
-    requestId: crypto.randomUUID(),
-    options: { cwd: context.cwd },
-    calls: [
-      { method: "input", args: [audioPath] },
-      { method: "audioFilters", args: ["highpass=f=120,lowpass=f=4000,silencedetect=noise=-30dB:d=0.22"] },
-      { method: "outputOptions", args: ["-f", "null"] },
-      { method: "output", args: [nullOutput] },
-    ],
-    operation: { method: "run", args: [] },
-  }, event => {
-    if (event.event === "stderr") stderr.push(String(event.args[0] ?? ""));
-    else if (event.event === "end") stderr.push(String(event.args[1] ?? ""));
-    else if (event.event === "error") failure = event.args[0] as Error;
-  }, signal);
-  await context.files.remove(nullOutput).catch(() => {});
-  return failure ? [] : parseSpeechRangesFromSilence(stderr.join("\n"), duration);
-}
-
-export async function writeEpisodeSrt(context: ToolContext, config: BatchConfig, episode: DramaEpisode, srtPath: string, audioPath?: string, signal?: AbortSignal) {
+export async function writeEpisodeSrt(context: ToolContext, config: BatchConfig, episode: DramaEpisode, srtPath: string, audioPath?: string, signal?: AbortSignal, asrWords?: AsrWord[]) {
   const subtitlePath = await context.resolvePath(srtPath);
   await context.files.mkdir(dirname(subtitlePath), true);
   const planned = plannedSubtitleCues(episode, config.episodeSeconds);
   const media = audioPath ? await probeMedia(context, await context.resolvePath(audioPath, true), signal) : undefined;
-  const speechRanges = media?.hasAudio && Number.isFinite(media.duration) && media.duration > 0
-    ? await detectSpeechRanges(context, await context.resolvePath(audioPath!, true), media.duration, signal)
-    : [];
-  const cues = alignCuesToSpeech(planned, speechRanges, media?.duration ?? config.episodeSeconds);
+  const totalDuration = media?.duration ?? config.episodeSeconds;
+  const aligned = asrWords?.length ? alignPlannedCuesToAsrWords(planned, asrWords, totalDuration) : planned;
+  const cues = capSubtitleCoverage(aligned, totalDuration);
   const srt = makeSrt(cues);
   await writeAtomic(subtitlePath, srt);
+  const rawCoverage = aligned.reduce((sum, cue) => sum + cue.end - cue.start, 0) / Math.max(0.1, totalDuration);
   const audit = {
-    source: media?.hasAudio ? "audio-aligned" : "planned-fallback",
-    totalDuration: media?.duration ?? config.episodeSeconds,
-    speechRanges,
-    ...subtitleAudit(parseSrt(srt), media?.duration ?? config.episodeSeconds),
+    source: asrWords?.length ? "asr-word-aligned" : "planned-timeline",
+    totalDuration,
+    asrWordCount: asrWords?.length ?? 0,
+    coverageLimitApplied: rawCoverage > SUBTITLE_MAX_COVERAGE,
+    ...subtitleAudit(parseSrt(srt), totalDuration),
   };
   await writeAtomic(`${subtitlePath}.audit.json`, `${JSON.stringify(audit, null, 2)}\n`);
   return srtPath.replaceAll("\\", "/");
@@ -335,8 +312,8 @@ export async function burnEpisodeSubtitles(context: ToolContext, config: BatchCo
     width: finalMedia.width,
     height: finalMedia.height,
     duration: finalMedia.duration,
-    safeMarginPixels: Math.max(24, Math.min(96, Math.round(64 * Math.max(240, Math.min(finalMedia.width, finalMedia.height)) / 1080))),
-    fontPixels: Math.max(32, Math.min(96, Math.round(64 * Math.max(240, Math.min(finalMedia.width, finalMedia.height)) / 1080))),
+    ...subtitleMetrics(finalMedia.width, finalMedia.height),
+    subtitleBottomPercent: Number((((finalMedia.height - subtitleMetrics(finalMedia.width, finalMedia.height).verticalMargin) / finalMedia.height) * 100).toFixed(2)),
     sourceCrop,
     correctionCrop,
     finalCrop,

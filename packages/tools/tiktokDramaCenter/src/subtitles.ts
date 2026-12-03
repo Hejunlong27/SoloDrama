@@ -186,6 +186,85 @@ export function alignCuesToSpeech(planned: SubtitleCue[], speechRanges: TimeRang
   return coverage > 0.92 ? applySubtitleGaps(captions) : readable;
 }
 
+export type AsrWord = { text: string; start: number; end: number };
+
+function normalizedToken(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function alignTokenSequences(source: string[], target: string[]) {
+  const rows = source.length + 1;
+  const columns = target.length + 1;
+  const scores = Array.from({ length: rows }, () => Array<number>(columns).fill(0));
+  for (let row = 1; row < rows; row += 1) scores[row]![0] = row;
+  for (let column = 1; column < columns; column += 1) scores[0]![column] = column;
+  for (let row = 1; row < rows; row += 1) {
+    for (let column = 1; column < columns; column += 1) {
+      const substitution = source[row - 1] === target[column - 1] ? 0 : 2;
+      scores[row]![column] = Math.min(
+        scores[row - 1]![column - 1]! + substitution,
+        scores[row - 1]![column]! + 1,
+        scores[row]![column - 1]! + 1,
+      );
+    }
+  }
+  const matches = new Map<number, number>();
+  let row = source.length;
+  let column = target.length;
+  while (row > 0 || column > 0) {
+    const current = scores[row]![column]!;
+    if (row > 0 && column > 0) {
+      const substitution = source[row - 1] === target[column - 1] ? 0 : 2;
+      if (current === scores[row - 1]![column - 1]! + substitution) {
+        matches.set(row - 1, column - 1);
+        row -= 1;
+        column -= 1;
+        continue;
+      }
+    }
+    if (row > 0 && current === scores[row - 1]![column]! + 1) row -= 1;
+    else column -= 1;
+  }
+  return matches;
+}
+
+export function alignPlannedCuesToAsrWords(planned: SubtitleCue[], words: AsrWord[], totalDuration: number) {
+  const captions = planned.filter(cue => cue.text.trim());
+  const sourceTokens = captions.flatMap(cue => cue.text.trim().split(/\s+/).map(normalizedToken).filter(Boolean));
+  const targetTokens = words.map(word => normalizedToken(word.text));
+  if (!captions.length || !sourceTokens.length || !targetTokens.length) return applySubtitleGaps(captions);
+  const tokenMap = alignTokenSequences(sourceTokens, targetTokens);
+  let sourceOffset = 0;
+  const aligned = captions.map(cue => {
+    const cueTokens = cue.text.trim().split(/\s+/).map(normalizedToken).filter(Boolean);
+    const matchedWords: AsrWord[] = [];
+    for (let index = 0; index < cueTokens.length; index += 1) {
+      const targetIndex = tokenMap.get(sourceOffset + index);
+      const word = targetIndex === undefined ? undefined : words[targetIndex];
+      if (word && Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start) matchedWords.push(word);
+    }
+    sourceOffset += cueTokens.length;
+    if (matchedWords.length < Math.max(1, Math.floor(cueTokens.length * 0.34))) return cue;
+    const start = Math.max(0, Math.min(...matchedWords.map(word => word.start)) - 0.04);
+    const end = Math.min(totalDuration, Math.max(...matchedWords.map(word => word.end)) + 0.08);
+    if (end <= start) return cue;
+    return { ...cue, start: roundTime(start), end: roundTime(end) };
+  });
+  return applySubtitleGaps(aligned);
+}
+
+export function capSubtitleCoverage(cues: SubtitleCue[], totalDuration: number, maxCoverage = SUBTITLE_MAX_COVERAGE) {
+  const ordered = applySubtitleGaps(cues);
+  const duration = ordered.reduce((sum, cue) => sum + cue.end - cue.start, 0);
+  const coverage = duration / Math.max(0.1, totalDuration);
+  if (coverage <= maxCoverage) return ordered;
+  const scale = maxCoverage / coverage;
+  return applySubtitleGaps(ordered.map(cue => ({
+    ...cue,
+    end: roundTime(cue.start + (cue.end - cue.start) * scale),
+  })));
+}
+
 export function srtTime(seconds: number) {
   const total = Math.max(0, seconds);
   const hours = Math.floor(total / 3600);
@@ -240,6 +319,7 @@ export function subtitleMetrics(width: number, height: number) {
   return {
     fontSize: Math.max(32, Math.min(96, Math.round(64 * scale))),
     margin: Math.max(24, Math.min(96, Math.round(64 * scale))),
+    verticalMargin: Math.max(0, Math.round(height * 0.316)),
   };
 }
 
@@ -256,7 +336,7 @@ export function makeAssFromSrt(srt: string, width: number, height: number) {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Default,Arial,${metrics.fontSize},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,3,0,5,${metrics.margin},${metrics.margin},${metrics.margin},1`,
+    `Style: Default,Arial,${metrics.fontSize},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,3,0,2,${metrics.margin},${metrics.margin},${metrics.verticalMargin},1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
