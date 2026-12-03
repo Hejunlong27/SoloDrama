@@ -36,7 +36,7 @@ type ImageAspectPreset = { ratio: "1:1" | "16:9" | "9:16"; size: string; label: 
 const squareAssetAspect: ImageAspectPreset = { ratio: "1:1", size: "2048x2048", label: "1:1 (Square)" };
 const widescreenAssetAspect: ImageAspectPreset = { ratio: "16:9", size: "2048x1152", label: "16:9 (Widescreen)" };
 const portraitCoverAspect: ImageAspectPreset = { ratio: "9:16", size: "1152x2048", label: "9:16 (Portrait Widescreen)" };
-const postprocessVersion = 1;
+const postprocessVersion = 2;
 const deliveryWidth = 1080;
 const deliveryHeight = 1920;
 const rtxVsrWorkflowKey = "solodramaComfyHub::c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42";
@@ -549,7 +549,6 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     const finalPath = pathJoin(episodeDir, `Episode${episodeToken}.mp4`);
     const srtPath = pathJoin(episodeDir, `Episode${episodeToken}.srt`);
     const stalePostprocess = episodeProgress.postprocessVersion !== postprocessVersion;
-    await writeEpisodeSrt(context, config, episode, srtPath);
     if (stalePostprocess || !episodeProgress.basePath || !await exists(context, basePath)) {
       await context.files.remove(await context.resolvePath(basePath, true)).catch(() => {});
       const clips: EpisodeClip[] = shotGroups.map(group => {
@@ -564,6 +563,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
       delete episodeProgress.postprocessVersion;
       await saveProgress(context, job.directory, progress);
     }
+    await writeEpisodeSrt(context, config, episode, srtPath, episodeProgress.basePath ?? basePath, signal);
     if (stalePostprocess || !episodeProgress.upscaledPath || !await exists(context, upscaledPath)) {
       const generated = await upscaleVideoWithRtxVsr(context, config, rtxUpscaler, episodeProgress.basePath ?? basePath,
         pathJoin(episodeDir, "rtx"), signal, nextInstance(), mediaTask(`episodes:${episode.number}:rtxVsr`));

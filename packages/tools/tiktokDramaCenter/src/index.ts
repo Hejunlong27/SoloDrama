@@ -10,6 +10,7 @@ import { dramaPlanSchema, dramaEpisodeSchema, batchConfigSchema, videoModeSchema
 import { clearDramaTask, ensureDramaStructure, generateDramaMedia, loadProgress, resetDramaAssets, resetDramaMediaProgress, resolveMediaModel } from "./production";
 import { syncDramaToWorkbench } from "./workbenchSync";
 import { archiveDramaRelease, packageDramaRelease, writeDramaDocuments } from "./release";
+import { recordDramaCompletion } from "./ledger";
 
 const configSchema = z.strictObject({
   defaultOutputDirectory: z.string().trim().min(1).max(4096).default("tiktokDramaCenter"),
@@ -411,6 +412,17 @@ function archiveFolderName(index: number, title: string, state: BatchState) {
   return `${month}${day}${String(index).padStart(2, "0")}-${safeTitle}`;
 }
 
+async function backfillDeliveredLedger(context: ToolContext, state: BatchState) {
+  const remoteRoot = process.env.SOLODRAMA_BAIDU_REMOTE_ROOT?.trim().replace(/^\/+|\/+$/g, "");
+  for (const job of state.dramas.filter(item => item.status === "delivered" && item.planPath)) {
+    const plan = applyPlanStyle(await readPlanFile(context, job.planPath!), state.config);
+    await recordDramaCompletion(context, state, job, plan, state.config, {
+      remotePath: remoteRoot ? `${remoteRoot}/${archiveFolderName(job.index, plan.title, state)}` : archiveFolderName(job.index, plan.title, state),
+      uploadedAt: job.deliveredAt ?? Date.now(),
+    });
+  }
+}
+
 function createProductionTools(context: ToolContext, defaults: z.infer<typeof configSchema>): ToolDefinition[] {
   return [{
     name: "getTikTokDramaPlan",
@@ -555,6 +567,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       const request = runSchema.parse(params);
       let state = await requireBatchState(context);
       state = await ensureBatchStyle(context, state);
+      await backfillDeliveredLedger(context, state);
       const job = request.dramaIndex ? state.dramas.find(item => item.index === request.dramaIndex) : state.dramas.find(item => item.planPath && item.status !== "delivered");
       if (!job?.planPath) throw new Error("没有可生产的短剧计划，请先保存制作计划");
       if (job.status === "delivered") return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, title: job.title, status: "delivered" }) }], details: { job } };
@@ -588,6 +601,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
         const release = await packageDramaRelease(context, job.directory, plan, state.config, result.progress, activeSignal);
         stage = "archive-release";
         const archive = await archiveDramaRelease(context, job.directory, archiveFolderName(job.index, plan.title, state), activeSignal);
+        await recordDramaCompletion(context, state, job, plan, state.config, archive);
         await syncDramaToWorkbench(context, job, plan, state.config, result.progress);
         state = await editBatchState(context, next => {
           const current = next.dramas.find(item => item.index === job.index)!;

@@ -2,10 +2,17 @@ import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaEpisode } from "./types";
+import { alignCuesToSpeech, applySubtitleGaps, makeAssFromSrt, makeSrt, parseSpeechRangesFromSilence, parseSrt, plannedSubtitleCues, SUBTITLE_MAX_COVERAGE, subtitleAudit } from "./subtitles";
 export type EpisodeClip = { path: string; shotNumbers: number[] };
 
 function escapeFilterPath(path: string) {
   return path.replaceAll("\\", "/").replaceAll(":", "\\:").replaceAll("'", "\\'");
+}
+
+function normalizedDurations(episode: DramaEpisode, targetSeconds: number) {
+  const total = episode.shots.reduce((sum, shot) => sum + shot.duration, 0);
+  const scale = total > 0 ? targetSeconds / total : 1;
+  return episode.shots.map(shot => Math.max(0.2, Number((shot.duration * scale).toFixed(3))));
 }
 
 function wrapText(value: string, width: number) {
@@ -24,34 +31,6 @@ function wrapText(value: string, width: number) {
     if (line) lines.push(line);
   }
   return lines.join("\n");
-}
-
-function srtTime(seconds: number) {
-  const total = Math.max(0, seconds);
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const secs = Math.floor(total % 60);
-  const millis = Math.round((total - Math.floor(total)) * 1000);
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")},${String(millis).padStart(3, "0")}`;
-}
-
-function normalizedDurations(episode: DramaEpisode, targetSeconds: number) {
-  const total = episode.shots.reduce((sum, shot) => sum + shot.duration, 0);
-  const scale = total > 0 ? targetSeconds / total : 1;
-  return episode.shots.map(shot => Math.max(0.2, Number((shot.duration * scale).toFixed(3))));
-}
-
-function makeSrt(episode: DramaEpisode, targetSeconds: number) {
-  let cursor = 0;
-  const blocks: string[] = [];
-  const durations = normalizedDurations(episode, targetSeconds);
-  for (const [index, shot] of episode.shots.entries()) {
-    const duration = durations[index]!;
-    const text = (shot.subtitle || shot.dialogue).trim();
-    if (text) blocks.push(`${blocks.length + 1}\n${srtTime(cursor)} --> ${srtTime(cursor + duration)}\n${text}\n`);
-    cursor += duration;
-  }
-  return blocks.join("\n");
 }
 
 async function ensureTextFile(context: ToolContext, relativePath: string, content: string) {
@@ -86,10 +65,98 @@ export async function probeMedia(context: ToolContext, absolutePath: string, sig
   };
 }
 
-export async function writeEpisodeSrt(context: ToolContext, config: BatchConfig, episode: DramaEpisode, srtPath: string) {
+type ContentCrop = { width: number; height: number; x: number; y: number; sourceWidth: number; sourceHeight: number; applied: boolean };
+
+async function detectContentCrop(context: ToolContext, absolutePath: string, signal?: AbortSignal): Promise<ContentCrop> {
+  const media = await probeMedia(context, absolutePath, signal);
+  if (!Number.isFinite(media.width) || !Number.isFinite(media.height) || media.width < 2 || media.height < 2) {
+    throw new Error("无法读取视频画面尺寸");
+  }
+  const nullOutput = await context.resolvePath(`.solodrama/tiktokDramaCenter/tmp/${crypto.randomUUID()}-crop.log`);
+  const stderr: string[] = [];
+  let failure: Error | undefined;
+  await context.executeFfmpeg({
+    directory: context.cwd,
+    requestId: crypto.randomUUID(),
+    options: { cwd: context.cwd },
+    calls: [
+      { method: "input", args: [absolutePath] },
+      { method: "videoFilters", args: ["cropdetect=limit=24:round=2:reset=0"] },
+      { method: "outputOptions", args: ["-an", "-f", "null"] },
+      { method: "output", args: [nullOutput] },
+    ],
+    operation: { method: "run", args: [] },
+  }, event => {
+    if (event.event === "stderr") stderr.push(String(event.args[0] ?? ""));
+    else if (event.event === "end") stderr.push(String(event.args[1] ?? ""));
+    else if (event.event === "error") failure = event.args[0] as Error;
+  }, signal);
+  await context.files.remove(nullOutput).catch(() => {});
+  if (failure) throw failure;
+
+  const matches = [...stderr.join("\n").matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)];
+  const last = matches.at(-1);
+  const width = Number(last?.[1] ?? media.width);
+  const height = Number(last?.[2] ?? media.height);
+  const x = Number(last?.[3] ?? 0);
+  const y = Number(last?.[4] ?? 0);
+  const valid = Number.isFinite(width) && Number.isFinite(height) && Number.isFinite(x) && Number.isFinite(y)
+    && width >= 2 && height >= 2 && x >= 0 && y >= 0 && x + width <= media.width && y + height <= media.height;
+  const areaRatio = valid ? (width * height) / (media.width * media.height) : 0;
+  const removesHorizontal = media.width - width >= 16;
+  const removesVertical = media.height - height >= 16;
+  const applied = valid && areaRatio >= 0.65 && width / media.width >= 0.7 && height / media.height >= 0.7
+    && (removesHorizontal || removesVertical);
+  return { width: applied ? width : media.width, height: applied ? height : media.height, x: applied ? x : 0, y: applied ? y : 0,
+    sourceWidth: media.width, sourceHeight: media.height, applied };
+}
+
+function contentCropFilter(crop: ContentCrop) {
+  return crop.applied ? `crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}` : undefined;
+}
+
+async function detectSpeechRanges(context: ToolContext, audioPath: string, duration: number, signal?: AbortSignal) {
+  const nullOutput = await context.resolvePath(`.solodrama/tiktokDramaCenter/tmp/${crypto.randomUUID()}-vad.log`);
+  const stderr: string[] = [];
+  let failure: Error | undefined;
+  await context.executeFfmpeg({
+    directory: context.cwd,
+    requestId: crypto.randomUUID(),
+    options: { cwd: context.cwd },
+    calls: [
+      { method: "input", args: [audioPath] },
+      { method: "audioFilters", args: ["highpass=f=120,lowpass=f=4000,silencedetect=noise=-30dB:d=0.22"] },
+      { method: "outputOptions", args: ["-f", "null"] },
+      { method: "output", args: [nullOutput] },
+    ],
+    operation: { method: "run", args: [] },
+  }, event => {
+    if (event.event === "stderr") stderr.push(String(event.args[0] ?? ""));
+    else if (event.event === "end") stderr.push(String(event.args[1] ?? ""));
+    else if (event.event === "error") failure = event.args[0] as Error;
+  }, signal);
+  await context.files.remove(nullOutput).catch(() => {});
+  return failure ? [] : parseSpeechRangesFromSilence(stderr.join("\n"), duration);
+}
+
+export async function writeEpisodeSrt(context: ToolContext, config: BatchConfig, episode: DramaEpisode, srtPath: string, audioPath?: string, signal?: AbortSignal) {
   const subtitlePath = await context.resolvePath(srtPath);
   await context.files.mkdir(dirname(subtitlePath), true);
-  await writeAtomic(subtitlePath, makeSrt(episode, config.episodeSeconds));
+  const planned = plannedSubtitleCues(episode, config.episodeSeconds);
+  const media = audioPath ? await probeMedia(context, await context.resolvePath(audioPath, true), signal) : undefined;
+  const speechRanges = media?.hasAudio && Number.isFinite(media.duration) && media.duration > 0
+    ? await detectSpeechRanges(context, await context.resolvePath(audioPath!, true), media.duration, signal)
+    : [];
+  const cues = alignCuesToSpeech(planned, speechRanges, media?.duration ?? config.episodeSeconds);
+  const srt = makeSrt(cues);
+  await writeAtomic(subtitlePath, srt);
+  const audit = {
+    source: media?.hasAudio ? "audio-aligned" : "planned-fallback",
+    totalDuration: media?.duration ?? config.episodeSeconds,
+    speechRanges,
+    ...subtitleAudit(parseSrt(srt), media?.duration ?? config.episodeSeconds),
+  };
+  await writeAtomic(`${subtitlePath}.audit.json`, `${JSON.stringify(audit, null, 2)}\n`);
   return srtPath.replaceAll("\\", "/");
 }
 
@@ -113,6 +180,8 @@ export async function renderEpisodeBase(context: ToolContext, config: BatchConfi
   const partial = `${absoluteOutput}.partial.mp4`;
   await context.files.remove(partial).catch(() => {});
   const media = await Promise.all(clipPaths.map(path => probeMedia(context, path, signal)));
+  const crops: ContentCrop[] = [];
+  for (const clipPath of clipPaths) crops.push(await detectContentCrop(context, clipPath, signal));
   const resolution = baseResolution(config, media);
   const normalized = normalizedDurations(episode, config.episodeSeconds);
   const shotDurations = new Map(episode.shots.map((shot, index) => [shot.number, normalized[index] ?? 0]));
@@ -124,7 +193,8 @@ export async function renderEpisodeBase(context: ToolContext, config: BatchConfi
   const audioLabels: string[] = [];
   for (const [index] of clipPaths.entries()) {
     const duration = durations[index] ?? config.videoDuration;
-    filters.push(`[${index}:v]scale=${resolution.width}:${resolution.height}:force_original_aspect_ratio=decrease,pad=${resolution.width}:${resolution.height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=${config.fps},setsar=1,tpad=stop_mode=clone:stop_duration=${duration},trim=duration=${duration},setpts=PTS-STARTPTS[v${index}]`);
+    const contentCrop = contentCropFilter(crops[index]!);
+    filters.push(`[${index}:v]${contentCrop ? `${contentCrop},` : ""}scale=${resolution.width}:${resolution.height}:force_original_aspect_ratio=increase,crop=${resolution.width}:${resolution.height},fps=${config.fps},setsar=1,tpad=stop_mode=clone:stop_duration=${duration},trim=duration=${duration},setpts=PTS-STARTPTS[v${index}]`);
     videoLabels.push(`[v${index}]`);
     if (media[index]?.hasAudio) filters.push(`[${index}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${duration},asetpts=PTS-STARTPTS[a${index}]`);
     else filters.push(`anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=${duration},asetpts=PTS-STARTPTS[a${index}]`);
@@ -164,33 +234,66 @@ export async function burnEpisodeSubtitles(context: ToolContext, config: BatchCo
   await context.files.mkdir(dirname(output), true);
   const partial = `${output}.partial.mp4`;
   await context.files.remove(partial).catch(() => {});
-  const srt = await context.files.readFile(subtitlePath, true, { maxBytes: 10 * 1024 * 1024 });
-  if (!srt.toString("utf8").trim()) {
-    await context.files.remove(output).catch(() => {});
-    await context.files.copyFile(source, output);
-    return outputPath.replaceAll("\\", "/");
-  }
-  const fontSize = Math.max(20, Math.round(Math.min(1080, 1920) * 0.038));
-  const margin = Math.max(48, Math.round(1920 * 0.075));
-  const filter = `subtitles='${escapeFilterPath(subtitlePath)}':force_style='FontName=Arial,FontSize=${fontSize},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=0,MarginV=${margin},Alignment=2'`;
+  const media = await probeMedia(context, source, signal);
+  if (!media.hasAudio) throw new Error("字幕烧录输入缺少音轨，已停止发行母版生成");
+  const srtText = (await context.files.readFile(subtitlePath, true, { maxBytes: 10 * 1024 * 1024 })).toString("utf8");
+  const cues = applySubtitleGaps(parseSrt(srtText)
+    .map(cue => ({ ...cue, end: Math.min(cue.end, media.duration) }))
+    .filter(cue => cue.start < media.duration && cue.end > cue.start));
+  if (!cues.length) throw new Error("字幕文件没有有效字幕，已停止烧录以防生成缺字幕发行母版");
+  const audit = subtitleAudit(cues, media.duration);
+  if (audit.minGap !== null && audit.minGap < 0.18) throw new Error(`字幕间隔过小（${audit.minGap.toFixed(3)} 秒），已停止烧录以防整集连续字幕`);
+  if (audit.coverage > SUBTITLE_MAX_COVERAGE) throw new Error(`字幕覆盖全集的 ${(audit.coverage * 100).toFixed(1)}%，超过 ${(SUBTITLE_MAX_COVERAGE * 100).toFixed(0)}% 风控上限`);
+  if (audit.maxCueSeconds > 12) throw new Error(`单条字幕持续 ${audit.maxCueSeconds.toFixed(1)} 秒，已停止烧录`);
+  const sourceCrop = await detectContentCrop(context, source, signal);
+  const assPath = await ensureTextFile(context, `.solodrama/tiktokDramaCenter/tmp/${crypto.randomUUID()}-subtitle.ass`, makeAssFromSrt(makeSrt(cues), media.width, media.height));
+  const cropFilter = contentCropFilter(sourceCrop);
+  const filter = `${cropFilter ? `${cropFilter},` : ""}scale=${media.width}:${media.height}:force_original_aspect_ratio=increase,crop=${media.width}:${media.height},setsar=1,ass='${escapeFilterPath(assPath)}'`;
   let failure: Error | undefined;
-  await context.executeFfmpeg({
-    directory: context.cwd,
-    requestId: crypto.randomUUID(),
-    options: { cwd: context.cwd },
-    calls: [
-      { method: "input", args: [source] },
-      { method: "outputOptions", args: ["-map", "0:v:0", "-map", "0:a?"] },
-      { method: "videoFilters", args: [filter] },
-      { method: "videoCodec", args: ["libx264"] },
-      { method: "audioCodec", args: ["copy"] },
-      { method: "outputOptions", args: ["-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"] },
-      { method: "output", args: [partial] },
-    ],
-    operation: { method: "run", args: [] },
-  }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
+  try {
+    await context.executeFfmpeg({
+      directory: context.cwd,
+      requestId: crypto.randomUUID(),
+      options: { cwd: context.cwd },
+      calls: [
+        { method: "input", args: [source] },
+        { method: "outputOptions", args: ["-map", "0:v:0", "-map", "0:a?"] },
+        { method: "videoFilters", args: [filter] },
+        { method: "videoCodec", args: ["libx264"] },
+        { method: "audioCodec", args: ["copy"] },
+        { method: "outputOptions", args: ["-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"] },
+        { method: "output", args: [partial] },
+      ],
+      operation: { method: "run", args: [] },
+    }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
+  } finally {
+    await context.files.remove(assPath).catch(() => {});
+  }
   if (failure) throw failure;
-  await context.files.access(partial).catch(() => { throw new Error("字幕烧录结束但没有找到发行母版"); });
+  const finalMedia = await probeMedia(context, partial, signal);
+  if (finalMedia.width !== media.width || finalMedia.height !== media.height) {
+    await context.files.remove(partial).catch(() => {});
+    throw new Error(`字幕烧录输出尺寸异常：期望 ${media.width}×${media.height}，实际 ${finalMedia.width}×${finalMedia.height}`);
+  }
+  if (!finalMedia.hasAudio || Math.abs(finalMedia.duration - media.duration) > 0.2) {
+    await context.files.remove(partial).catch(() => {});
+    throw new Error("字幕烧录输出音轨或时长异常，已停止发行");
+  }
+  const finalCrop = await detectContentCrop(context, partial, signal);
+  if (finalCrop.applied) {
+    await context.files.remove(partial).catch(() => {});
+    throw new Error(`发行母版仍检测到黑边：画面 ${finalCrop.sourceWidth}×${finalCrop.sourceHeight}，有效画面 ${finalCrop.width}×${finalCrop.height}`);
+  }
+  await writeAtomic(`${output}.subtitle-audit.json`, `${JSON.stringify({
+    ...audit,
+    width: finalMedia.width,
+    height: finalMedia.height,
+    duration: finalMedia.duration,
+    safeMarginPixels: Math.max(24, Math.min(96, Math.round(64 * Math.max(240, Math.min(finalMedia.width, finalMedia.height)) / 1080))),
+    fontPixels: Math.max(32, Math.min(96, Math.round(64 * Math.max(240, Math.min(finalMedia.width, finalMedia.height)) / 1080))),
+    sourceCrop,
+    finalCrop,
+  }, null, 2)}\n`);
   await context.files.rename(partial, output);
   return outputPath.replaceAll("\\", "/");
 }
