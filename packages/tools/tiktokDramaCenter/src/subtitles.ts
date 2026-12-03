@@ -116,6 +116,19 @@ export function parseSpeechRangesFromSilence(stderr: string, totalDuration: numb
   return merged;
 }
 
+export function firstVersionSubtitleCues(episode: DramaEpisode, targetSeconds: number): SubtitleCue[] {
+  const durations = normalizedDurations(episode, targetSeconds);
+  const cues: SubtitleCue[] = [];
+  let cursor = 0;
+  for (const [index, shot] of episode.shots.entries()) {
+    const duration = durations[index] ?? 0;
+    const text = (shot.subtitle || shot.dialogue).trim();
+    if (text) cues.push({ start: roundTime(cursor), end: roundTime(cursor + duration), text });
+    cursor += duration;
+  }
+  return applySubtitleGaps(cues);
+}
+
 function groupSpeechRanges(ranges: TimeRange[], weights: number[]) {
   const groups: TimeRange[][] = [];
   const totalWeight = Math.max(1, weights.reduce((sum, weight) => sum + weight, 0));
@@ -184,73 +197,6 @@ export function alignCuesToSpeech(planned: SubtitleCue[], speechRanges: TimeRang
   const readable = applySubtitleGaps(aligned);
   const coverage = readable.reduce((sum, cue) => sum + cue.end - cue.start, 0) / Math.max(0.1, totalDuration);
   return coverage > 0.92 ? applySubtitleGaps(captions) : readable;
-}
-
-export type AsrWord = { text: string; start: number; end: number };
-
-function normalizedToken(value: string) {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-}
-
-function alignTokenSequences(source: string[], target: string[]) {
-  const rows = source.length + 1;
-  const columns = target.length + 1;
-  const scores = Array.from({ length: rows }, () => Array<number>(columns).fill(0));
-  for (let row = 1; row < rows; row += 1) scores[row]![0] = row;
-  for (let column = 1; column < columns; column += 1) scores[0]![column] = column;
-  for (let row = 1; row < rows; row += 1) {
-    for (let column = 1; column < columns; column += 1) {
-      const substitution = source[row - 1] === target[column - 1] ? 0 : 2;
-      scores[row]![column] = Math.min(
-        scores[row - 1]![column - 1]! + substitution,
-        scores[row - 1]![column]! + 1,
-        scores[row]![column - 1]! + 1,
-      );
-    }
-  }
-  const matches = new Map<number, number>();
-  let row = source.length;
-  let column = target.length;
-  while (row > 0 || column > 0) {
-    const current = scores[row]![column]!;
-    if (row > 0 && column > 0) {
-      const substitution = source[row - 1] === target[column - 1] ? 0 : 2;
-      if (current === scores[row - 1]![column - 1]! + substitution) {
-        matches.set(row - 1, column - 1);
-        row -= 1;
-        column -= 1;
-        continue;
-      }
-    }
-    if (row > 0 && current === scores[row - 1]![column]! + 1) row -= 1;
-    else column -= 1;
-  }
-  return matches;
-}
-
-export function alignPlannedCuesToAsrWords(planned: SubtitleCue[], words: AsrWord[], totalDuration: number) {
-  const captions = planned.filter(cue => cue.text.trim());
-  const sourceTokens = captions.flatMap(cue => cue.text.trim().split(/\s+/).map(normalizedToken).filter(Boolean));
-  const targetTokens = words.map(word => normalizedToken(word.text));
-  if (!captions.length || !sourceTokens.length || !targetTokens.length) return applySubtitleGaps(captions);
-  const tokenMap = alignTokenSequences(sourceTokens, targetTokens);
-  let sourceOffset = 0;
-  const aligned = captions.map(cue => {
-    const cueTokens = cue.text.trim().split(/\s+/).map(normalizedToken).filter(Boolean);
-    const matchedWords: AsrWord[] = [];
-    for (let index = 0; index < cueTokens.length; index += 1) {
-      const targetIndex = tokenMap.get(sourceOffset + index);
-      const word = targetIndex === undefined ? undefined : words[targetIndex];
-      if (word && Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start) matchedWords.push(word);
-    }
-    sourceOffset += cueTokens.length;
-    if (matchedWords.length < Math.max(1, Math.floor(cueTokens.length * 0.34))) return cue;
-    const start = Math.max(0, Math.min(...matchedWords.map(word => word.start)) - 0.04);
-    const end = Math.min(totalDuration, Math.max(...matchedWords.map(word => word.end)) + 0.08);
-    if (end <= start) return cue;
-    return { ...cue, start: roundTime(start), end: roundTime(end) };
-  });
-  return applySubtitleGaps(aligned);
 }
 
 export function capSubtitleCoverage(cues: SubtitleCue[], totalDuration: number, maxCoverage = SUBTITLE_MAX_COVERAGE) {
