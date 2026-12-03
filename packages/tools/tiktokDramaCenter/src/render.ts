@@ -280,10 +280,55 @@ export async function burnEpisodeSubtitles(context: ToolContext, config: BatchCo
     await context.files.remove(partial).catch(() => {});
     throw new Error("字幕烧录输出音轨或时长异常，已停止发行");
   }
-  const finalCrop = await detectContentCrop(context, partial, signal);
+  let finalPath = partial;
+  let correctionCrop: ContentCrop | undefined;
+  let finalCrop = await detectContentCrop(context, partial, signal);
   if (finalCrop.applied) {
+    correctionCrop = finalCrop;
+    const corrected = `${output}.corrected.mp4`;
+    await context.files.remove(corrected).catch(() => {});
+    const correctionFilter = `crop=${finalCrop.width}:${finalCrop.height}:${finalCrop.x}:${finalCrop.y},scale=${media.width}:${media.height}:force_original_aspect_ratio=increase,crop=${media.width}:${media.height},setsar=1`;
+    failure = undefined;
+    try {
+      await context.executeFfmpeg({
+        directory: context.cwd,
+        requestId: crypto.randomUUID(),
+        options: { cwd: context.cwd },
+        calls: [
+          { method: "input", args: [partial] },
+          { method: "outputOptions", args: ["-map", "0:v:0", "-map", "0:a?"] },
+          { method: "videoFilters", args: [correctionFilter] },
+          { method: "videoCodec", args: ["libx264"] },
+          { method: "audioCodec", args: ["copy"] },
+          { method: "outputOptions", args: ["-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"] },
+          { method: "output", args: [corrected] },
+        ],
+        operation: { method: "run", args: [] },
+      }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
+    } catch (error) {
+      await context.files.remove(corrected).catch(() => {});
+      await context.files.remove(partial).catch(() => {});
+      throw error;
+    }
+    if (failure) {
+      await context.files.remove(corrected).catch(() => {});
+      await context.files.remove(partial).catch(() => {});
+      throw failure;
+    }
+    const correctedMedia = await probeMedia(context, corrected, signal);
+    if (correctedMedia.width !== media.width || correctedMedia.height !== media.height
+      || !correctedMedia.hasAudio || Math.abs(correctedMedia.duration - media.duration) > 0.2) {
+      await context.files.remove(corrected).catch(() => {});
+      await context.files.remove(partial).catch(() => {});
+      throw new Error("黑边二次校正后输出尺寸、音轨或时长异常，已停止发行");
+    }
     await context.files.remove(partial).catch(() => {});
-    throw new Error(`发行母版仍检测到黑边：画面 ${finalCrop.sourceWidth}×${finalCrop.sourceHeight}，有效画面 ${finalCrop.width}×${finalCrop.height}`);
+    finalPath = corrected;
+    finalCrop = await detectContentCrop(context, corrected, signal);
+    if (finalCrop.applied) {
+      await context.files.remove(corrected).catch(() => {});
+      throw new Error(`黑边二次校正后仍检测到黑边：画面 ${finalCrop.sourceWidth}×${finalCrop.sourceHeight}，有效画面 ${finalCrop.width}×${finalCrop.height}`);
+    }
   }
   await writeAtomic(`${output}.subtitle-audit.json`, `${JSON.stringify({
     ...audit,
@@ -293,9 +338,10 @@ export async function burnEpisodeSubtitles(context: ToolContext, config: BatchCo
     safeMarginPixels: Math.max(24, Math.min(96, Math.round(64 * Math.max(240, Math.min(finalMedia.width, finalMedia.height)) / 1080))),
     fontPixels: Math.max(32, Math.min(96, Math.round(64 * Math.max(240, Math.min(finalMedia.width, finalMedia.height)) / 1080))),
     sourceCrop,
+    correctionCrop,
     finalCrop,
   }, null, 2)}\n`);
-  await context.files.rename(partial, output);
+  await context.files.rename(finalPath, output);
   return outputPath.replaceAll("\\", "/");
 }
 
