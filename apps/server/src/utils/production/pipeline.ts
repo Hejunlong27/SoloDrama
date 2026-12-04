@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { lstat, mkdir, realpath, stat } from "@solodrama/file";
 import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
 import type { GeneratedMedia, MediaGenerationRequest } from "@solodrama/tools-scaffold/runtime";
+import { buildImagePromptPreset } from "@solodrama/production";
 import type { ProductionAsset, ProductionDocument, ProductionGenerationJob, ProductionShot, ShotTake } from "@solodrama/production";
 import { loadProduction, mutateProduction } from "./store";
 import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
@@ -62,12 +63,18 @@ function referenceAssets(document: ProductionDocument, ids: string[]) {
   });
 }
 
+const maxShotReferences = 5;
+const nonIdentityReferenceKinds = new Set(["sheet", "fourView", "turnaround", "characterSheet", "board"]);
+
 function shotReferenceAssets(document: ProductionDocument, shot: ProductionShot) {
   const scene = document.episodes.flatMap(episode => episode.scenes).find(item => item.id === shot.sceneId);
-  const characterAssets = shot.characterIds.flatMap(id => document.characters.find(item => item.id === id)?.referenceImages ?? []).map(item => item.assetId);
+  const characterAssets = shot.characterIds.flatMap(id => document.characters.find(item => item.id === id)?.referenceImages ?? [])
+    .filter(reference => !nonIdentityReferenceKinds.has(reference.kind.toLowerCase()))
+    .sort((left, right) => Number(right.kind.toLowerCase() === "base") - Number(left.kind.toLowerCase() === "base"))
+    .map(item => item.assetId);
   const locationAssets = scene?.locationId ? document.locations.find(item => item.id === scene.locationId)?.referenceImages.map(item => item.assetId) ?? [] : [];
   const propAssets = shot.propIds.flatMap(id => document.props.find(item => item.id === id)?.referenceImages ?? []).map(item => item.assetId);
-  return referenceAssets(document, [...characterAssets, ...locationAssets, ...propAssets]);
+  return referenceAssets(document, [...locationAssets, ...characterAssets, ...propAssets]).slice(0, maxShotReferences);
 }
 function promptFor(document: ProductionDocument, input: ProductionGenerationInput) {
   if (input.prompt?.trim()) return input.prompt.trim();
@@ -87,7 +94,16 @@ function promptFor(document: ProductionDocument, input: ProductionGenerationInpu
   }
   if (input.targetType === "characterReference") {
     const item = document.characters.find(entry => entry.id === input.targetId) ?? invalid("角色不存在", 404);
-    return [item.visualDescription, item.appearance, item.description, item.visualProfile.face, item.visualProfile.hair, item.visualProfile.body, item.visualProfile.style].filter(Boolean).join("\n") || item.name;
+    const appearance = [item.visualDescription, item.appearance, item.visualProfile.face, item.visualProfile.hair, item.visualProfile.body, item.visualProfile.style].filter(Boolean).join("；");
+    const outfit = item.clothingVersions.find(version => version.confirmed)?.description
+      || item.clothingVersions[0]?.description
+      || item.visualProfile.style;
+    return buildImagePromptPreset("fourView", {
+      subjectName: item.name,
+      appearance,
+      outfit,
+      notes: [item.description, "严格四个等宽竖直面板横向单排排列，禁止2×2、上下两排或拼贴网格"].filter(Boolean).join("；"),
+    });
   }
   if (input.targetType === "locationReference") {
     const item = document.locations.find(entry => entry.id === input.targetId) ?? invalid("场景不存在", 404);
@@ -108,7 +124,7 @@ function generationRequest(document: ProductionDocument, input: ProductionGenera
   ]);
   const automatic = ["shot", "storyboard", "voice"].includes(input.targetType)
     ? shotReferenceAssets(document, locateShot(document, input.targetId)!) : [];
-  const images = [...explicit, ...automatic].filter((asset, index, list) => list.findIndex(item => item.id === asset.id) === index).slice(0, 64);
+  const images = [...explicit, ...automatic].filter((asset, index, list) => list.findIndex(item => item.id === asset.id) === index).slice(0, maxShotReferences);
   const firstFrame = images.find(item => item.id === input.firstFrameAssetId);
   const lastFrame = images.find(item => item.id === input.lastFrameAssetId);
   const request: MediaGenerationRequest = {

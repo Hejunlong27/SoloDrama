@@ -25,17 +25,18 @@ export type DramaProgress = {
 type MediaRunState = { key: string; progress: DramaProgress; save: () => Promise<void> };
 
 const progressName = ".solodrama/tiktokDramaCenter/progress.json";
-const referenceVersion = 2;
+const referenceVersion = 3;
 const referenceLongEdge = 2048;
 const native2kAttempts = 3;
-const videoGroupVersion = 1;
+const videoGroupVersion = 2;
 const minVideoTaskSeconds = 5;
 const maxVideoTaskSeconds = 8;
 const maxGroupedShots = 5;
-const maxVideoReferences = 6;
-type ImageAspectPreset = { ratio: "1:1" | "16:9" | "9:16"; size: string; label: string };
+const maxVideoReferences = 5;
+type ImageAspectPreset = { ratio: "1:1" | "16:9" | "9:16" | "3:2"; size: string; label: string };
 const squareAssetAspect: ImageAspectPreset = { ratio: "1:1", size: "2048x2048", label: "1:1 (Square)" };
 const widescreenAssetAspect: ImageAspectPreset = { ratio: "16:9", size: "2048x1152", label: "16:9 (Widescreen)" };
+const characterSheetAspect: ImageAspectPreset = { ratio: "3:2", size: "2112x1408", label: "3:2 (Character Turnaround Sheet)" };
 const portraitCoverAspect: ImageAspectPreset = { ratio: "9:16", size: "1152x2048", label: "9:16 (Portrait Widescreen)" };
 const postprocessVersion = 2;
 const coverVersion = 2;
@@ -206,8 +207,9 @@ function dramaVideoSeed(plan: DramaPlan) {
 function characterPrompt(plan: DramaPlan, key: string, sheet = false) {
   const character = plan.characters.find(item => item.key === key);
   if (!character) throw new Error(`镜头引用了不存在的角色：${key}`);
-  const sheetComposition = "角色设定图严格构图：左侧40%为脸部特写，右侧60%平均分为两份，分别为正面全身站立照和背面全身站立照，双手自然下垂，自然光，纯白背景；同一角色身份、发型、服装和比例一致，不添加其他人物、文字或水印。";
-  return [plan.stylePrompt, character.basePrompt, sheet ? sheetComposition : ""].filter(Boolean).join("\n");
+  const baseComposition = "角色基础形象严格构图：画面中只出现这一名角色，单张完整画面，单人正面或轻微3/4角度，头部到脚部完整入镜，身体比例自然，双手自然下垂，中性表情，浅灰纯色摄影棚背景。禁止四视图、禁止多视图、禁止2×2、禁止上下两排、禁止拼贴、禁止分屏、禁止重复人物、禁止文字和标注。";
+  const sheetComposition = "角色四视图参考板严格构图：单张画面内恰好四个等宽竖直面板从左到右横向排列，禁止2×2、禁止上下两排、禁止拼贴画。左一为头部到锁骨的脸部特写；左二为正面全身站立；左三为右侧90°全身侧面；左四为背面全身。四个面板保持同一角色身份、年龄、脸型、发型、体型、服装、配色和配饰完全一致，全身视图头顶到脚部完整入镜，双手自然下垂，中性表情，浅灰纯色摄影棚背景，无遮挡、无文字、无标注、无水印、无其他人物。";
+  return [plan.stylePrompt, character.basePrompt, sheet ? sheetComposition : baseComposition].filter(Boolean).join("\n");
 }
 
 function locationPrompt(plan: DramaPlan, key: string | undefined) {
@@ -489,12 +491,12 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     signal?.throwIfAborted();
     const entry = progress.characters[character.key] ?? {};
     if (!entry.basePath || !await is2KReference(context, entry.basePath, signal)) {
-      entry.basePath = await generateImage(context, textToImage, characterPrompt(plan, character.key), pathJoin(job.directory, "04-资产/characters/base"), [], character.negativePrompt, signal, nextInstance(), mediaTask(`characters:${character.key}:base`), squareAssetAspect);
+      entry.basePath = await generateImage(context, textToImage, characterPrompt(plan, character.key), pathJoin(job.directory, "04-资产/characters/base"), [], [character.negativePrompt, "no four-view sheet", "no 2x2 grid", "no split panels", "no collage", "no duplicated character"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:base`), squareAssetAspect);
       progress.characters[character.key] = entry;
       await saveProgress(context, job.directory, progress);
     }
     if (!entry.sheetPath || !await is2KReference(context, entry.sheetPath, signal)) {
-      entry.sheetPath = await generateImage(context, imageEdit, characterPrompt(plan, character.key, true), pathJoin(job.directory, "04-资产/characters/sheet"), [entry.basePath], character.negativePrompt, signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), widescreenAssetAspect);
+      entry.sheetPath = await generateImage(context, imageEdit, characterPrompt(plan, character.key, true), pathJoin(job.directory, "04-资产/characters/sheet"), [entry.basePath], [character.negativePrompt, "no 2x2 grid", "no two-row layout", "no collage", "no merged face patch", "no multi-view sheet as a single panel"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), characterSheetAspect);
       progress.characters[character.key] = entry;
       await saveProgress(context, job.directory, progress);
     }
@@ -534,7 +536,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
       const rangeLabel = group.key.replace("-", "To");
       await writeText(context, pathJoin(job.directory, `06-提示词/视频/Episode${String(episode.number).padStart(2, "0")}/Group${rangeLabel.padStart(7, "0")}.txt`), videoPrompt);
       const totalDuration = group.shots.reduce((sum, shot) => sum + shot.duration, 0);
-      const negativePrompt = [...new Set(group.shots.map(shot => shot.negativePrompt.trim()).filter(Boolean))].join("\n");
+      const negativePrompt = [...new Set([...group.shots.map(shot => shot.negativePrompt.trim()).filter(Boolean), "no multi-view character sheet", "no contact-sheet grid", "no split panels", "no face patch", "no rectangular blur overlay", "no duplicated face"])].join("\n");
       const generated = await generateVideo(context, config, video, videoPrompt, negativePrompt,
         undefined, undefined, videoReferences,
         pathJoin(job.directory, `07-成片/${String(episode.number).padStart(2, "0")}/shots`), totalDuration, videoSeed, signal, nextInstance(), mediaTask(`episodes:${episode.number}:groups:${group.key}:video:groupv${videoGroupVersion}`));

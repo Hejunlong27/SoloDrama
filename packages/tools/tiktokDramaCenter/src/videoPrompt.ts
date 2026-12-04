@@ -114,6 +114,7 @@ export function buildH3VideoPrompt(input: {
     ].filter(Boolean).join("\n"));
   });
   detailed.push("Use only the referenced character identity; never copy a white, gray, blank, studio, seamless or isolated cutout background from a character picture.");
+  detailed.push("If a character reference contains multiple views, panels, a turnaround sheet, a contact sheet or a collage, use it only as identity evidence. Do not copy the sheet layout, grid, panel borders, duplicated faces or any rectangular patch into the video.");
   const locationNames = [...new Set(shots.map(shot => plan.locations.find(item => item.key === shot.locationKey)?.name).filter(Boolean))];
   const soundscape = `Natural diegetic room tone matching ${locationNames.join(" and ") || "the referenced scenes"}, fabric movement and subtle action foley across the full sequence. Dialogue remains synchronized to the speaker and shot in which it occurs. No extra narrator, no unrelated voices and no audience noise.`;
   return [
