@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import type { MediaGenerationRequest, MediaModel, MediaReference, ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaPlan, DramaJob } from "./types";
-import { burnEpisodeSubtitles, probeMedia, renderCover, renderEpisodeBase, writeEpisodeSrt, type EpisodeClip } from "./render";
+import { burnEpisodeSubtitles, extractVideoFrame, probeMedia, renderCover, renderEpisodeBase, writeEpisodeSrt, type EpisodeClip } from "./render";
 import { buildH3VideoPrompt } from "./videoPrompt";
 
 type ModelType = "image" | "video" | "audio";
@@ -17,6 +17,7 @@ export type DramaProgress = {
   tasks?: Record<string, { taskId: string }>;
   videoSeed?: number;
   coverPath?: string;
+  coverVersion?: number;
   referenceVersion?: number;
   videoGroupVersion?: number;
 };
@@ -37,6 +38,7 @@ const squareAssetAspect: ImageAspectPreset = { ratio: "1:1", size: "2048x2048", 
 const widescreenAssetAspect: ImageAspectPreset = { ratio: "16:9", size: "2048x1152", label: "16:9 (Widescreen)" };
 const portraitCoverAspect: ImageAspectPreset = { ratio: "9:16", size: "1152x2048", label: "9:16 (Portrait Widescreen)" };
 const postprocessVersion = 2;
+const coverVersion = 2;
 const deliveryWidth = 1080;
 const deliveryHeight = 1920;
 const rtxVsrWorkflowKey = "solodramaComfyHub::c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42";
@@ -595,11 +597,21 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
   }
 
   await onStage("packaging");
-  if (!progress.coverPath || !await exists(context, progress.coverPath)) {
-    progress.coverPath = await generateImage(context, textToImage, [plan.stylePrompt, plan.coverPrompt, "竖屏短剧封面，无文字，无水印，留出下方标题安全区"].filter(Boolean).join("\n"), pathJoin(job.directory, "09-发行/封面/_raw"), [], "", signal, nextInstance(), mediaTask("cover"), portraitCoverAspect);
+  if (progress.coverVersion !== coverVersion || !progress.coverPath || !await exists(context, progress.coverPath)) {
+    const firstEpisode = plan.episodes.map(episode => progress.episodes[String(episode.number)]).find(Boolean);
+    const frameSource = firstEpisode?.upscaledPath ?? firstEpisode?.basePath;
+    if (frameSource && await exists(context, frameSource)) {
+      progress.coverPath = await extractVideoFrame(context, frameSource, pathJoin(job.directory, "09-发行/封面/_raw", `cover-frame-${crypto.randomUUID()}.jpg`), 0.12, signal);
+    } else {
+      const cleanPrompt = [plan.stylePrompt, plan.coverPrompt?.replace(/\b(?:9\s*:\s*16\s+vertical\s+cover|cover|title|t[ií]tulo|portada)\b/gi, "cinematic vertical scene")]
+        .filter(Boolean).join("\n") + "\nVertical cinematic character scene. Absolutely no text, no letters, no words, no numbers, no title, no subtitle, no caption, no logo, no watermark, no UI, no border.";
+      progress.coverPath = await generateImage(context, textToImage, cleanPrompt, pathJoin(job.directory, "09-发行/封面/_raw"), [],
+        "text, letters, words, numbers, title, subtitle, caption, logo, watermark, UI, typography, border, frame", signal, nextInstance(), mediaTask("cover"), portraitCoverAspect);
+    }
+    progress.coverVersion = coverVersion;
     await saveProgress(context, job.directory, progress);
   }
   const coverPath = pathJoin(job.directory, "09-发行/封面/cover.jpg");
-  if (!await exists(context, coverPath)) await renderCover(context, config, progress.coverPath, plan.coverTitle, plan.coverSubtitle, coverPath, signal);
+  if (progress.coverVersion !== coverVersion || !await exists(context, coverPath)) await renderCover(context, config, progress.coverPath, plan.coverTitle, coverPath, signal);
   return { progress, coverPath };
 }
