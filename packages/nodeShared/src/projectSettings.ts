@@ -7,6 +7,8 @@ export const projectLanguageOptions = [
   { label: "韩语", value: "ko" },
 ] as const;
 export type ProjectLanguage = typeof projectLanguageOptions[number]["value"];
+export type ProjectGenerationModel = { providerId: string; modelId: string };
+export type ProjectGenerationModels = Partial<Record<"text" | "image" | "video" | "audio", ProjectGenerationModel>>;
 
 export type SoloDramaProjectSettings = {
   version: 1;
@@ -24,6 +26,7 @@ export type SoloDramaProjectSettings = {
   episodeCount: number;
   episodeSeconds: number;
   fps: number;
+  generationModels?: ProjectGenerationModels;
   tts: {
     voice: string;
     speed: number;

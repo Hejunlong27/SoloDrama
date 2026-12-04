@@ -9,7 +9,7 @@ import { audioGenerationSchema, imageGenerationSchema, videoGenerationSchema } f
 import { z } from "zod";
 import { error, errorFromCause, success } from "@/lib/responseFormat";
 import conf from "@/utils/conf";
-import { generateMedia, isMediaNotSubmitted, type MediaGenerationCheckpoint } from "@/utils/media/generation";
+import { generateMedia, getMediaPrice, isMediaNotSubmitted, type MediaGenerationCheckpoint } from "@/utils/media/generation";
 import { lockWorkspaceFiles, resolveWorkspacePath } from "@/utils/workspace/files";
 import { modelGateway } from "@/utils/multiTenant/gateway";
 import { readPriceReference } from "@/utils/media/priceReference";
@@ -44,6 +44,8 @@ const recordSchema = z.strictObject({
   ownerUserId: z.uuid().optional(), modelRouteCipher: z.string().min(1).max(8 * 1024 * 1024).optional(),
   chargeId: z.string().min(1).max(128).optional(),
   chargeStatus: z.enum(["settled", "released", "pendingReview"]).optional(),
+  quote: z.object({ price: z.string().max(256), tips: z.string().max(2000), capturedAt: z.number().finite().nonnegative() }).optional(),
+  quoteError: z.string().max(2000).optional(),
   state: z.enum(["running", "interrupted", "succeeded", "failed", "cancelled"]),
   createdAt: z.number().finite().nonnegative(), updatedAt: z.number().finite().nonnegative(),
   checkpoint: checkpointSchema,
@@ -501,10 +503,19 @@ export async function start(cwd: string, taskId: string, mediaType: "image" | "v
     const modelRouteCipher = modelGateway.enabled()
       ? await modelGateway.capture(mediaType, parsed.providerId, parsed.modelId, parsed) : undefined;
     if (owner?.role === "user" && !modelRouteCipher) invalid("多租户模型路由尚未开启", 403);
+    let quote: { price: string; tips: string; capturedAt: number } | undefined;
+    let quoteError: string | undefined;
+    try {
+      const price = await getMediaPrice(cwd, mediaType, parsed, AbortSignal.timeout(8000));
+      if (price) quote = { ...price, capturedAt: Date.now() };
+    } catch (error) {
+      quoteError = error instanceof Error ? error.message : String(error);
+    }
     const now = Date.now();
     const task: MediaTask = { key, blobs: [], active: false, record: {
       version: 1, taskId, cwd, mediaType, request: parsed, ...attachment,
       ownerUserId: owner?.role === "user" ? owner.id : undefined, modelRouteCipher,
+      ...(quote ? { quote } : {}), ...(quoteError ? { quoteError } : {}),
       state: "running", createdAt: now, updatedAt: now, checkpoint: { submissionState: "submitting" },
     } };
     try {
@@ -587,6 +598,33 @@ export async function cancel(cwd: string, taskIds: string[], owner?: AuthIdentit
       await releaseCharge(task);
     });
   }));
+}
+
+
+export async function listWorkspaceTasks(cwd: string, limit = 500) {
+  cwd = await realpath(cwd);
+  const folder = dirname(taskPath(cwd, "00000000-0000-4000-8000-000000000000"));
+  const files = await readdir(folder, { withFileTypes: true }).catch((cause: NodeJS.ErrnoException) => {
+    if (cause.code === "ENOENT") return [];
+    throw cause;
+  });
+  const tasks: Array<Record<string, unknown>> = [];
+  for (const file of files) {
+    if (!file.isFile() || !/^task[a-f0-9]{32}\.json$/i.test(file.name)) continue;
+    try {
+      const text = await readFile(join(folder, file.name), { encoding: "utf8" });
+      if (text.length > maxRecordSize) continue;
+      const record = recordSchema.parse(JSON.parse(text));
+      tasks.push({
+        taskId: record.taskId, state: record.state, mediaType: record.mediaType,
+        providerId: record.request?.providerId, modelId: record.request?.modelId,
+        prompt: record.request?.prompt?.slice(0, 300), nodeId: record.nodeId, canvasPath: record.canvasPath,
+        quote: record.quote, quoteError: record.quoteError, chargeStatus: record.chargeStatus,
+        createdAt: record.createdAt, updatedAt: record.updatedAt, result: record.result,
+      });
+    } catch { /* ACT: 单条损坏任务不阻断成本台账读取。 */ }
+  }
+  return tasks.sort((left, right) => Number(right.updatedAt) - Number(left.updatedAt)).slice(0, Math.max(1, Math.min(1000, limit)));
 }
 
 

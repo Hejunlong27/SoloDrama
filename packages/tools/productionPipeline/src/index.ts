@@ -288,6 +288,12 @@ const plugin: ToolPlugin = {
         if (!selected) throw new Error("指定的媒体模型不存在或类型不匹配");
         return selected;
       }
+      const project = await readSoloDramaProject(context);
+      const defaultModel = project?.generationModels?.[type];
+      if (defaultModel) {
+        const selected = models.find(model => model.providerId === defaultModel.providerId && model.modelId === defaultModel.modelId);
+        if (selected) return selected;
+      }
       return models[0]!;
     }
     async function imageReference(path: string) {
@@ -327,7 +333,8 @@ const plugin: ToolPlugin = {
       parameters: z.toJSONSchema(assetPromptSchema, { io: "input", target: "draft-07" }),
       async execute(_id, params) {
         const request = assetPromptSchema.parse(params);
-        const prompt = buildImagePromptPreset(request.kind, request);
+        const project = await readSoloDramaProject(context);
+        const prompt = buildImagePromptPreset(request.kind, { ...request, stylePrompt: request.stylePrompt ?? project?.stylePrompt });
         return { content: [{ type: "text", text: prompt }], details: { kind: request.kind, prompt } };
       },
     }, {

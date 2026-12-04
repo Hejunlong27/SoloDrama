@@ -32,6 +32,7 @@
       :directory="workspaceStore.project?.directory ?? ''"
       :focusNode="focusWorkbenchNode"
       :createNode="createWorkbenchNode"
+      :publishAssetToCanvas="publishProductionAssetToCanvas"
       @openCanvas="switchPanel('canvas')" />
     <workspaceMenu class="workspaceMenu" @openSettings="settingsVisible = true" @openLauncher="router.push('/launcher')" />
     <div class="workspaceTools">
@@ -86,6 +87,7 @@ import { IconVector, IconFileText, IconPointer, IconHandStop, IconPlus, IconSear
 import { ElMessage, ElMessageBox } from "element-plus";
 import settings from "@/components/settings/index.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
+import type { ProductionAsset } from "@solodrama/production";
 import { registerWorkspaceControl, waitForControlValue } from "@/lib/mcpControl";
 import { useProviderBalances } from "@/lib/providerBilling";
 import canvasPanel from "./panels/canvas/canvasHost.vue";
@@ -276,6 +278,26 @@ async function insertWorkbenchNode(type: string, label: string) {
   }, controlLifetime.signal) as { node?: { id?: string } };
   const nodeId = created?.node?.id;
   if (!nodeId || !canvasPanelRef.value?.canvasId) throw new Error("画布节点创建结果无效");
+  await canvasPanelRef.value.focusDocumentNode(directory, canvasPanelRef.value.canvasId, nodeId);
+}
+async function publishProductionAssetToCanvas(asset: ProductionAsset) {
+  const directory = workspaceStore.project?.directory;
+  if (!directory) throw new Error("请先打开项目");
+  if (!await switchPanel("canvas")) throw new Error("画布面板无法打开");
+  const context = await waitForControlValue(
+    () => canvasPanelRef.value?.canvasReady ? canvasPanelRef.value.getCanvasContext() : undefined,
+    controlLifetime.signal
+  );
+  const nodeType = asset.type === "image" ? "remote-imageNode" : asset.type === "video" ? "remote-videoNode" : "remote-audioNode";
+  const toolName = asset.type === "image" ? "node:setImage" : asset.type === "video" ? "node:setVideo" : "node:setAudio";
+  const positions = await readCanvasNodePositions(context);
+  const created = await context.call({
+    name: "addNode",
+    args: { type: nodeType, label: asset.name || asset.path.split(/[\/]/).at(-1) || "Production 素材", position: findCanvasFreePosition(positions) },
+  }, controlLifetime.signal) as { node?: { id?: string } };
+  const nodeId = created?.node?.id;
+  if (!nodeId || !canvasPanelRef.value?.canvasId) throw new Error("画布节点创建结果无效");
+  await context.call({ name: "nodeTools", args: { nodeId, name: toolName, args: { path: asset.path, mimeType: asset.mimeType } } }, controlLifetime.signal);
   await canvasPanelRef.value.focusDocumentNode(directory, canvasPanelRef.value.canvasId, nodeId);
 }
 async function readCanvasNodePositions(context: { call: (request: { name: string; args: Record<string, unknown> }, signal?: AbortSignal) => Promise<unknown> }) {

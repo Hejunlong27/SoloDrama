@@ -24,6 +24,7 @@ export function buildProjectSettings(value: ProjectSetupValue, existing?: SoloDr
     episodeCount: value.episodeCount,
     episodeSeconds: value.episodeSeconds,
     fps: value.fps,
+    generationModels: existing?.generationModels ?? {},
     tts: {
       voice: value.tts.voice,
       speed: value.tts.speed,

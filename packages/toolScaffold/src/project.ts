@@ -16,6 +16,7 @@ export type SoloDramaProject = {
   episodeCount?: number;
   episodeSeconds?: number;
   fps?: number;
+  generationModels?: Partial<Record<"text" | "image" | "video" | "audio", { providerId: string; modelId: string }>>;
   tts?: {
     voice?: string;
     speed?: number;

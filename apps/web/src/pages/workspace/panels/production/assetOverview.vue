@@ -71,14 +71,16 @@ function fallbackIcon(kind: AssetKind) { return kind === "character" ? IconUser 
 .assetToolbar button.active { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .assetToolbar button span { font-size: 10px; opacity: .72; }
 .assetList { min-height: 0; }
-.assetCard { display: grid; grid-template-columns: 88px minmax(0, 1fr); width: 100%; gap: 10px; margin-bottom: 8px; padding: 7px; border: 1px solid var(--el-border-color-lighter); border-radius: 11px; color: inherit; background: var(--el-fill-color-lighter); text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease; }
-.assetCard:hover, .assetCard.active { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
-.assetVisual { display: grid; width: 88px; height: 88px; place-items: center; overflow: hidden; border-radius: 9px; color: var(--el-text-color-placeholder); background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 16px 16px; }
-.assetVisual img { width: 100%; height: 100%; object-fit: cover; }
-.assetCaption { display: grid; min-width: 0; align-content: center; gap: 7px; }
+.assetList :deep(.el-scrollbar__view) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.assetCard { display: grid; width: 100%; height: 220px; grid-template-rows: 180px 40px; padding: 0; overflow: hidden; border: 1px solid var(--el-border-color-lighter); border-radius: 11px; color: inherit; background: var(--el-fill-color-lighter); text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease; }
+.assetCard:hover, .assetCard.active { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.assetVisual { display: grid; width: 100%; height: 180px; place-items: center; overflow: hidden; color: var(--el-text-color-placeholder); background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 16px 16px; }
+.assetVisual img { width: 100%; height: 100%; object-fit: contain; background: var(--el-bg-color); }
+.assetCaption { display: grid; min-width: 0; align-content: center; gap: 4px; padding: 5px 9px; }
 .assetName { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 6px; }
-.assetName strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.assetCaption small { overflow: hidden; color: var(--el-text-color-secondary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.addCard { display: flex; width: 100%; min-height: 52px; align-items: center; justify-content: center; gap: 7px; border: 1px dashed var(--el-border-color); border-radius: 10px; color: var(--el-text-color-secondary); background: transparent; cursor: pointer; }
+.assetName strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.assetCaption small { overflow: hidden; color: var(--el-text-color-secondary); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.addCard { display: flex; width: 100%; height: 220px; align-items: center; justify-content: center; gap: 7px; border: 1px dashed var(--el-border-color); border-radius: 10px; color: var(--el-text-color-secondary); background: transparent; cursor: pointer; }
 .addCard:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+.assetList :deep(.el-empty) { grid-column: 1 / -1; }
 </style>

@@ -5,6 +5,7 @@ import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
 import type { GeneratedMedia, MediaGenerationRequest } from "@solodrama/tools-scaffold/runtime";
 import type { ProductionAsset, ProductionDocument, ProductionGenerationJob, ProductionShot, ShotTake } from "@solodrama/production";
 import { loadProduction, mutateProduction } from "./store";
+import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
 import { cancel as cancelMediaTasks, start as startMediaTask, status as mediaTaskStatus } from "@/utils/media/tasks";
 import { createWorkspaceFfmpeg } from "@/utils/ffmpeg";
@@ -177,9 +178,12 @@ async function extractPreviousTailFrame(root: string, document: ProductionDocume
 export async function startProductionGeneration(cwd: string, expectedRevision: number, input: ProductionGenerationInput, owner?: AuthIdentity | null) {
   const document = await loadProduction(cwd);
   if (document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后生成", 409);
+  const root = await realpath(cwd);
   const continuation = input.targetType === "shot" && input.mediaType === "video" && input.continueFromPreviousShot
-    ? await extractPreviousTailFrame(await realpath(cwd), document, input.targetId) : undefined;
-  const prompt = promptFor(document, input);
+    ? await extractPreviousTailFrame(root, document, input.targetId) : undefined;
+  const project = await readProductionProjectContext(root);
+  const basePrompt = promptFor(document, input);
+  const prompt = input.mediaType === "audio" ? basePrompt : applyProjectStyle(basePrompt, project.stylePrompt);
   let { request, referenceAssetIds } = generationRequest(document, input, prompt);
   if (continuation) {
     const image = { path: continuation.asset.path, mimeType: continuation.asset.mimeType };

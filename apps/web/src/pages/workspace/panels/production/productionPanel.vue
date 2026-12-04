@@ -12,8 +12,13 @@
           <p class="summary">{{ document?.synopsis || "从故事创意、角色场景、分镜到配音和成片的可追踪生产线。" }}</p>
         </div>
       </div>
+      <nav class="productionNav" aria-label="工作台模块">
+        <button v-for="item in stageTabs" :key="item.value" type="button" :class="{ active: activeTab === item.value }" @click="activeTab = item.value">{{ item.label }}</button>
+      </nav>
       <div class="headerActions">
         <el-button v-if="activeTab !== 'overview'" size="small" @click="activeTab = 'overview'">总览</el-button>
+        <el-button size="small" :loading="syncDocumentLoading" @click="syncProjectDocuments">同步项目文档</el-button>
+        <el-button size="small" :icon="IconCpu" @click="modelSettingsVisible = true">通用生成模型</el-button>
         <el-button size="small" :icon="IconPalette" @click="globalStyleVisible = true">全局画风</el-button>
         <el-button size="small" :loading="loading" @click="load">刷新</el-button>
         <el-button size="small" type="primary" :loading="saving" :disabled="!dirty || !document" @click="save()">保存修改</el-button>
@@ -34,77 +39,10 @@
           :canvasPending="canvasPendingCount"
           @navigate="activeTab = $event" />
       </el-tab-pane>
-      <el-tab-pane label="剧本理解" name="script">
-        <div class="scriptLayout">
-          <section class="workspaceCard editorCard">
-            <div class="cardHeader">
-              <div>
-                <h2>剧本编制</h2>
-                <p>直接输入创意、大纲或上传整本剧本文档；长文先识别章节并切段，再交给 AI 解析。</p>
-              </div>
-              <div class="confirmGroup">
-                <el-tag :type="document.confirmedSections.synopsis ? 'success' : 'info'">{{ document.confirmedSections.synopsis ? "简介已确认" : "简介未确认" }}</el-tag>
-                <el-switch :modelValue="document.confirmedSections.synopsis === true" activeText="确认简介" @change="confirmSection('synopsis', Boolean($event))" />
-              </div>
-            </div>
-            <scriptSegmenter v-model="scriptSourceText" />
-            <el-form labelPosition="top" class="formGrid scriptOutputForm">
-              <el-form-item label="项目名称"><el-input v-model="document.name" @input="markDirty" /></el-form-item>
-              <el-form-item label="故事简介"><el-input v-model="document.synopsis" type="textarea" :rows="4" @input="markDirty" /></el-form-item>
-              <el-form-item label="世界观"><el-input v-model="document.world" type="textarea" :rows="6" @input="markDirty" /></el-form-item>
-            </el-form>
-            <div class="sectionConfirms">
-              <el-switch :modelValue="document.confirmedSections.world === true" activeText="确认世界观" @change="confirmSection('world', Boolean($event))" />
-              <el-switch :modelValue="document.confirmedSections.timeline === true" activeText="确认时间线" @change="confirmSection('timeline', Boolean($event))" />
-            </div>
-            <div class="warningList" v-if="document.continuityWarnings.length">
-              <h3>连续性提示</h3>
-              <el-alert v-for="warning in document.continuityWarnings" :key="warning" :title="warning" type="warning" :closable="false" showIcon />
-            </div>
-          </section>
-
-          <section class="workspaceCard aiCard">
-            <div class="cardHeader">
-              <div><h2>剧本解析</h2><p>选择要提取的结构化内容；结果应用前保留来源哈希和原始响应。</p></div>
-            </div>
-            <el-form labelPosition="top">
-              <el-form-item label="输入类型">
-                <el-select v-model="aiForm.sourceKind">
-                  <el-option label="故事创意" value="idea" /><el-option label="故事大纲" value="outline" />
-                  <el-option label="小说文本" value="novel" /><el-option label="已有剧本" value="script" />
-                  <el-option label="分集剧本" value="episodeScript" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="语言模型">
-                <el-select v-model="aiForm.modelKey" filterable placeholder="选择已配置模型">
-                  <el-option v-for="model in languageModels" :key="modelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="modelKey(model)" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="要生成的段落">
-                <el-checkbox-group v-model="aiForm.sections">
-                  <el-checkbox label="synopsis">简介</el-checkbox><el-checkbox label="world">世界观</el-checkbox>
-                  <el-checkbox label="characters">人物</el-checkbox><el-checkbox label="locations">场景</el-checkbox>
-                  <el-checkbox label="props">道具</el-checkbox><el-checkbox label="episodes">分集与镜头</el-checkbox>
-                  <el-checkbox label="timeline">时间线</el-checkbox>
-                </el-checkbox-group>
-              </el-form-item>
-              <div class="sourceMeta">
-                <div><span>待解析文本</span><strong>{{ aiForm.sourceText.length.toLocaleString() }} 字</strong></div>
-                <p>{{ aiForm.sourceText ? "已从剧本编制区带入，可在左侧继续切段并选择要解析的片段。" : "请先在左侧输入、上传或选择剧本片段。" }}</p>
-              </div>
-              <el-button type="primary" :loading="understanding" @click="understand">开始理解</el-button>
-            </el-form>
-            <div v-if="aiPreview" class="aiPreview">
-              <h3>生成结果摘要</h3>
-              <p>人物 {{ aiPreview.characters.length }}，场景 {{ aiPreview.locations.length }}，道具 {{ aiPreview.props.length }}，分集 {{ aiPreview.episodes.length }}，连续性提示 {{ aiPreview.continuityWarnings.length }}</p>
-              <el-collapse>
-                <el-collapse-item title="查看结构化预览" name="preview"><pre>{{ JSON.stringify(aiPreview, null, 2) }}</pre></el-collapse-item>
-              </el-collapse>
-              <el-button type="success" :loading="applyingAi" @click="applyAi">应用到未确认部分</el-button>
-            </div>
-          </section>
-        </div>
-      </el-tab-pane>      <el-tab-pane label="角色与场景" name="assets">
+      <el-tab-pane label="剧本" name="script">
+        <scriptReader :directory="directory" :document="document" @analyze="openScriptAnalysis" />
+      </el-tab-pane>
+      <el-tab-pane label="角色与场景" name="assets">
         <div class="assetStudioLayout">
           <assetOverview
             :document="document"
@@ -122,34 +60,20 @@
             :location="designerLocation"
             :prop="designerProp"
             :generating="generating"
+            :imageModels="imageModels"
+            :defaultImageModelKey="defaultModelKey('image')"
             @dirty="markDirty"
             @confirm="confirmEntity"
             @voiceDesign="openVoiceDesigner"
             @generateReference="generateDesignerReference"
             @attachReference="attachDesignerReference"
+            @sendToCanvas="sendAssetToCanvas"
             @queryImpact="showImpact" />
           <section v-else class="workspaceCard assetEmpty"><el-empty description="选择或新增角色、场景、道具开始设计" /></section>
         </div>
       </el-tab-pane>
       <el-tab-pane label="分镜与 Take" name="storyboard">
         <div class="storyboardLayout">
-          <aside class="workspaceCard shotRail">
-            <div class="cardHeader compact"><h2>镜头树</h2><el-tag effect="plain">{{ shotRows.length }} 镜</el-tag></div>
-            <el-scrollbar class="shotList">
-              <div v-for="episode in document.episodes" :key="episode.id" class="episodeBlock">
-                <div class="episodeTitle"><strong>第 {{ episode.number }} 集 · {{ episode.title }}</strong><el-tag size="small" :type="episode.confirmed ? 'success' : 'info'">{{ episode.confirmed ? "已确认" : "草稿" }}</el-tag></div>
-                <div v-for="scene in episode.scenes" :key="scene.id" class="sceneBlock">
-                  <div class="sceneTitle">场 {{ scene.number }} · {{ scene.title }}</div>
-                  <button v-for="shot in scene.shots" :key="shot.id" class="shotItem" :class="{ active: shot.id === selectedShotId }" @click="selectShot(shot.id)">
-                    <span>{{ scene.number }}-{{ shot.number }} {{ shot.title || shot.description.slice(0, 20) }}</span>
-                    <span class="shotStatus"><el-tag size="small" :type="shot.selectedTakeId ? 'success' : shot.takes.length ? 'warning' : 'info'">{{ shot.selectedTakeId ? "正式" : `${shot.takes.length} Take` }}</el-tag></span>
-                  </button>
-                </div>
-              </div>
-              <el-empty v-if="!shotRows.length" description="先用 AI 剧本理解生成分集和分镜" :imageSize="70" />
-            </el-scrollbar>
-          </aside>
-
           <shotStoryboard
             v-if="selectedShot && selectedShotContext?.scene && selectedShotContext?.episode"
             :directory="directory"
@@ -159,6 +83,9 @@
             :episode="selectedShotContext.episode"
             :languageModels="languageModels"
             :mediaModels="mediaModels"
+            :shotOptions="shotOptions"
+            :defaultImageModelKey="defaultModelKey('image')"
+            :defaultVideoModelKey="defaultModelKey('video')"
             :generating="generating"
             @dirty="markDirty"
             @confirm="confirmEntity('shot', selectedShot.id, $event)"
@@ -166,6 +93,7 @@
             @split="splitShot"
             @merge="mergeNextShot"
             @sync="syncGeneration(true)"
+            @selectShot="selectShot"
             @selectTake="selectTake"
             @cancelTask="cancelTask"
             @generateShot="handleStudioGenerate"
@@ -235,6 +163,9 @@
           </aside>
         </div>
       </el-tab-pane>
+      <el-tab-pane label="成本台账" name="cost">
+        <costLedger :directory="directory" />
+      </el-tab-pane>
       <el-tab-pane label="画布来源" name="canvas">
         <canvasSources
           :document="document"
@@ -250,6 +181,17 @@
       </el-tab-pane>
     </el-tabs>
     <globalStyleDialog v-model="globalStyleVisible" :directory="directory" @saved="onGlobalStyleSaved" />
+    <generationModelDialog v-model="modelSettingsVisible" :directory="directory" :mediaModels="mediaModels" :languageModels="languageModels" @saved="onGenerationModelsSaved" />
+    <el-dialog v-model="scriptAnalysisVisible" title="AI 解析剧本" width="min(820px, 94vw)" alignCenter appendToBody>
+      <p class="analysisTitle">{{ scriptAnalysisTitle }}</p>
+      <el-form labelPosition="top">
+        <div class="analysisGrid"><el-form-item label="输入类型"><el-select v-model="aiForm.sourceKind"><el-option label="分集剧本" value="episodeScript" /><el-option label="已有剧本" value="script" /><el-option label="小说文本" value="novel" /></el-select></el-form-item><el-form-item label="语言模型"><el-select v-model="aiForm.modelKey" filterable placeholder="选择模型"><el-option v-for="model in languageModels" :key="modelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="modelKey(model)" /></el-select></el-form-item></div>
+        <el-form-item label="提取内容"><el-checkbox-group v-model="aiForm.sections"><el-checkbox label="synopsis">简介</el-checkbox><el-checkbox label="world">世界观</el-checkbox><el-checkbox label="characters">角色</el-checkbox><el-checkbox label="locations">场景</el-checkbox><el-checkbox label="props">道具</el-checkbox><el-checkbox label="episodes">分集场次镜头</el-checkbox><el-checkbox label="timeline">时间线</el-checkbox></el-checkbox-group></el-form-item>
+        <el-alert :title="`待解析文本 ${aiForm.sourceText.length.toLocaleString()} 字`" type="info" :closable="false" showIcon />
+      </el-form>
+      <div v-if="aiPreview" class="analysisResult"><h3>生成结果摘要</h3><p>人物 {{ aiPreview.characters.length }}，场景 {{ aiPreview.locations.length }}，道具 {{ aiPreview.props.length }}，分集 {{ aiPreview.episodes.length }}，连续性提示 {{ aiPreview.continuityWarnings.length }}</p><div class="analysisActions"><el-button type="primary" :loading="applyingAi" @click="applyAi">应用到未确认部分</el-button></div></div>
+      <template #footer><el-button @click="scriptAnalysisVisible = false">关闭</el-button><el-button type="primary" :loading="understanding" @click="understand">开始解析</el-button></template>
+    </el-dialog>
     <voiceDesignDialog v-if="document" v-model="voiceDesignerVisible" :directory="directory" :document="document" :characterId="voiceDesignerCharacterId" :audioModels="audioModels" @dirty="markDirty" @generate="generateVoiceDesign" />
   </section>
 </template>
@@ -257,8 +199,10 @@
 import { computed, onMounted, onScopeDispose, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import { IconArrowLeft, IconPalette } from "@tabler/icons-vue";
+import { IconArrowLeft, IconCpu, IconPalette } from "@tabler/icons-vue";
 import type { ProductionAsset, ProductionCharacter, ProductionDocument, ProductionLocation, ProductionProp, ProductionShot, ScriptUnderstanding } from "@solodrama/production";
+import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
+import { projectSettingsPath } from "@solodrama/node-shared/projectSettings";
 import http from "@/lib/http";
 import productionOverview from "./productionOverview.vue";
 import canvasSources from "./canvasSources.vue";
@@ -266,8 +210,11 @@ import assetOverview from "./assetOverview.vue";
 import assetDesigner from "./assetDesigner.vue";
 import globalStyleDialog from "./globalStyleDialog.vue";
 import shotStoryboard from "./shotStoryboard.vue";
-import scriptSegmenter from "./scriptSegmenter.vue";
+import scriptReader from "./scriptReader.vue";
 import voiceDesignDialog from "./voiceDesignDialog.vue";
+import generationModelDialog from "./generationModelDialog.vue";
+import costLedger from "./costLedger.vue";
+import useWorkspaceFiles from "@/lib/workspaceFiles";
 import type { CanvasImportRequest, CanvasSource, CanvasSourcePreview } from "./canvasSourceTypes";
 
 type LanguageModel = { providerId: string; providerLabel: string; modelId: string; label: string };
@@ -280,11 +227,17 @@ const props = defineProps<{
   directory: string;
   focusNode?: (canvasPath: string, nodeId: string) => Promise<void>;
   createNode?: (type: string, label: string) => Promise<void>;
+  publishAssetToCanvas?: (asset: ProductionAsset) => Promise<void>;
 }>();
 const emit = defineEmits<{ openCanvas: [] }>();
 const router = useRouter();
 const activeTab = ref("overview");
+const stageTabs = [{ label: "总览", value: "overview" }, { label: "剧本", value: "script" }, { label: "设定", value: "assets" }, { label: "分镜", value: "storyboard" }, { label: "短片", value: "timeline" }, { label: "成本台账", value: "cost" }, { label: "画布", value: "canvas" }];
 const globalStyleVisible = ref(false);
+const modelSettingsVisible = ref(false);
+const scriptAnalysisVisible = ref(false);
+const scriptAnalysisTitle = ref("");
+const syncDocumentLoading = ref(false);
 const assetDesignerOpen = ref(false);
 const designerKind = ref<"character" | "location" | "prop">("character");
 const designerId = ref("");
@@ -297,6 +250,7 @@ const dirty = ref(false);
 const error = ref("");
 const languageModels = ref<LanguageModel[]>([]);
 const mediaModels = ref<MediaModel[]>([]);
+const projectSettings = ref<SoloDramaProjectSettings>();
 const aiPreview = ref<ScriptUnderstanding>();
 const aiSource = ref<Record<string, unknown>>();
 const understanding = ref(false);
@@ -348,11 +302,13 @@ const scriptSourceText = computed({
 });
 const allShots = computed(() => document.value?.episodes.flatMap(episode => episode.scenes.flatMap(scene => scene.shots.map(shot => ({ episode, scene, shot })))) ?? []);
 const shotRows = computed(() => allShots.value);
+const shotOptions = computed(() => allShots.value.map(item => ({ id: item.shot.id, label: `第${item.episode.number}集 · 场${item.scene.number} · 镜头${item.shot.number} · ${item.shot.title || item.shot.description.slice(0, 18)}`, sceneTitle: item.scene.title })));
 const selectedShotContext = computed(() => allShots.value.find(item => item.shot.id === selectedShotId.value));
 const selectedShot = computed(() => selectedShotContext.value?.shot);
 const selectedScene = computed(() => selectedShotContext.value?.scene);
 const imageAssets = computed(() => document.value?.assets.filter(asset => asset.type === "image") ?? []);
 const generationMediaModels = computed(() => mediaModels.value.filter(model => model.type === generationForm.value.mediaType));
+const imageModels = computed(() => mediaModels.value.filter((model): model is MediaModel & { type: "image" } => model.type === "image"));
 const audioModels = computed(() => mediaModels.value.filter((model): model is MediaModel & { type: "audio" } => model.type === "audio"));
 const takeCount = computed(() => allShots.value.reduce((sum, item) => sum + item.shot.takes.length, 0));
 const completedTakeCount = computed(() => allShots.value.reduce((sum, item) => sum + item.shot.takes.filter(take => ["completed", "confirmed"].includes(take.status)).length, 0));
@@ -393,8 +349,49 @@ const designerProp = computed(() => designerKind.value === "prop" ? document.val
 function goHome() {
   void router.push("/home");
 }
+function openScriptAnalysis(payload: { text: string; title: string; episodeNumber?: number }) {
+  aiForm.value.sourceText = payload.text;
+  aiForm.value.sourceKind = "episodeScript";
+  aiForm.value.modelKey ||= defaultModelKey("text") || (languageModels.value[0] ? modelKey(languageModels.value[0]) : "");
+  scriptAnalysisTitle.value = payload.episodeNumber ? `第${payload.episodeNumber}集 · ${payload.title}` : payload.title;
+  aiPreview.value = undefined;
+  aiSource.value = undefined;
+  scriptAnalysisVisible.value = true;
+}
+async function syncProjectDocuments() {
+  if (syncDocumentLoading.value) return;
+  syncDocumentLoading.value = true;
+  try {
+    const result = await http<{ text: string; files: Array<{ path: string; bytes: number; sha256: string }>; bytes: number; truncated: boolean; conflicts: Array<{ type: string; message: string }> }>({
+      method: "GET", url: "/api/production/documents/source", params: { directory: props.directory }, timeout: 120000,
+    });
+    if (!result.text.trim()) return ElMessage.warning("没有找到可同步的项目文档");
+    if (result.conflicts.length) ElMessage({ type: "warning", message: result.conflicts[0]!.message, duration: 7000 });
+    aiForm.value.sections = ["synopsis", "world", "characters", "locations", "props", "episodes", "timeline"];
+    openScriptAnalysis({ text: result.text, title: `项目文档同步 · ${result.files.length} 个文件 · ${(result.bytes / 1024).toFixed(0)} KB` });
+    aiForm.value.sourceKind = "novel";
+    if (result.truncated) ElMessage.warning("项目文档超过单次解析上限，已保留前 1.8 MB；可分批同步");
+  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "读取项目文档失败"); }
+  finally { syncDocumentLoading.value = false; }
+}
 function onGlobalStyleSaved() {
-  ElMessage.success("全局画风已应用，后续提示词优化会自动带入");
+  ElMessage.success("全局画风已应用，后续生成提示词会自动带入");
+}
+function onGenerationModelsSaved(settings: SoloDramaProjectSettings) {
+  projectSettings.value = settings;
+  generationForm.value.modelKey = defaultModelKey(generationForm.value.mediaType) || generationForm.value.modelKey;
+  ElMessage.success("项目默认生成模型已更新");
+}
+function defaultModelKey(type: "image" | "video" | "audio" | "text") {
+  const selection: ProjectGenerationModel | undefined = projectSettings.value?.generationModels?.[type];
+  if (!selection) return "";
+  const models = type === "text" ? languageModels.value : mediaModels.value.filter(model => model.type === type);
+  const model = models.find(item => item.providerId === selection.providerId && item.modelId === selection.modelId);
+  return model ? modelKey(model) : "";
+}
+function defaultMediaModel(type: "image" | "video" | "audio") {
+  const selected = pickModel(mediaModels.value, defaultModelKey(type));
+  return selected ?? mediaModels.value.find(model => model.type === type);
 }
 function openAssetDesigner(kind: "character" | "location" | "prop", id: string) {
   designerKind.value = kind;
@@ -422,9 +419,15 @@ function addAssetEntity(kind: "character" | "location" | "prop") {
   }
   markDirty();
 }
-async function generateDesignerReference(kind: "character" | "location" | "prop", id: string) {
+async function generateDesignerReference(kind: "character" | "location" | "prop", id: string, modelKeyValue?: string) {
   const targetType = kind === "character" ? "characterReference" : kind === "location" ? "locationReference" : "propReference";
-  await generateReference(targetType, id);
+  await generateReference(targetType, id, modelKeyValue);
+}
+async function sendAssetToCanvas(assetId: string) {
+  const asset = document.value?.assets.find(item => item.id === assetId);
+  if (!asset || !props.publishAssetToCanvas) return ElMessage.warning("当前素材无法送入画布");
+  try { await props.publishAssetToCanvas(asset); ElMessage.success("已送入画布并创建素材节点"); }
+  catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "送入画布失败"); }
 }
 async function attachDesignerReference(kind: "character" | "location" | "prop", id: string, assetId: string) {
   if (!document.value) return;
@@ -454,24 +457,27 @@ watch(() => entityItems.value.length, () => {
   if (!entityItems.value.some(item => item.id === selectedEntityId.value)) selectedEntityId.value = entityItems.value[0]?.id ?? "";
 });
 watch(() => generationForm.value.mediaType, () => {
-  generationForm.value.modelKey = generationMediaModels.value[0] ? mediaModelKey(generationMediaModels.value[0]) : "";
+  generationForm.value.modelKey = defaultModelKey(generationForm.value.mediaType) || (generationMediaModels.value[0] ? mediaModelKey(generationMediaModels.value[0]) : "");
 });
 async function load() {
   if (!props.directory) return;
   loading.value = true;
   error.value = "";
   try {
-    const [production, language, media] = await Promise.all([
+    const workspaceFiles = useWorkspaceFiles(props.directory);
+    const [production, language, media, project] = await Promise.all([
       http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } }),
       http<LanguageModel[]>({ method: "GET", url: "/api/ai/models" }),
       http<MediaModel[]>({ method: "GET", url: "/api/ai/media/models" }),
+      workspaceFiles.readJson<SoloDramaProjectSettings>(projectSettingsPath).catch(() => undefined),
     ]);
     document.value = production;
     languageModels.value = language;
     mediaModels.value = media;
+    projectSettings.value = project;
     aiForm.value.modelKey ||= language[0] ? modelKey(language[0]) : "";
     aiForm.value.sourceText ||= production.storyIdea;
-    generationForm.value.modelKey ||= generationMediaModels.value[0] ? mediaModelKey(generationMediaModels.value[0]) : "";
+    generationForm.value.modelKey ||= defaultModelKey(generationForm.value.mediaType) || (generationMediaModels.value[0] ? mediaModelKey(generationMediaModels.value[0]) : "");
     if (!shotRows.value.some(item => item.shot.id === selectedShotId.value)) selectedShotId.value = shotRows.value[0]?.shot.id ?? "";
     selectedEntityId.value = entityItems.value.some(item => item.id === selectedEntityId.value) ? selectedEntityId.value : entityItems.value[0]?.id ?? "";
     if (!designerId.value) openAssetDesigner("character", production.characters[0]?.id ?? "");
@@ -617,6 +623,7 @@ async function applyAi() {
     await reloadAfterMutation(result);
     aiPreview.value = undefined;
     aiSource.value = undefined;
+    scriptAnalysisVisible.value = false;
     ElMessage.success("AI 结果已应用到未确认部分");
   } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "应用失败"); }
   finally { applyingAi.value = false; }
@@ -682,8 +689,8 @@ async function generateVoiceDesign(payload: Record<string, unknown>) {
   const { providerId: _providerId, modelId: _modelId, ...extra } = payload;
   await startGeneration("voiceDesign", voiceDesignerCharacterId.value, "audio", model, extra);
 }
-async function generateReference(targetType: "characterReference" | "locationReference" | "propReference", targetId: string) {
-  const model = mediaModels.value.find(item => item.type === "image");
+async function generateReference(targetType: "characterReference" | "locationReference" | "propReference", targetId: string, modelKeyValue?: string) {
+  const model = pickModel(imageModels.value, modelKeyValue ?? defaultModelKey("image")) ?? defaultMediaModel("image");
   if (!model) return ElMessage.warning("请先配置图片生成模型");
   await startGeneration(targetType, targetId, "image", model);
 }
@@ -692,7 +699,7 @@ async function generateReference(targetType: "characterReference" | "locationRef
 
 async function batchStoryboards() {
   if (!document.value) return;
-  const model = mediaModels.value.find(item => item.type === "image");
+  const model = defaultMediaModel("image");
   if (!model) return ElMessage.warning("请先配置图片生成模型");
   const targets = allShots.value.filter(item => !item.shot.storyboardAssetId && !item.shot.confirmed);
   if (!targets.length) return ElMessage.info("没有待生成分镜图的镜头");
@@ -717,7 +724,7 @@ async function batchStoryboards() {
 
 async function batchShotVideos() {
   if (!document.value) return;
-  const model = mediaModels.value.find(item => item.type === "video");
+  const model = defaultMediaModel("video");
   if (!model) return ElMessage.warning("请先配置视频生成模型");
   const episode = selectedShotContext.value?.episode ?? document.value.episodes[0];
   const targets = episode?.scenes.flatMap(scene => scene.shots).filter(shot => !shot.selectedTakeId && !shot.confirmed) ?? [];
@@ -743,7 +750,7 @@ async function batchShotVideos() {
 
 async function generateTimelineSound() {
   if (!document.value) return;
-  const model = audioModels.value[0];
+  const model = defaultMediaModel("audio");
   if (!model) return ElMessage.warning("请先配置音频模型");
   if (!soundPrompt.value.trim()) return ElMessage.warning("请描述音乐或音效");
   await startGeneration(timelineSoundKind.value, document.value.id, "audio", model, { prompt: soundPrompt.value.trim() });
@@ -975,6 +982,12 @@ defineExpose({ flushSave: () => save(true) });
     radial-gradient(circle at 8% 110%, color-mix(in srgb, #e6b86d 7%, transparent), transparent 34%),
     var(--el-bg-color-page);
 
+  .productionNav { display: flex; align-items: center; justify-content: center; gap: 2px; padding: 4px; border: 1px solid var(--el-border-color-light); border-radius: 9px; background: var(--el-fill-color-lighter); }
+  .productionNav button { height: 28px; padding: 0 11px; border: 0; border-radius: 6px; color: var(--el-text-color-secondary); background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
+  .productionNav button:hover { color: var(--el-text-color-primary); }
+  .productionNav button.active { color: var(--el-color-primary); background: var(--el-bg-color-overlay); box-shadow: 0 1px 4px #0000001f; }
+  .productionTabs :deep(.el-tabs__header) { display: none; }
+  .productionTabs :deep(.el-tabs__content) { overflow: visible; }
   .productionHeader {
     display: flex;
     flex: 0 0 auto;
@@ -1059,11 +1072,15 @@ defineExpose({ flushSave: () => save(true) });
   .referenceList { display: flex; flex-wrap: wrap; gap: 8px; }
   .versionRow { display: grid; grid-template-columns: minmax(120px, 0.7fr) minmax(220px, 1.3fr) auto; align-items: center; gap: 8px; }
   .impactAlert { grid-column: 2; }
-  .assetStudioLayout { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .analysisTitle { margin: 0 0 14px; color: var(--el-text-color-secondary); font-size: 12px; }
+  .analysisGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .analysisResult { margin-top: 14px; padding: 14px; border-radius: 9px; background: var(--el-fill-color-lighter); }
+  .analysisResult h3, .analysisResult p { margin: 0; }
+  .analysisResult p { margin-top: 6px; color: var(--el-text-color-secondary); font-size: 12px; }
+  .analysisActions { margin-top: 10px; }
+  .assetStudioLayout { display: grid; grid-template-columns: minmax(640px, 1.08fr) minmax(520px, .92fr); gap: 16px; align-items: start; }
   .assetEmpty { min-height: 720px; display: grid; place-items: center; }
-  .storyboardLayout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; align-items: start; }
-  .shotRail { min-height: 720px; padding: 14px; }
-  .shotList { height: 650px; }
+  .storyboardLayout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
   .episodeBlock { margin-bottom: 12px; }
   .episodeTitle { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 4px; }
   .sceneBlock { margin: 4px 0 8px 7px; padding-left: 9px; border-left: 1px solid var(--el-border-color); }
@@ -1113,6 +1130,7 @@ defineExpose({ flushSave: () => save(true) });
     display: block;
     overflow: auto;
     padding: 60px 14px 80px;
+    .productionNav { justify-content: flex-start; overflow-x: auto; }
     .productionHeader { flex-direction: column; align-items: stretch; }
     .productionHeader .projectTitleRow { flex-wrap: wrap; }
     .productionHeader .summary { max-width: 100%; white-space: normal; }
