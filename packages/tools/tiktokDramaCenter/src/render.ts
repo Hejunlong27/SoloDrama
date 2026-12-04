@@ -66,6 +66,29 @@ export async function probeMedia(context: ToolContext, absolutePath: string, sig
   };
 }
 
+export async function extractVideoFrame(context: ToolContext, inputPath: string, outputPath: string, atRatio = 0.35, signal?: AbortSignal) {
+  const source = await context.resolvePath(inputPath, true);
+  const output = await context.resolvePath(outputPath);
+  await context.files.mkdir(dirname(output), true);
+  const media = await probeMedia(context, source, signal);
+  const seek = Math.max(0, Math.min(media.duration - 0.05, media.duration * atRatio));
+  let failure: Error | undefined;
+  await context.executeFfmpeg({
+    directory: context.cwd,
+    requestId: crypto.randomUUID(),
+    options: { cwd: context.cwd },
+    calls: [
+      { method: "input", args: ["-ss", String(seek), "-i", source] },
+      { method: "outputOptions", args: ["-frames:v", "1"] },
+      { method: "output", args: [output] },
+    ],
+    operation: { method: "run", args: [] },
+  }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
+  if (failure) throw failure;
+  await context.files.access(output).catch(() => { throw new Error("封面抽帧结束但没有找到输出文件"); });
+  return outputPath.replaceAll("\\", "/");
+}
+
 type ContentCrop = { width: number; height: number; x: number; y: number; sourceWidth: number; sourceHeight: number; applied: boolean };
 
 async function detectContentCrop(context: ToolContext, absolutePath: string, signal?: AbortSignal): Promise<ContentCrop> {
@@ -326,19 +349,19 @@ export async function burnEpisodeSubtitles(context: ToolContext, config: BatchCo
   return outputPath.replaceAll("\\", "/");
 }
 
-export async function renderCover(context: ToolContext, config: BatchConfig, backgroundPath: string, title: string, subtitle: string, outputPath: string, signal?: AbortSignal) {
+export async function renderCover(context: ToolContext, config: BatchConfig, backgroundPath: string, title: string, outputPath: string, signal?: AbortSignal) {
   const background = await context.resolvePath(backgroundPath, true);
   const output = await context.resolvePath(outputPath);
   await context.files.mkdir(dirname(output), true);
-  const titlePath = await ensureTextFile(context, `.solodrama/tiktokDramaCenter/tmp/${crypto.randomUUID()}-title.txt`, wrapText(title, 18));
-  const subtitlePath = await ensureTextFile(context, `.solodrama/tiktokDramaCenter/tmp/${crypto.randomUUID()}-subtitle.txt`, wrapText(subtitle, 30));
-  const font = config.fontPath?.trim() ? `fontfile='${escapeFilterPath(await context.resolvePath(config.fontPath, true).catch(() => config.fontPath!))}'` : "font='Arial'";
+  const titlePath = await ensureTextFile(context, `.solodrama/tiktokDramaCenter/tmp/${crypto.randomUUID()}-title.txt`, wrapText(title, 16));
+  const font = config.fontPath?.trim() ? `fontfile='${escapeFilterPath(await context.resolvePath(config.fontPath, true).catch(() => config.fontPath!))}'` : "font='DejaVu Serif'";
   const filters = [
     `scale=${config.width}:${config.height}:force_original_aspect_ratio=increase`,
     `crop=${config.width}:${config.height}`,
-    `drawbox=x=0:y=${Math.round(config.height * 0.58)}:w=iw:h=${Math.round(config.height * 0.36)}:color=black@0.66:t=fill`,
-    `drawtext=${font}:textfile='${escapeFilterPath(titlePath)}':fontcolor=white:fontsize=${Math.max(36, Math.round(config.width * 0.095))}:line_spacing=12:x=(w-text_w)/2:y=${Math.round(config.height * 0.64)}:borderw=4:bordercolor=black@0.75`,
-    `drawtext=${font}:textfile='${escapeFilterPath(subtitlePath)}':fontcolor=#F0E8D8:fontsize=${Math.max(20, Math.round(config.width * 0.040))}:line_spacing=8:x=(w-text_w)/2:y=${Math.round(config.height * 0.80)}:borderw=2:bordercolor=black@0.70`,
+    `drawbox=x=0:y=${Math.round(config.height * 0.58)}:w=iw:h=${Math.round(config.height * 0.42)}:color=black@0.20:t=fill`,
+    `drawbox=x=0:y=${Math.round(config.height * 0.68)}:w=iw:h=${Math.round(config.height * 0.32)}:color=black@0.45:t=fill`,
+    `drawbox=x=${Math.round(config.width * 0.35)}:y=${Math.round(config.height * 0.665)}:w=${Math.round(config.width * 0.30)}:h=3:color=#D8B56A@0.85:t=fill`,
+    `drawtext=${font}:textfile='${escapeFilterPath(titlePath)}':fontcolor=#F5E8C9:fontsize=${Math.max(48, Math.round(config.width * 0.088))}:line_spacing=14:x=(w-text_w)/2:y=${Math.round(config.height * 0.70)}:borderw=4:bordercolor=black@0.88:shadowx=3:shadowy=4:shadowcolor=black@0.55`,
   ];
   let failure: Error | undefined;
   await context.executeFfmpeg({
@@ -353,7 +376,7 @@ export async function renderCover(context: ToolContext, config: BatchConfig, bac
     ],
     operation: { method: "run", args: [] },
   }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
-  await Promise.all([context.files.remove(titlePath).catch(() => {}), context.files.remove(subtitlePath).catch(() => {})]);
+  await context.files.remove(titlePath).catch(() => {});
   if (failure) throw failure;
   await context.files.access(output).catch(() => { throw new Error("封面合成结束但没有找到输出文件"); });
   return outputPath.replaceAll("\\", "/");
