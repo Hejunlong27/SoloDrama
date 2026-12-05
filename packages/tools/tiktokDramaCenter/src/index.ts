@@ -223,6 +223,21 @@ function validateEpisode(episode: DramaPlan["episodes"][number], config: z.infer
   }
 }
 
+function validateEpisodeSequence(episodes: DramaPlan["episodes"], expectedEpisodes: number, allowPartial: boolean) {
+  const numbers = episodes.map(episode => episode.number);
+  if (new Set(numbers).size !== numbers.length) throw new Error("制作计划存在重复集数");
+  if (numbers.some(number => number < 1 || number > expectedEpisodes)) throw new Error(`制作计划集数必须在 1-${expectedEpisodes} 之间`);
+  if (numbers.length > expectedEpisodes) throw new Error(`制作计划不能超过 ${expectedEpisodes} 集`);
+  const sorted = [...numbers].sort((left, right) => left - right);
+  if (sorted.some((number, index) => number !== index + 1)) throw new Error("制作计划必须从第 1 集开始连续编号");
+  if (!allowPartial && sorted.length !== expectedEpisodes) throw new Error(`制作计划必须包含 ${expectedEpisodes} 集，当前为 ${sorted.length} 集`);
+}
+
+function assertCompletePlan(plan: DramaPlan, config: z.infer<typeof batchConfigSchema>) {
+  validateEpisodeSequence(plan.episodes, config.episodesPerDrama, false);
+  for (const episode of plan.episodes) validateEpisode(episode, config);
+}
+
 function splitText(value: string, parts: number) {
   const words = value.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return Array.from({ length: parts }, () => "");
@@ -455,7 +470,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
   }, {
     name: "saveTikTokDramaEpisodes",
     label: "分批保存剧集改写",
-    description: "替换当前计划中指定集数的剧集内容，保留其他集和全部资产定义；每批最多 10 集，用于避免一次输出过长。",
+    description: "分批新增或替换剧集内容，保留元数据和全部资产定义；每批最多 10 集。连续补齐到批次要求的集数后才能启动媒体生产。",
     parameters: z.toJSONSchema(saveEpisodesSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
     async execute(_id, params) {
@@ -466,19 +481,22 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       if (!job?.planPath) throw new Error("没有可保存的短剧计划");
       if (job.status === "delivered") throw new Error("已交付的剧不能覆盖制作计划");
       const plan = applyPlanStyle(await readPlanFile(context, job.planPath), state.config);
-      const known = new Set(plan.episodes.map(item => item.number));
       const incoming = new Map<number, DramaPlan["episodes"][number]>();
       for (const episode of request.episodes) {
-        if (!known.has(episode.number)) throw new Error(`计划中不存在第 ${episode.number} 集`);
+        if (episode.number < 1 || episode.number > state.config.episodesPerDrama) throw new Error(`第 ${episode.number} 集超出本剧的 1-${state.config.episodesPerDrama} 集范围`);
         if (incoming.has(episode.number)) throw new Error(`第 ${episode.number} 集重复`);
         validateEpisode(episode, state.config);
         incoming.set(episode.number, episode);
       }
-      const episodes = plan.episodes.map(episode => incoming.get(episode.number) ?? episode);
+      const merged = new Map(plan.episodes.map(episode => [episode.number, episode]));
+      for (const [number, episode] of incoming) merged.set(number, episode);
+      const episodes = [...merged.values()].sort((left, right) => left.number - right.number);
+      validateEpisodeSequence(episodes, state.config.episodesPerDrama, true);
       const nextPlan = applyPlanStyle(dramaPlanSchema.parse({ ...plan, episodes }), state.config);
       await writePlanFile(context, job.directory, nextPlan);
       await writeDramaDocuments(context, job.directory, nextPlan, state.config);
-      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, updatedEpisodes: [...incoming.keys()], totalEpisodes: episodes.length, totalShots: episodes.reduce((sum, episode) => sum + episode.shots.length, 0) }, null, 2) }], details: { job, updatedEpisodes: [...incoming.keys()] } };
+      const remainingEpisodes = Math.max(0, state.config.episodesPerDrama - episodes.length);
+      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, updatedEpisodes: [...incoming.keys()], totalEpisodes: episodes.length, totalShots: episodes.reduce((sum, episode) => sum + episode.shots.length, 0), complete: remainingEpisodes === 0, remainingEpisodes }, null, 2) }], details: { job, updatedEpisodes: [...incoming.keys()], complete: remainingEpisodes === 0, remainingEpisodes } };
     },
   }, {
     name: "splitTikTokDramaShots",
@@ -508,8 +526,8 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
   }, {
     name: "saveTikTokDramaPlan",
     label: "保存单部短剧制作计划",
-    description: "把 Agent 根据题材 Skill 生成的结构化制作计划写入当前剧目录，生成 00-创作、03-剧本、05-分镜和 06-提示词文件。每部剧调用一次。",
-    promptSnippet: "先读取题材 Skill 并生成完整结构，再保存；保存后立即启动该部媒体生产，不等待用户逐部确认。",
+    description: "先保存制作计划的元数据、角色、场景、道具和首批剧集，生成 00-创作、03-剧本、05-分镜和 06-提示词文件；其余剧集用 saveTikTokDramaEpisodes 分批补齐。",
+    promptSnippet: "先保存元数据、资产和第 1-10 集；再用 saveTikTokDramaEpisodes 分批补齐剩余集数。计划未满 30 集时禁止启动生产。",
     parameters: z.toJSONSchema(planRequestSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
     async execute(_id, params) {
@@ -520,7 +538,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       if (!job) throw new Error("没有可保存计划的待制作剧集");
       if (job.status === "delivered") throw new Error("已交付的剧不能覆盖制作计划");
       const styledPlan = applyPlanStyle(request.plan, state.config);
-      if (styledPlan.episodes.length !== state.config.episodesPerDrama) throw new Error(`制作计划必须包含 ${state.config.episodesPerDrama} 集，当前为 ${styledPlan.episodes.length} 集`);
+      validateEpisodeSequence(styledPlan.episodes, state.config.episodesPerDrama, true);
       for (const episode of styledPlan.episodes) validateEpisode(episode, state.config);
       const slug = (styledPlan.slug || styledPlan.title).trim().toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "drama";
       const directory = `${state.config.outputDirectory.replaceAll("\\", "/").replace(/\/+$/, "")}/${String(job.index).padStart(3, "0")}-${slug}`;
@@ -538,7 +556,8 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
         next.currentIndex = job.index - 1;
       });
       const saved = updated.dramas.find(item => item.index === job.index)!;
-      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: saved.index, title: saved.title, directory: saved.directory, planPath: saved.planPath }, null, 2) }], details: { job: saved, planPath } };
+      const remainingEpisodes = Math.max(0, state.config.episodesPerDrama - styledPlan.episodes.length);
+      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: saved.index, title: saved.title, directory: saved.directory, planPath: saved.planPath, complete: remainingEpisodes === 0, remainingEpisodes }, null, 2) }], details: { job: saved, planPath, complete: remainingEpisodes === 0, remainingEpisodes } };
     },
   }, {
     name: "syncTikTokDramaWorkbench",
@@ -577,6 +596,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       controllers.set(state.id, controller);
       const activeSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const plan = applyPlanStyle(await readPlanFile(context, job.planPath), state.config);
+      assertCompletePlan(plan, state.config);
       try {
         await editBatchState(context, next => {
           const current = next.dramas.find(item => item.index === job.index)!;
