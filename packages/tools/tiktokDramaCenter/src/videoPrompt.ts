@@ -71,6 +71,23 @@ function dialogueSentence(plan: DramaPlan, shot: DramaShot, references: VideoRef
   return `${speaker} (${speakerId}) says, <d>[${languageTag}] ${content}</d>`;
 }
 
+function softenViolentAction(value: string) {
+  return value
+    .replaceAll("炸成一团猩红血雾", "在烟尘与暗场中消失")
+    .replaceAll("血肉横飞", "烟尘与衣料被气流掀起")
+    .replaceAll("断肢", "动作发生在画面外")
+    .replaceAll("残肢", "倒地身影")
+    .replaceAll("爆头", "镜头切到反应与暗场")
+    .replaceAll("开膛", "直接伤害不在画面内呈现")
+    .replaceAll("剖腹", "直接伤害不在画面内呈现")
+    .replaceAll("斩首", "动作发生在画外")
+    .replaceAll("虐杀", "冲突在画外发生")
+    .replaceAll("血雾", "烟尘")
+    .replaceAll("喷血", "衣料与尘雾被掀起")
+    .replaceAll("鲜血四溅", "烟尘扩散")
+    .replaceAll("尸体", "倒地身影");
+}
+
 export function buildH3VideoPrompt(input: {
   plan: DramaPlan;
   episode: DramaEpisode;
@@ -115,9 +132,10 @@ export function buildH3VideoPrompt(input: {
   });
   detailed.push("Use only the referenced character identity; never copy a white, gray, blank, studio, seamless or isolated cutout background from a character picture.");
   detailed.push("If a character reference contains multiple views, panels, a turnaround sheet, a contact sheet or a collage, use it only as identity evidence. Do not copy the sheet layout, grid, panel borders, duplicated faces or any rectangular patch into the video.");
+  detailed.push("Content safety policy: convey violence through off-screen action, reaction shots, shadow, dust, smoke or aftermath. Never depict explicit gore, blood spray, dismemberment, torture close-ups or corpse close-ups.");
   const locationNames = [...new Set(shots.map(shot => plan.locations.find(item => item.key === shot.locationKey)?.name).filter(Boolean))];
   const soundscape = `Natural diegetic room tone matching ${locationNames.join(" and ") || "the referenced scenes"}, fabric movement and subtle action foley across the full sequence. Dialogue remains synchronized to the speaker and shot in which it occurs. No extra narrator, no unrelated voices and no audience noise.`;
-  return [
+  return softenViolentAction([
     "subject_definitions:",
     referenceSubjects(plan, references),
     "",
@@ -135,5 +153,5 @@ export function buildH3VideoPrompt(input: {
     "",
     "non_diegetic_music:",
     "N/A",
-  ].join("\n").replace(/\n{3,}/g, "\n\n");
+  ].join("\n")).replace(/\n{3,}/g, "\n\n");
 }
