@@ -124,7 +124,7 @@ jobs:
             "- 🐧 **Linux（Debian / Ubuntu）**：选择对应架构的 DEB，在下载目录执行 `sudo apt install ./solodrama-版本号-linux-架构.deb`，安装后从应用菜单打开。",
             "- 📱 **Android**：在手机上打开 APK，按系统提示允许此来源安装应用。后续版本可直接覆盖安装。",
             "",
-            "两种 Mac 应用与 DMG 镜像均使用 Developer ID Application 签名，并完成 Apple 公证。首次打开时，macOS 仍可能提示确认打开从互联网下载的应用。",
+            "macOS 构建在配置签名凭据时使用 Developer ID Application 签名并完成 Apple 公证；未配置凭据时生成未签名包。首次打开时，macOS 可能提示确认打开从互联网下载的应用。",
             "旧版 Intel Mac 客户端首次迁移到统一 SDK 版本时，请下载完整 DMG 覆盖安装；旧版增量更新不能直接迁移。安装前请退出应用并备份原数据目录。",
             "",
             "---",
@@ -145,7 +145,22 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
+      - name: 检查更新托管配置
+        id: updateHosting
+        env:
+          uploadKey: ${{ secrets.TFROUTER_UPLOAD_KEY }}
+          uploadPutUrl: ${{ secrets.TFROUTER_UPLOAD_PUT_URL }}
+          uploadGetPutUrl: ${{ secrets.TFROUTER_UPLOAD_GET_PUT_URL }}
+        shell: bash
+        run: |
+          if [[ -n "$uploadKey" && -n "$uploadPutUrl" && -n "$uploadGetPutUrl" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::未配置更新托管 Secrets，跳过更新站点上传；GitHub Release 仍会正常发布。"
+          fi
       - name: 上传到更新托管网站
+        if: steps.updateHosting.outputs.enabled == 'true'
         timeout-minutes: 60
         env:
           releaseVersion: ${{ needs.build.outputs.version }}

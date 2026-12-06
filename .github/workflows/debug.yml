@@ -127,7 +127,7 @@ jobs:
     env:
       appVersion: ${{ needs.prepare.outputs.version }}
       releaseMode: ${{ inputs.generatePatch && '--auto' || '--initial' }}
-      macCodesign: ${{ matrix.platform == 'darwin' && '1' || '0' }}
+      macCodesign: ${{ matrix.platform == 'darwin' && secrets.MACOS_CERTIFICATE_BASE64 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.MACOS_NOTARIZATION_KEY_ID != '' && secrets.MACOS_NOTARIZATION_ISSUER_ID != '' && secrets.MACOS_NOTARIZATION_KEY_BASE64 != '' && '1' || '0' }}
       SOLODRAMA_UPDATE_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/latest/download
     steps:
       - uses: actions/checkout@v7
@@ -202,7 +202,7 @@ jobs:
           androidRelease: ${{ inputs.androidRelease && '1' || '0' }}
         run: bun run --cwd apps/mobile build
       - name: 准备 macOS 签名与公证凭据
-        if: matrix.platform == 'darwin'
+        if: matrix.platform == 'darwin' && env.macCodesign == '1'
         id: signing
         env:
           certificateBase64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
@@ -254,7 +254,7 @@ jobs:
           printf 'identity=%s\n' "$identity" >> "$GITHUB_OUTPUT"
           printf 'notarizationKeyPath=%s\n' "$notarizationKeyPath" >> "$GITHUB_OUTPUT"
       - name: 为 Apple 公证票据网络错误启用有限重试
-        if: matrix.platform == 'darwin'
+        if: matrix.platform == 'darwin' && env.macCodesign == '1'
         run: |
           bun -e '
           import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "@solodrama/file";
