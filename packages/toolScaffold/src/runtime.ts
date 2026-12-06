@@ -194,7 +194,7 @@ export type SkillLocation = { name: string; scope?: SkillScope; path?: string };
 export type SkillDocument = { name: string; scope: SkillScope; path: string; content: string };
 
 export type ProductionGenerationRequest = {
-  targetType: "shot" | "storyboard" | "shotImage" | "blocking" | "characterReference" | "locationReference" | "propReference" | "voice" | "voiceDesign" | "music" | "sfx";
+  targetType: "shot" | "storyboard" | "storyboardSheet" | "shotImage" | "blocking" | "characterReference" | "locationReference" | "propReference" | "voice" | "voiceDesign" | "music" | "sfx";
   targetId: string;
   mediaType: "image" | "video" | "audio";
   providerId: string;

@@ -57,6 +57,7 @@
             :kind="designerKind"
             :document="document"
             :character="designerCharacter"
+            :variantOwner="designerVariantOwner"
             :location="designerLocation"
             :prop="designerProp"
             :generating="generating"
@@ -67,6 +68,8 @@
             @voiceDesign="openVoiceDesigner"
             @generateReference="generateDesignerReference"
             @generateVariant="generateDesignerVariant"
+            @generateVariantSource="generateDesignerVariantSource"
+            @openOwner="openAssetDesigner('character', $event)"
             @attachReference="attachDesignerReference"
             @sendToCanvas="sendAssetToCanvas"
             @queryImpact="showImpact" />
@@ -101,7 +104,17 @@
             @generateArtifact="handleStudioGenerate" />
           <el-empty v-else class="workspaceCard" description="选择一个镜头" />
         </div>
-      </el-tab-pane>      <el-tab-pane label="声音与成片" name="timeline">
+      </el-tab-pane>
+      <el-tab-pane label="首帧长片" name="episode">
+        <episodeVideoLab
+          :directory="directory"
+          :document="document"
+          :imageModels="imageModels"
+          :videoModels="videoModels"
+          @changed="reloadAfterMutation"
+          @refresh="load" />
+      </el-tab-pane>
+      <el-tab-pane label="声音与成片" name="timeline">
         <div class="timelineLayout">
           <section class="workspaceCard timelineCard">
             <div class="cardHeader">
@@ -211,6 +224,7 @@ import assetOverview from "./assetOverview.vue";
 import assetDesigner from "./assetDesigner.vue";
 import globalStyleDialog from "./globalStyleDialog.vue";
 import shotStoryboard from "./shotStoryboard.vue";
+import episodeVideoLab from "./episodeVideoLab.vue";
 import scriptReader from "./scriptReader.vue";
 import voiceDesignDialog from "./voiceDesignDialog.vue";
 import generationModelDialog from "./generationModelDialog.vue";
@@ -233,7 +247,7 @@ const props = defineProps<{
 const emit = defineEmits<{ openCanvas: [] }>();
 const router = useRouter();
 const activeTab = ref("overview");
-const stageTabs = [{ label: "总览", value: "overview" }, { label: "剧本", value: "script" }, { label: "设定", value: "assets" }, { label: "分镜", value: "storyboard" }, { label: "短片", value: "timeline" }, { label: "成本台账", value: "cost" }, { label: "画布", value: "canvas" }];
+const stageTabs = [{ label: "总览", value: "overview" }, { label: "剧本", value: "script" }, { label: "设定", value: "assets" }, { label: "分镜", value: "storyboard" }, { label: "首帧长片", value: "episode" }, { label: "短片", value: "timeline" }, { label: "成本台账", value: "cost" }, { label: "画布", value: "canvas" }];
 const globalStyleVisible = ref(false);
 const modelSettingsVisible = ref(false);
 const scriptAnalysisVisible = ref(false);
@@ -242,6 +256,7 @@ const syncDocumentLoading = ref(false);
 const assetDesignerOpen = ref(false);
 const designerKind = ref<"character" | "location" | "prop">("character");
 const designerId = ref("");
+const designerVariantOwnerId = ref("");
 const voiceDesignerVisible = ref(false);
 const voiceDesignerCharacterId = ref("");
 const document = ref<ProductionDocument>();
@@ -310,6 +325,7 @@ const selectedScene = computed(() => selectedShotContext.value?.scene);
 const imageAssets = computed(() => document.value?.assets.filter(asset => asset.type === "image") ?? []);
 const generationMediaModels = computed(() => mediaModels.value.filter(model => model.type === generationForm.value.mediaType));
 const imageModels = computed(() => mediaModels.value.filter((model): model is MediaModel & { type: "image" } => model.type === "image"));
+const videoModels = computed(() => mediaModels.value.filter((model): model is MediaModel & { type: "video" } => model.type === "video"));
 const audioModels = computed(() => mediaModels.value.filter((model): model is MediaModel & { type: "audio" } => model.type === "audio"));
 const takeCount = computed(() => allShots.value.reduce((sum, item) => sum + item.shot.takes.length, 0));
 const completedTakeCount = computed(() => allShots.value.reduce((sum, item) => sum + item.shot.takes.filter(take => ["completed", "confirmed"].includes(take.status)).length, 0));
@@ -344,6 +360,7 @@ function pickModel<T extends LanguageModel | MediaModel>(models: T[], key: strin
 }
 
 const designerCharacter = computed(() => designerKind.value === "character" ? document.value?.characters.find(item => item.id === designerId.value) : undefined);
+const designerVariantOwner = computed(() => designerKind.value === "character" ? document.value?.characters.find(item => item.id === designerVariantOwnerId.value) : undefined);
 const designerLocation = computed(() => designerKind.value === "location" ? document.value?.locations.find(item => item.id === designerId.value) : undefined);
 const designerProp = computed(() => designerKind.value === "prop" ? document.value?.props.find(item => item.id === designerId.value) : undefined);
 
@@ -394,9 +411,10 @@ function defaultMediaModel(type: "image" | "video" | "audio") {
   const selected = pickModel(mediaModels.value, defaultModelKey(type));
   return selected ?? mediaModels.value.find(model => model.type === type);
 }
-function openAssetDesigner(kind: "character" | "location" | "prop", id: string) {
+function openAssetDesigner(kind: "character" | "location" | "prop", id: string, variantOwnerId = "") {
   designerKind.value = kind;
   designerId.value = id;
+  designerVariantOwnerId.value = kind === "character" ? variantOwnerId : "";
 }
 function openVoiceDesigner(characterId: string) {
   voiceDesignerCharacterId.value = characterId;
@@ -433,6 +451,14 @@ async function generateDesignerVariant(kind: "character" | "location" | "prop", 
   if (!variant?.prompt.trim()) return ElMessage.warning("请先填写变体提示词");
   const targetType = kind === "character" ? "characterReference" : kind === "location" ? "locationReference" : "propReference";
   await generateReference(targetType, id, modelKeyValue, { variantId, prompt: variant.prompt.trim() });
+}
+async function generateDesignerVariantSource(id: string, ownerId: string, prompt: string, modelKeyValue?: string) {
+  const owner = document.value?.characters.find(item => item.id === ownerId);
+  const masterImageAssetId = owner?.masterImageAssetId ?? owner?.referenceImages[0]?.assetId;
+  if (!owner) return ElMessage.warning("所属主角色不存在，请刷新后重试");
+  if (!masterImageAssetId || !document.value?.assets.some(asset => asset.id === masterImageAssetId && asset.type === "image")) return ElMessage.warning("请先为主角色生成或关联一张主图");
+  if (!prompt.trim()) return ElMessage.warning("请先填写变体提示词");
+  await generateReference("characterReference", id, modelKeyValue, { prompt: prompt.trim(), referenceAssetIds: [masterImageAssetId] });
 }
 async function sendAssetToCanvas(assetId: string) {
   const asset = document.value?.assets.find(item => item.id === assetId);

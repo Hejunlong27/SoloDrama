@@ -39,7 +39,7 @@ export const canvasBindingSchema = z.object({
 export const generationJobSchema = z.object({
   id,
   taskId: z.string().min(1).max(128),
-  kind: z.enum(["storyboard", "shotImage", "blocking", "characterReference", "locationReference", "propReference", "voice", "voiceDesign", "music", "sfx"]),
+  kind: z.enum(["storyboard", "storyboardSheet", "shotImage", "blocking", "characterReference", "locationReference", "propReference", "voice", "voiceDesign", "music", "sfx"]),
   mediaType: mediaType,
   targetId: id,
   variantId: id.optional(),
@@ -67,6 +67,18 @@ export const takeSchema = z.object({
   prompt: z.string().max(100000).default(""),
   negativePrompt: z.string().max(100000).default(""),
   referenceAssetIds: z.array(id).default([]),
+  firstFrameAssetId: id.optional(),
+  firstFrameSourceHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  seam: z.object({
+    mode: z.enum(["none", "tailFrame", "referenceSheet", "nativeMotionContext"]).default("none"),
+    sourceShotId: id.optional(),
+    sourceTakeId: id.optional(),
+    sourceAssetId: id.optional(),
+    contextAssetIds: z.array(id).default([]),
+    contextFrames: z.number().int().positive().max(256).optional(),
+    audioContextFrames: z.number().int().positive().max(256).optional(),
+    prefixTrimFrames: z.number().int().nonnegative().optional(),
+  }).optional(),
   seed: z.number().int().optional(),
   parameters: z.record(z.string(), z.json()).default({}),
   outputAssetId: id.optional(),
@@ -102,6 +114,12 @@ export const shotSchema = z.object({
   takes: z.array(takeSchema).default([]),
   selectedTakeId: id.optional(),
   storyboardAssetId: id.optional(),
+  firstFrameAssetId: id.optional(),
+  firstFrameSource: z.enum(["storyboardSheet", "manual", "generated"]).optional(),
+  firstFrameLocked: z.boolean().optional(),
+  firstFrameSourceHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  storyboardSheetId: id.optional(),
+  storyboardCellIndex: z.number().int().nonnegative().optional(),
   shotImageAssetId: id.optional(),
   blockingAssetId: id.optional(),
   continuationSourceShotId: id.optional(),
@@ -232,6 +250,82 @@ export const timelineItemSchema = z.object({
   transition: z.enum(["cut", "fade"]).default("cut"),
 });
 
+export const storyboardCellSchema = z.object({
+  id,
+  index: z.number().int().nonnegative(),
+  row: z.number().int().nonnegative(),
+  column: z.number().int().nonnegative(),
+  shotId: id.optional(),
+  assetId: id.optional(),
+  confirmed: z.boolean().default(false),
+  crop: z.object({
+    x: z.number().int().nonnegative(),
+    y: z.number().int().nonnegative(),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+  }),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+export const storyboardSheetSchema = z.object({
+  id,
+  episodeId: id,
+  index: z.number().int().positive().default(1),
+  assetId: id.optional(),
+  status: z.enum(["draft", "generating", "completed", "failed"]).default("draft"),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  rows: z.literal(5).default(5),
+  columns: z.literal(5).default(5),
+  prompt: z.string().max(100000).default(""),
+  providerId: z.string().max(96).optional(),
+  modelId: z.string().max(256).optional(),
+  shotIds: z.array(id).max(25).default([]),
+  cells: z.array(storyboardCellSchema).max(25).default([]),
+  error: z.string().max(4000).optional(),
+  confirmed: z.boolean().default(false),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+export const episodeVideoSegmentSchema = z.object({
+  shotId: id,
+  index: z.number().int().nonnegative(),
+  status: z.enum(["queued", "running", "completed", "failed"]).default("queued"),
+  taskId: z.string().max(128).optional(),
+  takeId: id.optional(),
+  assetId: id.optional(),
+  firstFrameAssetId: id.optional(),
+  continuityContextAssetId: id.optional(),
+  continuityLastFrameAssetId: id.optional(),
+  error: z.string().max(4000).optional(),
+  startedAt: timestamp.optional(),
+  completedAt: timestamp.optional(),
+});
+
+export const episodeVideoJobSchema = z.object({
+  id,
+  episodeId: id,
+  sheetId: id.optional(),
+  mode: z.enum(["firstFrame", "continuity"]),
+  status: z.enum(["queued", "running", "completed", "failed", "cancelled"]).default("queued"),
+  providerId: z.string().min(1).max(96),
+  modelId: z.string().min(1).max(256),
+  workflowId: z.string().max(128).optional(),
+  instanceId: z.string().max(128).optional(),
+  contextFrames: z.union([z.literal(5), z.literal(22), z.literal(39), z.literal(56)]).default(22),
+  currentIndex: z.number().int().nonnegative().default(0),
+  totalSegments: z.number().int().nonnegative().default(0),
+  segments: z.array(episodeVideoSegmentSchema).default([]),
+  outputAssetId: id.optional(),
+  error: z.string().max(4000).optional(),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  startedAt: timestamp.optional(),
+  completedAt: timestamp.optional(),
+});
+
 export const productionDocumentSchema = z.object({
   schemaVersion: z.literal(1),
   revision: z.number().int().nonnegative(),
@@ -250,6 +344,8 @@ export const productionDocumentSchema = z.object({
   assets: z.array(productionAssetSchema).default([]),
   canvasBindings: z.array(canvasBindingSchema).default([]),
   generationJobs: z.array(generationJobSchema).default([]),
+  storyboardSheets: z.array(storyboardSheetSchema).default([]),
+  episodeVideoJobs: z.array(episodeVideoJobSchema).default([]),
   timeline: z.array(timelineItemSchema).default([]),
   output: z.object({
     aspectRatio: z.enum(["9:16", "16:9", "1:1"]).default("9:16"),
@@ -279,6 +375,10 @@ export const scriptUnderstandingSchema = z.object({
 export type ProductionAsset = z.infer<typeof productionAssetSchema>;
 export type ProductionCanvasBinding = z.infer<typeof canvasBindingSchema>;
 export type ProductionGenerationJob = z.infer<typeof generationJobSchema>;
+export type ProductionStoryboardCell = z.infer<typeof storyboardCellSchema>;
+export type ProductionStoryboardSheet = z.infer<typeof storyboardSheetSchema>;
+export type ProductionEpisodeVideoSegment = z.infer<typeof episodeVideoSegmentSchema>;
+export type ProductionEpisodeVideoJob = z.infer<typeof episodeVideoJobSchema>;
 export type ShotTake = z.infer<typeof takeSchema>;
 export type ProductionShot = z.infer<typeof shotSchema>;
 export type ProductionScene = z.infer<typeof sceneSchema>;
@@ -292,7 +392,7 @@ export type ScriptUnderstanding = z.infer<typeof scriptUnderstandingSchema>;
 
 export function emptyProductionDocument(name: string): ProductionDocument {
   const now = Date.now();
-  return { schemaVersion: 1, revision: 0, id: crypto.randomUUID(), name, description: "", storyIdea: "", synopsis: "", world: "", characters: [], locations: [], props: [], storyTimeline: [], continuityWarnings: [], episodes: [], assets: [], timeline: [], canvasBindings: [], generationJobs: [], output: { aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4" }, sources: [], revisions: [], confirmedSections: {}, createdAt: now, updatedAt: now };
+  return { schemaVersion: 1, revision: 0, id: crypto.randomUUID(), name, description: "", storyIdea: "", synopsis: "", world: "", characters: [], locations: [], props: [], storyTimeline: [], continuityWarnings: [], episodes: [], assets: [], timeline: [], canvasBindings: [], generationJobs: [], storyboardSheets: [], episodeVideoJobs: [], output: { aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4" }, sources: [], revisions: [], confirmedSections: {}, createdAt: now, updatedAt: now };
 }
 
 

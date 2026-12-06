@@ -73,7 +73,7 @@ const applyUnderstandingSchema = z.strictObject({
 });
 const productionGenerationSchema = z.strictObject({
   expectedRevision: z.number().int().nonnegative().optional(),
-  targetType: z.enum(["shot", "storyboard", "shotImage", "blocking", "characterReference", "locationReference", "propReference", "voice", "voiceDesign", "music", "sfx"]),
+  targetType: z.enum(["shot", "storyboard", "storyboardSheet", "shotImage", "blocking", "characterReference", "locationReference", "propReference", "voice", "voiceDesign", "music", "sfx"]),
   targetId: z.uuid(),
   mediaType: z.enum(["image", "video", "audio"]),
   providerId: z.string().min(1).max(96).optional(),

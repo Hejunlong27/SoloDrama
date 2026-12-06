@@ -1,0 +1,227 @@
+<template>
+  <div class="episodeVideoLab">
+    <header class="labHeader">
+      <div><p class="eyebrow">H3 FIRST FRAME &amp; CONTINUITY</p><h2>首帧长片测试台</h2><p>4K 25 宫格分镜、镜头首帧锁定、H3 分段接缝与整集合成。</p></div>
+      <div class="headerActions"><el-tag effect="plain">实验分支</el-tag><el-tag type="success" effect="plain">仅 H3 / ComfyUI</el-tag></div>
+    </header>
+
+    <section class="controlCard">
+      <div class="controlGrid">
+        <el-form-item label="分集"><el-select v-model="selectedEpisodeId" filterable><el-option v-for="episode in document.episodes" :key="episode.id" :label="`第${episode.number}集 · ${episode.title || '未命名'}`" :value="episode.id" /></el-select></el-form-item>
+        <el-form-item label="分镜组"><el-select v-model="selectedSheetId" :disabled="!sheets.length"><el-option v-for="item in sheets" :key="item.id" :label="`第 ${item.index} 组 · ${item.shotIds.length}/25 镜头`" :value="item.id" /></el-select></el-form-item>
+        <el-form-item label="4K 分镜模型"><el-select v-model="imageModelKey" filterable placeholder="选择 H3 Image 或图像编辑工作流"><el-option v-for="model in h3ImageModels" :key="modelKey(model)" :label="model.label" :value="modelKey(model)" /></el-select></el-form-item>
+        <div class="sheetActions"><el-button :loading="sheetBusy" :disabled="!selectedEpisodeId || !imageModelKey" @click="generateSheet">生成 4K 25 宫格</el-button><el-button :disabled="!sheet?.assetId || sheetBusy" @click="sliceSheet">切割并绑定首帧</el-button></div>
+      </div>
+      <div class="sheetMeta"><span v-if="sheet">第 {{ sheet.index }} 组分镜 · {{ sheet.width }}×{{ sheet.height }} · {{ sheet.shotIds.length }}/25 镜头</span><span v-else>当前分集尚未创建分镜总图</span><el-tag v-if="sheet" size="small" :type="sheet.status === 'completed' ? 'success' : sheet.status === 'failed' ? 'danger' : 'info'">{{ sheetStatusLabel(sheet.status) }}</el-tag></div>
+    </section>
+
+    <section class="sheetSection">
+      <div class="sectionTitle"><div><h3>25 宫格分镜</h3><p>总图为 4K，单格分辨率由 4K 总图等分决定。</p></div><span>{{ mappedShots }}/{{ episodeShots.length }} 镜头已映射</span></div>
+      <div class="sheetWorkspace">
+        <div class="sheetPreview" :class="{ empty: !sheetImageUrl }">
+          <img v-if="sheetImageUrl" :src="sheetImageUrl" alt="4K 25 宫格分镜总图" />
+          <div v-else class="emptyVisual"><icon-photo :size="34" /><span>生成后在这里检查 25 格分镜总图</span></div>
+          <div v-if="sheetImageUrl" class="gridOverlay"><span v-for="index in 25" :key="index">{{ index }}</span></div>
+        </div>
+        <div class="cellGrid">
+          <article v-for="cell in displayCells" :key="cell.index" class="cellCard">
+            <div class="cellVisual"><img v-if="cellImageUrl(cell)" :src="cellImageUrl(cell)" :alt="`分镜格 ${cell.index + 1}`" /><span v-else>{{ cell.index + 1 }}</span></div>
+            <div class="cellInfo"><strong>{{ shotLabel(cell.shotId) }}</strong><small v-if="cell.assetId">首帧已锁定</small><small v-else>待切割</small></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="generationSection">
+      <div class="sectionTitle"><div><h3>整集生成</h3><p>首帧模式逐镜头生成；接缝模式会抽取上一段尾帧上下文用于下一段。</p></div><el-tag v-if="activeJob" :type="jobTagType(activeJob.status)">{{ jobStatusLabel(activeJob.status) }}</el-tag></div>
+      <div class="generationGrid">
+        <el-form-item label="生成模式"><el-radio-group v-model="mode"><el-radio-button value="firstFrame">首帧生视频</el-radio-button><el-radio-button value="continuity">长视频接缝</el-radio-button></el-radio-group></el-form-item>
+        <el-form-item label="H3 视频工作流"><el-select v-model="videoModelKey" filterable><el-option v-for="model in h3VideoModels" :key="modelKey(model)" :label="model.label" :value="modelKey(model)" /></el-select></el-form-item>
+        <el-form-item v-if="mode === 'continuity'" label="上下文帧数"><el-select v-model="contextFrames"><el-option :value="5" label="5 帧 · 快速衔接" /><el-option :value="22" label="22 帧 · 推荐" /><el-option :value="39" label="39 帧 · 更长运动" /><el-option :value="56" label="56 帧 · 最大上下文" /></el-select></el-form-item>
+        <el-form-item label="测试范围"><el-select v-model="segmentLimit"><el-option label="整集全部镜头" value="all" /><el-option label="前 2 个镜头" :value="2" /><el-option label="前 5 个镜头" :value="5" /><el-option label="前 10 个镜头" :value="10" /></el-select></el-form-item>
+        <div class="generateAction"><el-button type="primary" :loading="episodeBusy" :disabled="!canStartEpisode" @click="startEpisode">{{ segmentLimit === 'all' ? (mode === 'firstFrame' ? '生成整集（首帧模式）' : '生成整集（接缝模式）') : `生成前 ${segmentLimit} 段` }}</el-button></div>
+      </div>
+      <el-alert v-if="missingFirstFrames" type="warning" :closable="false" showIcon :title="`还有 ${missingFirstFrames} 个镜头没有锁定首帧，请先完成切割绑定`" />
+      <el-alert v-else-if="mode === 'continuity'" type="info" :closable="false" showIcon title="接缝模式会把上一段尾部帧组合为 H3 参考上下文，并把上一段最后一帧作为下一段锁定起点。" />
+
+      <div v-if="activeJob" class="jobPanel">
+        <div class="progressHeader"><strong>第 {{ Math.min(activeJob.currentIndex + 1, activeJob.totalSegments) }} / {{ activeJob.totalSegments }} 段</strong><span>{{ progressPercent }}%</span></div>
+        <el-progress :percentage="progressPercent" :status="activeJob.status === 'failed' ? 'exception' : activeJob.status === 'completed' ? 'success' : undefined" />
+        <div class="segmentList"><article v-for="segment in activeJob.segments" :key="segment.shotId" class="segmentRow" :class="segment.status"><span>{{ segment.index + 1 }}</span><strong>{{ shotLabel(segment.shotId) }}</strong><el-tag size="small" :type="jobTagType(segment.status)">{{ segmentStatusLabel(segment.status) }}</el-tag><small>{{ segment.error || (segment.assetId ? '分段视频已生成' : '') }}</small></article></div>
+        <p v-if="activeJob.error" class="jobError">{{ activeJob.error }}</p>
+        <video v-if="jobOutputUrl" :src="jobOutputUrl" controls class="episodePlayer" />
+      </div>
+    </section>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onScopeDispose, ref, watch } from "vue";
+import type { ProductionDocument, ProductionEpisodeVideoJob, ProductionStoryboardCell } from "@solodrama/production";
+import { IconPhoto } from "@tabler/icons-vue";
+import { ElMessage } from "element-plus";
+import http from "@/lib/http";
+import { useProductionAssetUrls } from "./useProductionAssetUrls";
+
+type MediaModel = { providerId: string; providerLabel: string; modelId: string; label: string; type: "image" | "video" | "audio" };
+type StartResult = { document: ProductionDocument; job: ProductionEpisodeVideoJob };
+const props = defineProps<{ directory: string; document: ProductionDocument; imageModels: MediaModel[]; videoModels: MediaModel[] }>();
+const emit = defineEmits<{ changed: [document: ProductionDocument]; refresh: [] }>();
+const selectedEpisodeId = ref(props.document.episodes[0]?.id ?? "");
+const selectedSheetId = ref("");
+const imageModelKey = ref("");
+const videoModelKey = ref("");
+const mode = ref<"firstFrame" | "continuity">("firstFrame");
+const contextFrames = ref<5 | 22 | 39 | 56>(22);
+const segmentLimit = ref<"all" | number>("all");
+const sheetBusy = ref(false);
+const episodeBusy = ref(false);
+const activeJobId = ref("");
+const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets);
+const h3ImageModels = computed(() => props.imageModels.filter(model => model.providerId === "solodramaComfyHub" && /h3|minimax/i.test(model.label)));
+const h3VideoModels = computed(() => props.videoModels.filter(model => model.providerId === "solodramaComfyHub" && /h3|minimax/i.test(model.label)));
+const selectedEpisode = computed(() => props.document.episodes.find(episode => episode.id === selectedEpisodeId.value));
+const episodeShots = computed(() => selectedEpisode.value?.scenes.slice().sort((left, right) => left.number - right.number).flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number)) ?? []);
+const targetShots = computed(() => segmentLimit.value === "all" ? episodeShots.value : episodeShots.value.slice(0, segmentLimit.value));
+const sheets = computed(() => props.document.storyboardSheets.filter(sheet => sheet.episodeId === selectedEpisodeId.value).sort((left, right) => right.index - left.index));
+const sheet = computed(() => sheets.value.find(item => item.id === selectedSheetId.value) ?? sheets.value[0]);
+const sheetImageUrl = computed(() => sheet.value?.assetId ? assetUrls.value[sheet.value.assetId] : undefined);
+const displayCells = computed<ProductionStoryboardCell[]>(() => sheet.value?.cells ?? Array.from({ length: 25 }, (_, index) => ({
+  id: String(index), index, row: Math.floor(index / 5), column: index % 5, confirmed: false,
+  crop: { x: 0, y: 0, width: 1, height: 1 }, createdAt: 0, updatedAt: 0,
+})));
+const mappedShots = computed(() => episodeShots.value.filter(shot => shot.firstFrameLocked && shot.firstFrameAssetId).length);
+const missingFirstFrames = computed(() => targetShots.value.filter(shot => !shot.firstFrameLocked || !shot.firstFrameAssetId).length);
+const activeJob = computed(() => {
+  const jobs = props.document.episodeVideoJobs.filter(job => job.episodeId === selectedEpisodeId.value);
+  return jobs.find(job => job.id === activeJobId.value) ?? jobs.slice().sort((left, right) => right.createdAt - left.createdAt)[0];
+});
+const jobOutputUrl = computed(() => activeJob.value?.outputAssetId ? assetUrls.value[activeJob.value.outputAssetId] : undefined);
+const progressPercent = computed(() => {
+  if (!activeJob.value?.totalSegments) return 0;
+  if (activeJob.value.status === "completed") return 100;
+  const completed = activeJob.value.segments.filter(segment => segment.status === "completed").length;
+  return Math.round(completed / activeJob.value.totalSegments * 100);
+});
+const canStartEpisode = computed(() => !!selectedEpisodeId.value && !!videoModelKey.value && missingFirstFrames.value === 0 && !episodeBusy.value);
+
+function modelKey(model: MediaModel) { return JSON.stringify([model.providerId, model.modelId]); }
+function pickModel(models: MediaModel[], key: string) {
+  try {
+    const [providerId, modelId] = JSON.parse(key) as [string, string];
+    return models.find(model => model.providerId === providerId && model.modelId === modelId);
+  } catch { return undefined; }
+}
+function shotLabel(shotId?: string) {
+  const shot = episodeShots.value.find(item => item.id === shotId);
+  return shot ? `镜头 ${shot.number}` : "空白格";
+}
+function cellImageUrl(cell: ProductionStoryboardCell) { return cell.assetId ? assetUrls.value[cell.assetId] : undefined; }
+function sheetStatusLabel(status: string) { return ({ draft: "待生成", generating: "生成中", completed: "可切割", failed: "生成失败" } as Record<string, string>)[status] ?? status; }
+function jobStatusLabel(status: string) { return ({ queued: "排队中", running: "生成中", completed: "已完成", failed: "失败", cancelled: "已取消" } as Record<string, string>)[status] ?? status; }
+function segmentStatusLabel(status: string) { return ({ queued: "待生成", running: "生成中", completed: "已完成", failed: "失败" } as Record<string, string>)[status] ?? status; }
+function jobTagType(status: string): "success" | "danger" | "warning" | "info" { return status === "completed" ? "success" : status === "failed" ? "danger" : status === "running" ? "warning" : "info"; }
+function imageSize() {
+  if (props.document.output.aspectRatio === "16:9") return "3840x2160";
+  if (props.document.output.aspectRatio === "1:1") return "4096x4096";
+  return "2160x3840";
+}
+watch(h3ImageModels, (models) => {
+  if (imageModelKey.value) return;
+  const preferred = models.find(model => model.modelId === "8f2b4d61-7c3a-4e9b-9a10-5f6d21b8c4e2") ?? models.find(model => /h3\s*image/i.test(model.label)) ?? models[0];
+  if (preferred) imageModelKey.value = modelKey(preferred);
+}, { immediate: true });
+watch(h3VideoModels, (models) => {
+  if (videoModelKey.value) return;
+  const preferred = models.find(model => model.modelId === "f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081") ?? models.find(model => /h3/i.test(model.label)) ?? models[0];
+  if (preferred) videoModelKey.value = modelKey(preferred);
+}, { immediate: true });
+watch(() => props.document.episodes.map(episode => episode.id).join("|"), () => {
+  if (!props.document.episodes.some(episode => episode.id === selectedEpisodeId.value)) selectedEpisodeId.value = props.document.episodes[0]?.id ?? "";
+});
+watch(selectedEpisodeId, () => { activeJobId.value = ""; });
+watch(sheets, (items) => {
+  if (!items.some(item => item.id === selectedSheetId.value)) selectedSheetId.value = items[0]?.id ?? "";
+}, { immediate: true, deep: true });
+
+async function createSheet() {
+  if (!selectedEpisodeId.value) return undefined;
+  if (sheet.value) return { document: props.document, sheet: sheet.value };
+  const document = await http<ProductionDocument>({ method: "POST", url: "/api/production/storyboard/sheet/create", data: { directory: props.directory, expectedRevision: props.document.revision, episodeId: selectedEpisodeId.value } });
+  emit("changed", document);
+  const created = document.storyboardSheets.filter(item => item.episodeId === selectedEpisodeId.value).sort((left, right) => right.index - left.index)[0];
+  if (created) selectedSheetId.value = created.id;
+  return { document, sheet: created };
+}
+async function generateSheet() {
+  const model = pickModel(h3ImageModels.value, imageModelKey.value);
+  if (!model) return ElMessage.warning("请选择 H3 Image 或 ComfyUI 图像工作流");
+  sheetBusy.value = true;
+  try {
+    const current = await createSheet();
+    if (!current?.sheet) return ElMessage.warning("当前分集没有可生成的镜头");
+    await http({ method: "POST", url: "/api/production/generation/start", data: {
+      directory: props.directory, expectedRevision: current.document.revision, targetType: "storyboardSheet", targetId: current.sheet.id,
+      mediaType: "image", providerId: model.providerId, modelId: model.modelId, size: imageSize(),
+    } });
+    emit("refresh");
+    ElMessage.success("4K 25 宫格任务已提交");
+  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "分镜总图生成失败"); }
+  finally { sheetBusy.value = false; }
+}
+async function sliceSheet() {
+  if (!sheet.value?.assetId) return ElMessage.warning("请先生成 4K 分镜总图");
+  sheetBusy.value = true;
+  try {
+    const document = await http<ProductionDocument>({ method: "POST", url: "/api/production/storyboard/sheet/slice", data: { directory: props.directory, expectedRevision: props.document.revision, sheetId: sheet.value.id } });
+    emit("changed", document);
+    ElMessage.success("分镜图已切割，镜头首帧已锁定");
+  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "分镜切割失败"); }
+  finally { sheetBusy.value = false; }
+}
+async function startEpisode() {
+  const model = pickModel(h3VideoModels.value, videoModelKey.value);
+  if (!model) return ElMessage.warning("请选择 H3 视频工作流");
+  if (missingFirstFrames.value) return ElMessage.warning("请先为所有镜头绑定首帧");
+  episodeBusy.value = true;
+  try {
+    const result = await http<StartResult>({ method: "POST", url: "/api/production/episode/start", data: {
+      directory: props.directory, expectedRevision: props.document.revision, episodeId: selectedEpisodeId.value, sheetId: sheet.value?.id,
+      mode: mode.value, providerId: model.providerId, modelId: model.modelId, contextFrames: contextFrames.value,
+      ...(segmentLimit.value === "all" ? {} : { segmentLimit: segmentLimit.value }),
+    } });
+    activeJobId.value = result.job.id;
+    emit("changed", result.document);
+    ElMessage.success("整集生成任务已启动");
+  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "整集生成启动失败"); }
+  finally { episodeBusy.value = false; }
+}
+
+let pollTimer: ReturnType<typeof setInterval> | undefined;
+watch(activeJob, (job) => {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = undefined; }
+  if (!job || !["queued", "running"].includes(job.status)) return;
+  pollTimer = setInterval(async () => {
+    try {
+      const result = await http<StartResult>({ method: "POST", url: "/api/production/episode/status", data: { directory: props.directory, jobId: job.id } });
+      activeJobId.value = result.job.id;
+      emit("changed", result.document);
+    } catch { /* ACT: 轮询失败不覆盖页面状态，下一轮继续。 */ }
+  }, 4000);
+}, { immediate: true });
+onScopeDispose(() => { if (pollTimer) clearInterval(pollTimer); });
+</script>
+
+<style scoped lang="scss">
+.episodeVideoLab { display: grid; gap: 14px; padding-bottom: 24px; }
+.labHeader, .controlCard, .sheetSection, .generationSection { border: 1px solid var(--el-border-color-light); border-radius: 15px; background: var(--el-bg-color-overlay); }
+.labHeader { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 19px; }
+.labHeader p, .labHeader h2 { margin: 0; }.labHeader .eyebrow { color: var(--el-color-primary); font-size: 9px; font-weight: 700; letter-spacing: .14em; }.labHeader h2 { margin-top: 5px; font-size: 20px; }.labHeader div > p:last-child { margin-top: 5px; color: var(--el-text-color-secondary); font-size: 11px; }.headerActions { display: flex; gap: 6px; }
+.controlCard { padding: 14px; }.controlGrid { display: grid; grid-template-columns: minmax(160px, .8fr) minmax(150px, .6fr) minmax(260px, 1fr) auto; gap: 10px; align-items: end; }.controlGrid :deep(.el-form-item) { margin: 0; }.sheetActions { display: flex; gap: 7px; }.sheetMeta { display: flex; align-items: center; gap: 9px; margin-top: 10px; color: var(--el-text-color-secondary); font-size: 10px; }
+.sheetSection, .generationSection { padding: 15px; }.sectionTitle { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }.sectionTitle h3, .sectionTitle p { margin: 0; }.sectionTitle h3 { font-size: 15px; }.sectionTitle p, .sectionTitle > span { margin-top: 4px; color: var(--el-text-color-secondary); font-size: 10px; }
+.sheetWorkspace { display: grid; grid-template-columns: minmax(340px, .9fr) minmax(0, 1.1fr); gap: 14px; align-items: start; }.sheetPreview { position: relative; min-height: 430px; overflow: hidden; border-radius: 12px; background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 22px 22px; }.sheetPreview img { width: 100%; height: 100%; max-height: 620px; object-fit: contain; }.emptyVisual { display: grid; min-height: 430px; place-items: center; align-content: center; gap: 8px; color: var(--el-text-color-placeholder); font-size: 11px; }.gridOverlay { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); pointer-events: none; }.gridOverlay span { border-right: 1px solid color-mix(in srgb, var(--el-color-primary) 38%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--el-color-primary) 38%, transparent); padding: 3px; color: color-mix(in srgb, var(--el-color-primary) 70%, white); font-size: 9px; text-shadow: 0 1px 2px #000; }
+.cellGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }.cellCard { overflow: hidden; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); }.cellVisual { display: grid; aspect-ratio: 9 / 16; place-items: center; overflow: hidden; color: var(--el-text-color-placeholder); font-size: 10px; background: var(--el-fill-color); }.cellVisual img { width: 100%; height: 100%; object-fit: cover; }.cellInfo { display: grid; gap: 1px; padding: 5px; }.cellInfo strong, .cellInfo small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.cellInfo strong { font-size: 9px; }.cellInfo small { color: var(--el-text-color-secondary); font-size: 8px; }
+.generationGrid { display: grid; grid-template-columns: minmax(250px, auto) minmax(240px, 1fr) minmax(150px, .45fr) minmax(150px, .45fr) auto; gap: 10px; align-items: end; margin-bottom: 10px; }.generationGrid :deep(.el-form-item) { margin: 0; }.generateAction { display: flex; }.jobPanel { display: grid; gap: 9px; margin-top: 14px; padding: 13px; border-radius: 10px; background: var(--el-fill-color-lighter); }.progressHeader { display: flex; justify-content: space-between; gap: 10px; }.progressHeader span { color: var(--el-text-color-secondary); font-size: 11px; }.segmentList { display: grid; gap: 5px; max-height: 260px; overflow: auto; }.segmentRow { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto minmax(120px, .7fr); align-items: center; gap: 7px; padding: 7px; border-radius: 7px; background: var(--el-bg-color-overlay); font-size: 10px; }.segmentRow > span { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; color: var(--el-text-color-secondary); background: var(--el-fill-color); }.segmentRow.completed > span { color: var(--el-color-success); background: var(--el-color-success-light-9); }.segmentRow.running > span { color: var(--el-color-warning); background: var(--el-color-warning-light-9); }.segmentRow.failed > span { color: var(--el-color-danger); background: var(--el-color-danger-light-9); }.segmentRow small { overflow: hidden; color: var(--el-text-color-secondary); text-overflow: ellipsis; white-space: nowrap; }.jobError { margin: 0; color: var(--el-color-danger); font-size: 11px; }.episodePlayer { width: 100%; max-height: 520px; margin-top: 4px; border-radius: 10px; background: #000; }
+@media (max-width: 1200px) { .controlGrid, .generationGrid { grid-template-columns: 1fr 1fr; }.sheetWorkspace { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .labHeader, .sectionTitle { align-items: flex-start; flex-direction: column; }.controlGrid, .generationGrid { grid-template-columns: 1fr; }.cellGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+</style>

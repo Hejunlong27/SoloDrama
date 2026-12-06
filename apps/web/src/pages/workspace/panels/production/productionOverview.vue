@@ -60,6 +60,22 @@ type StageId = "script" | "assets" | "storyboard" | "timeline" | "canvas";
 const props = defineProps<{ document: ProductionDocument; canvasTotal: number; canvasBound: number; canvasPending: number }>();
 const emit = defineEmits<{ navigate: [stage: StageId] }>();
 
+function parseCharacterVariant(name: string) {
+  return name.trim().match(/^(.+?)[·・](.+?)[（(](C-S\d{2}-\d{2})[）)]$/i);
+}
+const primaryCharacters = computed(() => {
+  const ownerNames = new Map<string, number>();
+  for (const character of props.document.characters) {
+    if (parseCharacterVariant(character.name)) continue;
+    const key = character.name.trim().toLocaleLowerCase();
+    ownerNames.set(key, (ownerNames.get(key) ?? 0) + 1);
+  }
+  return props.document.characters.filter(character => {
+    const variant = parseCharacterVariant(character.name);
+    if (!variant) return true;
+    return ownerNames.get(variant[1].trim().toLocaleLowerCase()) !== 1;
+  });
+});
 const shots = computed(() => props.document.episodes.flatMap(episode => episode.scenes.flatMap(scene => scene.shots)));
 const takes = computed(() => shots.value.flatMap(shot => shot.takes));
 const selectedShots = computed(() => shots.value.filter(shot => !!shot.selectedTakeId));
@@ -67,7 +83,7 @@ const confirmedShots = computed(() => shots.value.filter(shot => shot.confirmed)
 const sceneCount = computed(() => props.document.episodes.reduce((sum, episode) => sum + episode.scenes.length, 0));
 const generating = computed(() => takes.value.filter(take => take.status === "generating").length + props.document.generationJobs.filter(job => job.status === "generating").length);
 const failed = computed(() => takes.value.filter(take => take.status === "failed").length + props.document.generationJobs.filter(job => job.status === "failed").length);
-const missingCharacterRefs = computed(() => props.document.characters.filter(character => character.referenceImages.length === 0).length);
+const missingCharacterRefs = computed(() => primaryCharacters.value.filter(character => character.referenceImages.length === 0).length);
 const missingLocationRefs = computed(() => props.document.locations.filter(location => location.referenceImages.length === 0).length);
 const unconfirmedShots = computed(() => shots.value.length - confirmedShots.value.length);
 const selectedRatio = computed(() => shots.value.length ? Math.round(selectedShots.value.length / shots.value.length * 100) : 0);
@@ -77,21 +93,21 @@ const metricList = computed(() => [
   { label: "正式 Take", value: selectedShots.value.length, hint: `${selectedRatio.value}% 镜头已定稿`, tone: selectedShots.value.length ? "success" : "warning" },
   { label: "正在生成", value: generating.value, hint: generating.value ? "任务运行中" : "当前空闲", tone: generating.value ? "active" : "" },
   { label: "素材", value: props.document.assets.length, hint: "已登记 Production Asset", tone: "" },
-  { label: "角色 / 场景", value: `${props.document.characters.length} / ${props.document.locations.length}`, hint: `${missingCharacterRefs.value + missingLocationRefs.value} 项缺少参考图`, tone: missingCharacterRefs.value + missingLocationRefs.value ? "warning" : "" },
+  { label: "角色 / 场景", value: `${primaryCharacters.value.length} / ${props.document.locations.length}`, hint: `${missingCharacterRefs.value + missingLocationRefs.value} 项缺少参考图`, tone: missingCharacterRefs.value + missingLocationRefs.value ? "warning" : "" },
   { label: "画布来源", value: props.canvasTotal, hint: `${props.canvasBound} 已关联 · ${props.canvasPending} 未归档`, tone: props.canvasPending ? "active" : "" },
   { label: "失败任务", value: failed.value, hint: failed.value ? "需要检查或重试" : "无失败记录", tone: failed.value ? "danger" : "" },
 ]);
 const metrics = metricList;
 const stages = computed(() => [
   { id: "script" as const, index: "01", label: "剧本编制与解析", description: "输入创意或上传剧本，解析故事、角色、分集与连续性", count: props.document.episodes.length, done: !!props.document.synopsis || props.document.episodes.length > 0 },
-  { id: "assets" as const, index: "02", label: "提取资产", description: "角色、场景、道具、音色与统一画风", count: props.document.characters.length + props.document.locations.length + props.document.props.length, done: props.document.characters.length > 0 && props.document.locations.length > 0 },
+  { id: "assets" as const, index: "02", label: "提取资产", description: "角色、场景、道具、音色与统一画风", count: primaryCharacters.value.length + props.document.locations.length + props.document.props.length, done: primaryCharacters.value.length > 0 && props.document.locations.length > 0 },
   { id: "storyboard" as const, index: "03", label: "设计分镜", description: "导演分镜、视频提示词与分段视频 Take", count: shots.value.length, done: shots.value.length > 0 && selectedShots.value.length === shots.value.length },
   { id: "timeline" as const, index: "04", label: "旁白与成片", description: "旁白、字幕、Remotion 片段、拼接与剪映草稿", count: props.document.timeline.length, done: selectedShots.value.length > 0 && props.document.timeline.some(item => item.kind === "video") },
   { id: "canvas" as const, index: "05", label: "画布来源", description: "旧节点导入、来源映射与回画布定位", count: props.canvasTotal, done: props.canvasTotal === 0 || props.canvasPending === 0 },
 ]);
 const nextStage = computed<StageId>(() => {
   if (!props.document.episodes.length) return "script";
-  if (!props.document.characters.length || !props.document.locations.length) return "assets";
+  if (!primaryCharacters.value.length || !props.document.locations.length) return "assets";
   if (!shots.value.length || selectedShots.value.length < shots.value.length) return "storyboard";
   return "timeline";
 });
@@ -99,7 +115,7 @@ const nextAction = computed(() => ({ script: "继续剧本理解", assets: "完�
 const readinessPercent = computed(() => {
   const checks = [
     props.document.episodes.length > 0,
-    props.document.characters.length > 0,
+    primaryCharacters.value.length > 0,
     props.document.locations.length > 0,
     shots.value.length > 0,
     selectedShots.value.length > 0,

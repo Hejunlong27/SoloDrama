@@ -4,4 +4,6 @@ export { exportProduction } from "./export";
 export { exportJianyingDraft } from "./jianying";
 export { attachReference, cancelProductionGeneration, confirmProductionEntity, productionImpact, selectProductionTake, startProductionGeneration, syncProductionGeneration } from "./pipeline";
 export { importCanvasSource, previewCanvasSources } from "./canvasImport";
+export { createStoryboardSheet, sliceStoryboardSheet } from "./storyboard";
+export { getEpisodeVideoStatus, startEpisodeVideoGeneration } from "./episode";
 

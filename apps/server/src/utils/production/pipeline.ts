@@ -12,7 +12,7 @@ import { cancel as cancelMediaTasks, start as startMediaTask, status as mediaTas
 import { createWorkspaceFfmpeg } from "@/utils/ffmpeg";
 
 export type ProductionGenerationInput = {
-  targetType: "shot" | "storyboard" | "shotImage" | "blocking" | "characterReference" | "locationReference" | "propReference" | "voice" | "voiceDesign" | "music" | "sfx";
+  targetType: "shot" | "storyboard" | "storyboardSheet" | "shotImage" | "blocking" | "characterReference" | "locationReference" | "propReference" | "voice" | "voiceDesign" | "music" | "sfx";
   targetId: string;
   variantId?: string;
   mediaType: "image" | "video" | "audio";
@@ -76,7 +76,7 @@ function referenceAssets(document: ProductionDocument, ids: string[]) {
   });
 }
 
-const maxShotReferences = 5;
+const maxShotReferences = 6;
 
 function shotReferenceAssets(document: ProductionDocument, shot: ProductionShot) {
   const scene = document.episodes.flatMap(episode => episode.scenes).find(item => item.id === shot.sceneId);
@@ -88,11 +88,41 @@ function shotReferenceAssets(document: ProductionDocument, shot: ProductionShot)
   const propAssets = shot.propIds.flatMap(id => document.props.find(item => item.id === id)?.referenceImages ?? []).map(item => item.assetId);
   return referenceAssets(document, [...locationAssets, ...characterAssets, ...propAssets]).slice(0, maxShotReferences);
 }
+function storyboardSheetShots(document: ProductionDocument, sheetId: string) {
+  const sheet = document.storyboardSheets.find(item => item.id === sheetId) ?? invalid("分镜总图不存在", 404);
+  const episode = document.episodes.find(item => item.id === sheet.episodeId) ?? invalid("分集不存在", 404);
+  const shots = episode.scenes
+    .slice()
+    .sort((left, right) => left.number - right.number)
+    .flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number));
+  return { sheet, episode, shots: sheet.shotIds.flatMap(id => shots.find(shot => shot.id === id) ?? []) };
+}
+function storyboardSheetReferenceAssets(document: ProductionDocument, sheetId: string) {
+  const { shots } = storyboardSheetShots(document, sheetId);
+  return shots.flatMap(shot => shotReferenceAssets(document, shot))
+    .filter((asset, index, list) => list.findIndex(item => item.id === asset.id) === index)
+    .slice(0, maxShotReferences);
+}
 function promptFor(document: ProductionDocument, input: ProductionGenerationInput) {
   if (input.prompt?.trim()) return input.prompt.trim();
   if (input.variantId) {
     const variant = targetVariant(document, input) ?? invalid("资产变体不存在", 404);
     if (variant.prompt.trim()) return variant.prompt.trim();
+  }
+  if (input.targetType === "storyboardSheet") {
+    const { sheet, shots } = storyboardSheetShots(document, input.targetId);
+    const cells = Array.from({ length: 25 }, (_, index) => {
+      const shot = shots[index];
+      if (!shot) return `第${index + 1}格：留白占位，不要添加人物、文字或标记`;
+      const content = [shot.description, shot.action, shot.positions, shot.expressions, shot.firstFramePrompt, shot.videoPrompt].filter(Boolean).join("；");
+      return `第${index + 1}格（第${Math.floor(index / 5) + 1}行第${index % 5 + 1}列）：${content || shot.title || `镜头${shot.number}`}`;
+    });
+    return [
+      `生成一张严谨的4K电影分镜总图，分集《${sheet.index === 1 ? "本集" : `第${sheet.index}组分镜`}》，严格为5列×5行共25个等宽等高画幅。`,
+      "画布必须被25个连续画幅完全填满；禁止外边距、禁止格间留白、禁止分隔线、禁止标题、禁止编号文字、禁止字幕、禁止水印。",
+      "25格必须保持同一项目画风、同一角色外貌、同一服装逻辑和同一场景空间关系；按从左到右、从上到下的顺序对应镜头。",
+      ...cells,
+    ].join("\n");
   }
   if (["shot", "storyboard", "shotImage", "blocking", "voice"].includes(input.targetType)) {
     const shot = locateShot(document, input.targetId) ?? invalid("镜头不存在", 404);
@@ -142,8 +172,10 @@ function generationRequest(document: ProductionDocument, input: ProductionGenera
     ...(input.firstFrameAssetId ? [input.firstFrameAssetId] : []),
     ...(input.lastFrameAssetId ? [input.lastFrameAssetId] : []),
   ]);
-  const automatic = ["shot", "storyboard", "voice"].includes(input.targetType)
-    ? shotReferenceAssets(document, locateShot(document, input.targetId)!) : [];
+  const automatic = input.targetType === "storyboardSheet"
+    ? storyboardSheetReferenceAssets(document, input.targetId)
+    : ["shot", "storyboard", "voice"].includes(input.targetType)
+      ? shotReferenceAssets(document, locateShot(document, input.targetId)!) : [];
   const images = [...explicit, ...automatic].filter((asset, index, list) => list.findIndex(item => item.id === asset.id) === index).slice(0, maxShotReferences);
   const firstFrame = images.find(item => item.id === input.firstFrameAssetId);
   const lastFrame = images.find(item => item.id === input.lastFrameAssetId);
@@ -233,6 +265,7 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
   if (["characterReference", "voiceDesign"].includes(input.targetType) && !document.characters.some(item => item.id === input.targetId)) invalid("角色不存在", 404);
   if (input.targetType === "locationReference" && !document.locations.some(item => item.id === input.targetId)) invalid("场景不存在", 404);
   if (input.targetType === "propReference" && !document.props.some(item => item.id === input.targetId)) invalid("道具不存在", 404);
+  if (input.targetType === "storyboardSheet" && !document.storyboardSheets.some(item => item.id === input.targetId)) invalid("分镜总图不存在", 404);
   if (input.variantId && !targetVariant(document, input)) invalid("资产变体不存在", 404);
   if (input.targetType === "shot") {
     const numbering = Math.max(0, ...shot!.takes.map(item => item.number)) + 1;
@@ -258,7 +291,13 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
       ...(input.variantId ? { variantId: input.variantId } : {}),
       providerId: input.providerId, modelId: input.modelId, status: "generating", createdAt: Date.now(), updatedAt: Date.now(),
     };
-    await mutateProduction(cwd, expectedRevision, "generation:start", latest => { latest.generationJobs.push(job); });
+    await mutateProduction(cwd, expectedRevision, "generation:start", latest => {
+      latest.generationJobs.push(job);
+      if (input.targetType === "storyboardSheet") {
+        const sheet = latest.storyboardSheets.find(item => item.id === input.targetId);
+        if (sheet) Object.assign(sheet, { status: "generating", prompt, providerId: input.providerId, modelId: input.modelId, error: undefined, updatedAt: Date.now() });
+      }
+    });
   }
   try {
     const task = await startMediaTask(cwd, taskId, input.mediaType, request, { nodeId: itemId, canvasPath: ".solodrama/production.json" }, owner);
@@ -270,6 +309,10 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
       if (take) Object.assign(take, { status: "failed", error: error instanceof Error ? error.message : String(error), updatedAt: Date.now() });
       const job = next.generationJobs.find(item => item.id === itemId);
       if (job) Object.assign(job, { status: "failed", error: error instanceof Error ? error.message : String(error), updatedAt: Date.now() });
+      if (input.targetType === "storyboardSheet") {
+        const sheet = next.storyboardSheets.find(item => item.id === input.targetId);
+        if (sheet) Object.assign(sheet, { status: "failed", error: error instanceof Error ? error.message : String(error), updatedAt: Date.now() });
+      }
     });
     throw error;
   }
@@ -360,6 +403,15 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
           if (shot && job.kind === "shotImage") shot.shotImageAssetId = assets[0]!.id;
           if (shot && job.kind === "blocking") shot.blockingAssetId = assets[0]!.id;
         }
+        if (job.kind === "storyboardSheet" && job.targetId) {
+          const sheet = latest.storyboardSheets.find(item => item.id === job.targetId);
+          if (sheet) {
+            sheet.assetId = assets[0]!.id;
+            sheet.status = "completed";
+            sheet.updatedAt = Date.now();
+            delete sheet.error;
+          }
+        }
         if (job.kind === "voiceDesign" && job.targetId) {
           const character = latest.characters.find(item => item.id === job.targetId);
           if (character) {
@@ -386,6 +438,14 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
       } else if (task.state === "failed" || task.state === "cancelled" || task.state === "interrupted" && task.resumable === false) {
         job.status = "failed";
         job.error = task.result?.message ?? "生成失败或任务记录不存在";
+        if (job.kind === "storyboardSheet" && job.targetId) {
+          const sheet = latest.storyboardSheets.find(item => item.id === job.targetId);
+          if (sheet) {
+            sheet.status = "failed";
+            sheet.error = job.error;
+            sheet.updatedAt = Date.now();
+          }
+        }
       }
       job.updatedAt = Date.now();
     }
