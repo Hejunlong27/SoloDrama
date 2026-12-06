@@ -209,7 +209,9 @@ function validateEpisode(episode: DramaPlan["episodes"][number], config: z.infer
   const average = duration / episode.shots.length;
   if (average < 2 || average > 3) throw new Error(`第 ${episode.number} 集平均镜头时长为 ${average.toFixed(2)} 秒，必须在 2-3 秒之间`);
   const content = [episode.title, episode.synopsis, episode.script, ...episode.shots.flatMap(shot => [shot.prompt, shot.negativePrompt, shot.dialogue, shot.subtitle, shot.camera, shot.action])].join("\n");
-  if (/Pendiente|pending|placeholder|待完善|待补|占位/i.test(content) || /\b(?:TBD|TODO)\b/.test(content)) throw new Error(`第 ${episode.number} 集仍包含占位内容，必须写完整后再生产`);
+  const placeholderText = /placeholder|待完善|待补|占位/i;
+  const placeholderMarker = /\b(?:TBD|TODO)\b|(?:^|\n)\s*(?:Pendiente|pending)\s*(?:\n|$)/;
+  if (placeholderText.test(content) || placeholderMarker.test(content)) throw new Error(`第 ${episode.number} 集仍包含占位内容，必须写完整后再生产`);
   if (episode.synopsis.trim().length < 80) throw new Error(`第 ${episode.number} 集 synopsis 过短，必须写清本集冲突、升级和结尾悬念`);
   if (episode.script.trim().length < 120) throw new Error(`第 ${episode.number} 集 script 过短，必须包含完整可制作剧本`);
   const first = episode.shots[0];
