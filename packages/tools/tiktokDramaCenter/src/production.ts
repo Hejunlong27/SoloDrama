@@ -25,7 +25,7 @@ export type DramaProgress = {
 type MediaRunState = { key: string; progress: DramaProgress; save: () => Promise<void> };
 
 const progressName = ".solodrama/tiktokDramaCenter/progress.json";
-const referenceVersion = 4;
+const referenceVersion = 5;
 const referenceLongEdge = 2048;
 const referenceUpscalerResolution = 2160;
 const videoGroupVersion = 2;
@@ -442,7 +442,6 @@ function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]
 export async function generateDramaMedia(context: ToolContext, job: DramaJob, plan: DramaPlan, config: BatchConfig, onStage: (stage: DramaJob["status"]) => Promise<void>, signal?: AbortSignal, onEpisodeComplete?: () => Promise<void>) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const textToImage = await resolveMediaModel(context, config.textToImageModel, "image");
-  const imageEdit = await resolveMediaModel(context, config.imageEditModel, "image");
   const referenceUpscaler = await resolveMediaModel(context, referenceUpscalerWorkflowKey, "image");
   const video = await resolveMediaModel(context, config.videoModel, "video");
   const rtxUpscaler = await resolveMediaModel(context, rtxVsrWorkflowKey, "video");
@@ -496,7 +495,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
       await saveProgress(context, job.directory, progress);
     }
     if (!entry.sheetPath || !await is2KReference(context, entry.sheetPath, signal)) {
-      entry.sheetPath = await generateImage(context, imageEdit, characterPrompt(plan, character.key, true), pathJoin(job.directory, "04-资产/characters/sheet"), [entry.basePath], [character.negativePrompt, "no 2x2 grid", "no two-row layout", "no collage", "no merged face patch", "no multi-view sheet as a single panel"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), characterSheetAspect, referenceUpscaler);
+      entry.sheetPath = await generateImage(context, textToImage, characterPrompt(plan, character.key, true), pathJoin(job.directory, "04-资产/characters/sheet"), [], [character.negativePrompt, "no 2x2 grid", "no two-row layout", "no collage", "no merged face patch", "no multi-view sheet as a single panel"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), characterSheetAspect, referenceUpscaler);
       progress.characters[character.key] = entry;
       await saveProgress(context, job.directory, progress);
     }

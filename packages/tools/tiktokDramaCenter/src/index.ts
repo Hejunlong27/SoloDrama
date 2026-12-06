@@ -79,7 +79,7 @@ const emptySchema = z.strictObject({});
 const controllers = new Map<string, AbortController>();
 
 const defaultWorkflowKeys = {
-  textToImageModel: "solodramaComfyHub::8f2b4d61-7c3a-4e9b-9a10-5f6d21b8c4e2",
+  textToImageModel: "solodramaComfyHub::91966584-48b2-4f01-9d9c-d94329ae8001",
   imageEditModel: "solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002",
   videoModel: "solodramaComfyHub::7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57",
   rtxVsrModel: "solodramaComfyHub::c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42",
@@ -124,7 +124,7 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
     if (!context.question) throw new Error("当前宿主不支持启动提问，请直接传入 themeId、language 和三个工作流模型");
     const answer = await context.question.ask(toolCallId, {
       title: "启动 TikTok Drama Center",
-      question: `请选择题材和语言。未单独指定时，文生图使用 MiniMax H3 Image，图像编辑使用 Qwen Image 2.1 Turbo，视频使用 MiniMax H3 多参考图工作流。未指定画风时，英语默认“美式复古好莱坞”、西语默认“拉美魔幻现实”、中文默认“短剧风格”。\n\n题材编号：\n${themeListText()}\n\n当前可用模型：\n${models || "无"}\n\n每部默认 ${defaults.defaultEpisodesPerDrama} 集 × ${defaults.defaultEpisodeSeconds} 秒，整条流水线只生产用户指定的一种语言。`,
+      question: `请选择题材和语言。未单独指定时，文生图使用 Moss 文生图，图像编辑使用 Qwen Image 2.1 Turbo，视频使用 MiniMax H3 多参考图工作流。未指定画风时，英语默认“美式复古好莱坞”、西语默认“拉美魔幻现实”、中文默认“短剧风格”。\n\n题材编号：\n${themeListText()}\n\n当前可用模型：\n${models || "无"}\n\n每部默认 ${defaults.defaultEpisodesPerDrama} 集 × ${defaults.defaultEpisodeSeconds} 秒，整条流水线只生产用户指定的一种语言。`,
       fields: [
         { field: "themeId", title: "题材编号或名称", type: "input", required: true },
         { field: "language", title: "语言", type: "radio", options: ["英语", "西语", "中文"], required: true },
