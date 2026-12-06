@@ -310,7 +310,7 @@ jobs:
           await write(join(process.env.inspectionDirectory, "app.tar"), Bun.zstdDecompressSync(await file(join(directory, archives[0])).arrayBuffer()));
           '
           tar -xf "$inspectionDirectory/app.tar" -C "$inspectionDirectory"
-          app="$inspectionDirectory/solodrama.app"
+          app="$inspectionDirectory/SoloDrama.app"
           test -s "$app/Contents/Resources/AppIcon.icns"
           test -s "$app/Contents/Resources/app/bun/index.js"
           test -x "$app/Contents/MacOS/bun"
@@ -327,11 +327,12 @@ jobs:
           hdiutil attach "$dmgPath" -readonly -nobrowse -mountpoint "$mountDirectory"
           trap 'hdiutil detach "$mountDirectory"' EXIT
           mountedApps=("$mountDirectory"/*.app)
-          if [[ ${#mountedApps[@]} -ne 1 || "${mountedApps[0]}" != "$mountDirectory/solodrama.app" ]]; then
-            echo '::error::DMG 必须包含且仅包含一个 solodrama.app。'
+          mountedAppName="$(basename "${mountedApps[0]}")"
+          if [[ ${#mountedApps[@]} -ne 1 || "$mountedAppName" != "SoloDrama.app" ]]; then
+            echo '::error::DMG 必须包含且仅包含一个 SoloDrama.app。'
             exit 1
           fi
-          app="$mountDirectory/solodrama.app"
+          app="${mountedApps[0]}"
           test -s "$app/Contents/Resources/AppIcon.icns"
           test -s "$app/Contents/Resources/app/bun/index.js"
           test -x "$app/Contents/MacOS/bun"
