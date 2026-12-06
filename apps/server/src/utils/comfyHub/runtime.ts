@@ -40,7 +40,7 @@ type HubRequest = {
   other?: Record<string, unknown>;
 };
 
-const healthCache = new Map<string, { expires: number; nodes: Set<string>; online: boolean; queue: number; error?: string }>();
+const healthCache = new Map<string, { expires: number; nodes: Set<string>; models: Set<string>; online: boolean; queue: number; error?: string }>();
 
 function targets(value: unknown): Target[] {
   if (value === undefined) return [];
@@ -150,24 +150,25 @@ async function prepareVideos(workflow: Record<string, unknown>, mapping: Mapping
 async function evaluateInstance(instance: RuntimeComfyInstance, requiredNodes: string[], signal?: AbortSignal) {
   const cached = healthCache.get(instance.id);
   if (cached && cached.expires > Date.now()) {
-    return requiredNodes.every(node => cached.nodes.has(node))
-      ? cached
-      : { ...cached, error: `当前实例缺少以下节点：${requiredNodes.filter(node => !cached.nodes.has(node)).join("、")}` };
+    const missingNodes = requiredNodes.filter(node => !cached.nodes.has(node));
+    return missingNodes.length ? { ...cached, error: `当前实例缺少以下节点：${missingNodes.join("、")}` } : cached;
   }
   try {
     const readiness = await ensureComfyInstance(instance, signal);
     const probe = readiness.probe;
     if (probe.health.status === "offline") {
-      const value = { expires: Date.now() + 5000, nodes: new Set<string>(), online: false, queue: 0, error: probe.health.error || readiness.launch?.message || "实例离线" };
+      const value = { expires: Date.now() + 5000, nodes: new Set<string>(), models: new Set<string>(), online: false, queue: 0, error: probe.health.error || readiness.launch?.message || "实例离线" };
       healthCache.set(instance.id, value);
       return value;
     }
     const queue = await queueLoad(instance);
     const nodes = new Set(probe.nodeNames);
+    const models = new Set(probe.modelNames);
     const missing = requiredNodes.filter(node => !nodes.has(node));
     const value = {
       expires: Date.now() + 15000,
       nodes,
+      models,
       online: true,
       queue: queue.running + queue.pending,
       ...(missing.length ? { error: `当前实例缺少以下节点：${missing.join("、")}` } : {}),
@@ -176,13 +177,12 @@ async function evaluateInstance(instance: RuntimeComfyInstance, requiredNodes: s
     return value;
   } catch (error) {
     const message = error instanceof Error ? error.message : "实例连接失败";
-    const value = { expires: Date.now() + 5000, nodes: new Set<string>(), online: false, queue: 0, error: message };
+    const value = { expires: Date.now() + 5000, nodes: new Set<string>(), models: new Set<string>(), online: false, queue: 0, error: message };
     healthCache.set(instance.id, value);
     return value;
   }
 }
 async function selectInstance(request: HubRequest, workflow: RuntimeComfyWorkflow, signal?: AbortSignal) {
-  if (workflow.requiredModels.length) throw new Error(`当前实例缺少工作流要求的模型：${workflow.requiredModels.join("、")}`);
   const instances = (await comfyHubStore.listRuntimeInstances()).filter(item => item.enabled);
   const requestedId = typeof request.other?.instanceId === "string" ? request.other.instanceId : "";
   const candidates = requestedId ? instances.filter(item => item.id === requestedId) : instances;
@@ -191,7 +191,9 @@ async function selectInstance(request: HubRequest, workflow: RuntimeComfyWorkflo
   const failures: { name: string; error: string }[] = [];
   for (const instance of candidates) {
     const value = await evaluateInstance(instance, workflow.requiredNodes, signal);
-    if (value?.online && !value.error) evaluated.push({ instance, queue: value.queue });
+    const missingModels = workflow.requiredModels.filter(model => !value.models.has(model));
+    if (value?.online && !value.error && missingModels.length === 0) evaluated.push({ instance, queue: value.queue });
+    else if (value?.online && !value.error) failures.push({ name: instance.name, error: `当前实例缺少工作流要求的模型：${missingModels.join("、")}` });
     else failures.push({ name: instance.name, error: value?.error || "实例离线" });
   }
   if (!evaluated.length) {

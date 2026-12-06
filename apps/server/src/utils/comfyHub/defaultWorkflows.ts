@@ -3,6 +3,7 @@ import type { RuntimeComfyWorkflow } from "./store";
 import pikaSourceWorkflow from "./defaultPikaWorkflow";
 import minimaxImageSourceWorkflow from "./defaultMiniMaxImageWorkflow";
 import rtxVsrSourceWorkflow from "./defaultRtxVsrWorkflow";
+import seedvrSourceWorkflow from "./defaultSeedvrWorkflow";
 
 const mossSourceWorkflow: Record<string, unknown> = {
   "id": "87ca06ba-464b-4ce1-9f8b-1c0344ca7cfa",
@@ -4957,6 +4958,7 @@ const pikaMapping = {
 };
 
 const { rtxVsrApiWorkflow, rtxVsrMapping } = rtxVsrSourceWorkflow;
+const { seedvrApiWorkflow, seedvrMapping } = seedvrSourceWorkflow;
 
 const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   {
@@ -5049,6 +5051,24 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: [],
     sourceType: "local",
     sourceRef: "SoloDrama RTX VSR 后期工作流",
+    version: 1,
+    versions: [],
+    createdAt: seededAt,
+    updatedAt: seededAt,
+  },
+  {
+    id: "3c5f8f42-9d37-4f2c-8b1a-7e6d5c4b3a21",
+    name: "SeedVR2 参考图 2K 前置放大",
+    description: "所有角色、场景和道具参考图在进入视频生成前，统一使用 SeedVR2 7B Q8 GGUF 与 FP16 VAE 放大到 2K。保留参考图构图和色彩，作为流水线默认前置处理。",
+    category: "默认工作流",
+    type: "image",
+    format: "api",
+    apiWorkflow: JSON.stringify(seedvrApiWorkflow, null, 2),
+    mapping: JSON.stringify(seedvrMapping, null, 2),
+    requiredNodes: nodeTypes(seedvrApiWorkflow),
+    requiredModels: ["seedvr2_ema_7b-Q8_0.gguf", "ema_vae_fp16.safetensors"],
+    sourceType: "local",
+    sourceRef: "用户提供：SeedVR高清放大.json",
     version: 1,
     versions: [],
     createdAt: seededAt,

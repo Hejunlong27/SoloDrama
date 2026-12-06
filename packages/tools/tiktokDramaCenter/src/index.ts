@@ -15,7 +15,7 @@ import { recordDramaCompletion } from "./ledger";
 const configSchema = z.strictObject({
   defaultOutputDirectory: z.string().trim().min(1).max(4096).default("tiktokDramaCenter"),
   defaultDramaCount: z.number().int().min(1).max(100).default(30),
-  defaultEpisodesPerDrama: z.number().int().min(1).max(100).default(30),
+  defaultEpisodesPerDrama: z.number().int().min(1).max(100).default(60),
   defaultEpisodeSeconds: z.number().int().min(60).max(90).default(60),
   defaultShotsPerEpisode: z.number().int().min(10).max(60).default(20),
   defaultShotsPerVideoTask: z.number().int().min(2).max(5).default(3),
@@ -527,7 +527,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
     name: "saveTikTokDramaPlan",
     label: "保存单部短剧制作计划",
     description: "先保存制作计划的元数据、角色、场景、道具和首批剧集，生成 00-创作、03-剧本、05-分镜和 06-提示词文件；其余剧集用 saveTikTokDramaEpisodes 分批补齐。",
-    promptSnippet: "先保存元数据、资产和第 1-10 集；再用 saveTikTokDramaEpisodes 分批补齐剩余集数。计划未满 30 集时禁止启动生产。",
+    promptSnippet: "先保存元数据、资产和第 1-10 集；再用 saveTikTokDramaEpisodes 分批补齐剩余集数。计划未满 60 集时禁止启动生产。",
     parameters: z.toJSONSchema(planRequestSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
     async execute(_id, params) {

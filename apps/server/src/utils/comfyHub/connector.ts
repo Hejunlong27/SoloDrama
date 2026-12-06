@@ -17,7 +17,21 @@ export type ComfyHealth = {
   error?: string;
 };
 
-export type ConnectionProbe = { health: ComfyHealth; nodeNames: string[]; features: string[] };
+export type ConnectionProbe = { health: ComfyHealth; nodeNames: string[]; modelNames: string[]; features: string[] };
+
+function collectModelNames(value: unknown, output: Set<string>) {
+  if (typeof value === "string") {
+    if (/\.(?:safetensors|gguf|ckpt|pt|pth|bin)$/i.test(value)) output.add(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectModelNames(item, output);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const item of Object.values(value as Record<string, unknown>)) collectModelNames(item, output);
+  }
+}
 
 function endpointUrl(instance: RuntimeComfyInstance, path: string) {
   const url = new URL(path, instance.endpoint.endsWith("/") ? instance.endpoint : `${instance.endpoint}/`);
@@ -128,15 +142,21 @@ export async function probeInstance(instance: RuntimeComfyInstance): Promise<Con
   try {
     system = await optionalJson(instance, "system_stats");
   } catch (error) {
-    return { health: { status: "offline", checkedAt: Date.now(), latency: Math.round(performance.now() - startedAt), error: probeFailureMessage(error) }, nodeNames: [], features: [] };
+    return { health: { status: "offline", checkedAt: Date.now(), latency: Math.round(performance.now() - startedAt), error: probeFailureMessage(error) }, nodeNames: [], modelNames: [], features: [] };
   }
   let nodeNames: string[] = [];
+  let modelNames: string[] = [];
   let features: string[] = [];
   let queueRunning: number | undefined;
   let queuePending: number | undefined;
   let degraded = false;
-  try { nodeNames = Object.keys(await optionalJson(instance, "object_info")).sort(); }
-  catch { degraded = true; }
+  try {
+    const objectInfo = await optionalJson(instance, "object_info");
+    nodeNames = Object.keys(objectInfo).sort();
+    const models = new Set<string>();
+    collectModelNames(objectInfo, models);
+    modelNames = [...models].sort();
+  } catch { degraded = true; }
   try { const counts = queueCounts(await optionalJson(instance, "queue")); queueRunning = counts.running; queuePending = counts.pending; }
   catch { degraded = true; }
   try { features = featureNames(await optionalJson(instance, "features")); }
@@ -150,18 +170,20 @@ export async function probeInstance(instance: RuntimeComfyInstance): Promise<Con
       version: typeof versionValue === "string" ? versionValue : undefined, system, features, nodeCount: nodeNames.length,
       queueRunning, queuePending, websocket,
     },
-    nodeNames, features,
+    nodeNames, modelNames, features,
   };
 }
 
 export async function verifyWorkflow(instance: RuntimeComfyInstance, workflow: RuntimeComfyWorkflow) {
   const probe = await probeInstance(instance);
   if (probe.health.status === "offline") return { compatible: false, missingNodes: workflow.requiredNodes, missingModels: workflow.requiredModels, health: probe.health, nodeNames: [] as string[] };
-  const available = new Set(probe.nodeNames);
-  const missingNodes = workflow.requiredNodes.filter(node => !available.has(node));
+  const availableNodes = new Set(probe.nodeNames);
+  const availableModels = new Set(probe.modelNames);
+  const missingNodes = workflow.requiredNodes.filter(node => !availableNodes.has(node));
+  const missingModels = workflow.requiredModels.filter(model => !availableModels.has(model));
   return {
-    compatible: missingNodes.length === 0 && workflow.requiredModels.length === 0,
-    missingNodes, missingModels: workflow.requiredModels, health: probe.health, nodeNames: probe.nodeNames,
+    compatible: missingNodes.length === 0 && missingModels.length === 0,
+    missingNodes, missingModels, health: probe.health, nodeNames: probe.nodeNames,
   };
 }
 

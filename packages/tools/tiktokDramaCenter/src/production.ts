@@ -25,9 +25,9 @@ export type DramaProgress = {
 type MediaRunState = { key: string; progress: DramaProgress; save: () => Promise<void> };
 
 const progressName = ".solodrama/tiktokDramaCenter/progress.json";
-const referenceVersion = 3;
+const referenceVersion = 4;
 const referenceLongEdge = 2048;
-const native2kAttempts = 3;
+const referenceUpscalerResolution = 2160;
 const videoGroupVersion = 2;
 const minVideoTaskSeconds = 5;
 const maxVideoTaskSeconds = 8;
@@ -43,6 +43,7 @@ const coverVersion = 2;
 const deliveryWidth = 1080;
 const deliveryHeight = 1920;
 const rtxVsrWorkflowKey = "solodramaComfyHub::c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42";
+const referenceUpscalerWorkflowKey = "solodramaComfyHub::3c5f8f42-9d37-4f2c-8b1a-7e6d5c4b3a21";
 
 function pathJoin(...parts: string[]) {
   return parts.filter(Boolean).map(part => part.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "")).join("/");
@@ -106,53 +107,48 @@ async function is2KReference(context: ToolContext, path: string, signal?: AbortS
   }
 }
 
-async function upscaleImageTo2K(context: ToolContext, path: string, signal?: AbortSignal) {
-  const source = await context.resolvePath(path, true);
-  const normalized = path.replaceAll("\\", "/");
-  const slash = normalized.lastIndexOf("/");
-  const dot = normalized.lastIndexOf(".");
-  const stem = dot > slash ? normalized.slice(0, dot) : normalized;
-  const outputPath = `${stem}-2k-${crypto.randomUUID()}.png`;
-  const output = await context.resolvePath(outputPath);
-  await context.files.mkdir(dirname(output), true);
-  let failure: Error | undefined;
-  await context.executeFfmpeg({
-    directory: context.cwd,
-    requestId: crypto.randomUUID(),
-    options: { cwd: context.cwd },
-    calls: [
-      { method: "input", args: [source] },
-      { method: "videoFilters", args: ["scale='if(gt(iw,ih),2048,-1)':'if(gt(iw,ih),-1,2048)'"] },
-      { method: "outputOptions", args: ["-frames:v", "1"] },
-      { method: "output", args: [output] },
-    ],
-    operation: { method: "run", args: [] },
-  }, event => { if (event.event === "error") failure = event.args[0] as Error; }, signal);
-  if (failure) throw failure;
-  await context.files.access(output).catch(() => { throw new Error("2K 保底放大结束但没有找到输出文件"); });
-  const { width, height } = await probeImage(context, outputPath, signal);
-  if (Math.max(width, height) < referenceLongEdge) throw new Error(`2K 保底放大失败：${width}x${height}`);
+async function upscaleReferenceImage(context: ToolContext, model: MediaModel, path: string, outputDirectory: string, signal?: AbortSignal, instanceId?: string, task?: MediaRunState) {
+  if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
+  const request: MediaGenerationRequest = {
+    providerId: model.providerId,
+    modelId: model.modelId,
+    prompt: "SeedVR2 reference image upscale to 2K",
+    outputDirectory: pathJoin(outputDirectory, "seedvr2k"),
+    images: [await imageReference(context, path)],
+    other: {
+      resolution: referenceUpscalerResolution,
+      maxResolution: 6000,
+      batchSize: 1,
+      colorCorrection: "lab",
+      inputNoiseScale: 0,
+      latentNoiseScale: 0,
+      temporalOverlap: 0,
+      prependFrames: 0,
+      ...(instanceId ? { instanceId } : {}),
+    },
+  };
+  const files = await runMediaTask(context, "image", request, task, signal);
+  const image = files.find(item => item.mediaType === "image");
+  if (!image) throw new Error("SeedVR2 参考图放大工作流没有返回图片结果");
+  const outputPath = image.path.replaceAll("\\", "/");
+  if (!await is2KReference(context, outputPath, signal)) throw new Error("SeedVR2 参考图放大结果未达到 2K");
   return outputPath;
 }
 
-async function generateImage(context: ToolContext, model: MediaModel, prompt: string, outputDirectory: string, references: string[], negativePrompt = "", signal?: AbortSignal, instanceId?: string, task?: MediaRunState, aspect: ImageAspectPreset = squareAssetAspect) {
+async function generateImage(context: ToolContext, model: MediaModel, prompt: string, outputDirectory: string, references: string[], negativePrompt = "", signal?: AbortSignal, instanceId?: string, task?: MediaRunState, aspect: ImageAspectPreset = squareAssetAspect, referenceUpscaler?: MediaModel) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const images = await Promise.all(references.map(path => imageReference(context, path)));
   const request: MediaGenerationRequest = { providerId: model.providerId, modelId: model.modelId, prompt, outputDirectory, ratio: aspect.ratio, size: aspect.size,
     images: images.length ? images : undefined, other: { aspectRatioLabel: aspect.label, megapixels: 16, ...(negativePrompt ? { negativePrompt } : {}), ...(instanceId ? { instanceId } : {}) } };
-  let lastPath = "";
-  for (let attempt = 1; attempt <= native2kAttempts; attempt += 1) {
-    const attemptTask = task ? { ...task, key: `${task.key}:2k:${attempt}` } : undefined;
-    const files = await runMediaTask(context, "image", request, attemptTask, signal);
-    const image = files.find(item => item.mediaType === "image");
-    if (!image) throw new Error("图片工作流没有返回图片结果");
-    lastPath = image.path.replaceAll("\\", "/");
-    if (await is2KReference(context, lastPath, signal)) return lastPath;
-  }
-  // ACT: 先做 3 次原生 2K 重生成；供应商仍不达标时用无损放大兜底，避免 2K 校验让整条流水线停摆。
-  if (!lastPath) throw new Error("图片工作流没有返回可校验的图片");
-  return upscaleImageTo2K(context, lastPath, signal);
+  const files = await runMediaTask(context, "image", request, task, signal);
+  const image = files.find(item => item.mediaType === "image");
+  if (!image) throw new Error("图片工作流没有返回图片结果");
+  const generatedPath = image.path.replaceAll("\\", "/");
+  if (!referenceUpscaler) return generatedPath;
+  const upscaleTask = task ? { ...task, key: `${task.key}:seedvr2k` } : undefined;
+  return upscaleReferenceImage(context, referenceUpscaler, generatedPath, outputDirectory, signal, instanceId, upscaleTask);
 }
+
 async function videoReference(context: ToolContext, path: string): Promise<MediaReference> {
   await context.files.access(await context.resolvePath(path, true), true);
   const extension = path.split(".").at(-1)?.toLowerCase();
@@ -447,6 +443,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const textToImage = await resolveMediaModel(context, config.textToImageModel, "image");
   const imageEdit = await resolveMediaModel(context, config.imageEditModel, "image");
+  const referenceUpscaler = await resolveMediaModel(context, referenceUpscalerWorkflowKey, "image");
   const video = await resolveMediaModel(context, config.videoModel, "video");
   const rtxUpscaler = await resolveMediaModel(context, rtxVsrWorkflowKey, "video");
   let dispatchIndex = 0;
@@ -459,6 +456,9 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
   if (progress.referenceVersion !== referenceVersion) {
     // ACT: 资产规格升级后只切换断点版本，不删除旧文件和旧 taskId；旧视频因此不会被当作 2K 素材继续交付。
     progress.referenceVersion = referenceVersion;
+    progress.characters = {};
+    progress.locations = {};
+    progress.props = {};
     for (const episodeProgress of Object.values(progress.episodes)) {
       episodeProgress.shots = {};
       delete episodeProgress.videos;
@@ -491,12 +491,12 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     signal?.throwIfAborted();
     const entry = progress.characters[character.key] ?? {};
     if (!entry.basePath || !await is2KReference(context, entry.basePath, signal)) {
-      entry.basePath = await generateImage(context, textToImage, characterPrompt(plan, character.key), pathJoin(job.directory, "04-资产/characters/base"), [], [character.negativePrompt, "no four-view sheet", "no 2x2 grid", "no split panels", "no collage", "no duplicated character"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:base`), squareAssetAspect);
+      entry.basePath = await generateImage(context, textToImage, characterPrompt(plan, character.key), pathJoin(job.directory, "04-资产/characters/base"), [], [character.negativePrompt, "no four-view sheet", "no 2x2 grid", "no split panels", "no collage", "no duplicated character"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:base`), squareAssetAspect, referenceUpscaler);
       progress.characters[character.key] = entry;
       await saveProgress(context, job.directory, progress);
     }
     if (!entry.sheetPath || !await is2KReference(context, entry.sheetPath, signal)) {
-      entry.sheetPath = await generateImage(context, imageEdit, characterPrompt(plan, character.key, true), pathJoin(job.directory, "04-资产/characters/sheet"), [entry.basePath], [character.negativePrompt, "no 2x2 grid", "no two-row layout", "no collage", "no merged face patch", "no multi-view sheet as a single panel"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), characterSheetAspect);
+      entry.sheetPath = await generateImage(context, imageEdit, characterPrompt(plan, character.key, true), pathJoin(job.directory, "04-资产/characters/sheet"), [entry.basePath], [character.negativePrompt, "no 2x2 grid", "no two-row layout", "no collage", "no merged face patch", "no multi-view sheet as a single panel"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), characterSheetAspect, referenceUpscaler);
       progress.characters[character.key] = entry;
       await saveProgress(context, job.directory, progress);
     }
@@ -504,13 +504,13 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
 
   await mapConcurrent(plan.locations, config.concurrency, async location => {
     if (progress.locations[location.key] && await is2KReference(context, progress.locations[location.key]!, signal)) return;
-    progress.locations[location.key] = await generateImage(context, textToImage, locationPrompt(plan, location.key), pathJoin(job.directory, "04-资产/scenes"), [], location.negativePrompt, signal, nextInstance(), mediaTask(`locations:${location.key}`), widescreenAssetAspect);
+    progress.locations[location.key] = await generateImage(context, textToImage, locationPrompt(plan, location.key), pathJoin(job.directory, "04-资产/scenes"), [], location.negativePrompt, signal, nextInstance(), mediaTask(`locations:${location.key}`), widescreenAssetAspect, referenceUpscaler);
     await saveProgress(context, job.directory, progress);
   }, signal);
 
   await mapConcurrent(plan.props, config.concurrency, async prop => {
     if (progress.props[prop.key] && await is2KReference(context, progress.props[prop.key]!, signal)) return;
-    progress.props[prop.key] = await generateImage(context, textToImage, propPrompt(plan, prop.key), pathJoin(job.directory, "04-资产/props"), [], prop.negativePrompt, signal, nextInstance(), mediaTask(`props:${prop.key}`), squareAssetAspect);
+    progress.props[prop.key] = await generateImage(context, textToImage, propPrompt(plan, prop.key), pathJoin(job.directory, "04-资产/props"), [], prop.negativePrompt, signal, nextInstance(), mediaTask(`props:${prop.key}`), squareAssetAspect, referenceUpscaler);
     await saveProgress(context, job.directory, progress);
   }, signal);
 

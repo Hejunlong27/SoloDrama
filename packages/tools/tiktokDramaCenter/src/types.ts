@@ -15,7 +15,7 @@ export const batchConfigSchema = z.strictObject({
   themeId: z.string().trim().min(1).max(128),
   language: languageSchema.describe("en 为英语，es 为拉美西语，zh 为中文"),
   dramaCount: z.number().int().min(1).max(100).default(30),
-  episodesPerDrama: z.number().int().min(1).max(100).default(30),
+  episodesPerDrama: z.number().int().min(1).max(100).default(60),
   episodeSeconds: z.number().int().min(60).max(90).default(60),
   shotsPerEpisode: z.number().int().min(4).max(60).default(20),
   shotsPerVideoTask: z.number().int().min(2).max(5).default(3),
