@@ -128,6 +128,7 @@ jobs:
       appVersion: ${{ needs.prepare.outputs.version }}
       releaseMode: ${{ inputs.generatePatch && '--auto' || '--initial' }}
       macCodesign: ${{ matrix.platform == 'darwin' && '1' || '0' }}
+      SOLODRAMA_UPDATE_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/latest/download
     steps:
       - uses: actions/checkout@v7
         with:
