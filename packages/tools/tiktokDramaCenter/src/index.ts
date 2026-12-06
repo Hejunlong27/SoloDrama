@@ -133,7 +133,7 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
         { field: "episodesPerDrama", title: "每部集数", type: "inputNumber", placeholder: String(defaults.defaultEpisodesPerDrama) },
         { field: "outputDirectory", title: "输出目录（工作区相对路径）", type: "input", placeholder: defaults.defaultOutputDirectory },
         { field: "videoDuration", title: "单段视频秒数", type: "inputNumber", placeholder: String(defaults.defaultVideoDuration) },
-        { field: "shotsPerVideoTask", title: "每个视频任务目标镜头数（实际按 5-12 秒自动调整）", type: "inputNumber", placeholder: String(defaults.defaultShotsPerVideoTask) },
+        { field: "shotsPerVideoTask", title: "每个视频任务目标镜头数（实际按 5-8 秒自动调整）", type: "inputNumber", placeholder: String(defaults.defaultShotsPerVideoTask) },
         { field: "concurrency", title: "并行任务数", type: "inputNumber", placeholder: String(defaults.defaultConcurrency) },
         { field: "signedRightsPath", title: "已盖章权利声明路径（可留空）", type: "input" },
       ],
@@ -716,7 +716,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
   }, {
     name: "setTikTokDramaVideoGrouping",
     label: "设置视频任务分组",
-    description: "设置当前批次每个 H3 视频任务的目标相邻镜头数（2-5）。实际分组会优先满足单段 5-12 秒，并自动拼接前后镜头；只更新配置，下一次生产会切换到新的视频分组断点，保留资产、旧文件和全部 taskId。",
+    description: "设置当前批次每个 H3 视频任务的目标相邻镜头数（2-5）。实际分组会优先满足单段 5-8 秒，并自动拼接前后镜头；只更新配置，下一次生产会切换到新的视频分组断点，保留资产、旧文件和全部 taskId。",
     parameters: z.toJSONSchema(videoGroupingSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
     async execute(_id, params) {

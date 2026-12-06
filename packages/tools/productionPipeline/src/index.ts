@@ -50,7 +50,7 @@ const inspectSchema = z.strictObject({
 });
 
 const assetPromptSchema = z.strictObject({
-  kind: z.enum(["fourView", "characterSheet"]).describe("角色四视图或角色设定卡"),
+  kind: z.literal("fourView").describe("角色标准四视图"),
   subjectName: z.string().trim().min(1).max(80),
   appearance: z.string().max(2000).optional(),
   outfit: z.string().max(500).optional(),
@@ -329,7 +329,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "buildAssetPromptPreset",
       label: "生成资产提示词预设",
-      description: "使用 SoloDrama 内置角色四视图或角色设定卡规范生成提示词。角色标准参考优先使用四视图；需要展示表情、动作和道具时使用设定卡。生成角色参考图前应先调用此工具。",
+      description: "使用 SoloDrama 标准角色四视图规范生成提示词：左侧40%脸部特写，右侧60%三等分为正面、侧面、背面全身。不再生成设定卡、定妆照或基础图。",
       parameters: z.toJSONSchema(assetPromptSchema, { io: "input", target: "draft-07" }),
       async execute(_id, params) {
         const request = assetPromptSchema.parse(params);

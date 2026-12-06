@@ -176,8 +176,7 @@ export async function syncDramaToWorkbench(context: ToolContext, job: DramaJob, 
       target.updatedAt = now;
       target.revision += 1;
       const entry = progress.characters[character.key];
-      if (entry?.basePath) attachReference(target, ensureAsset(latest, entry.basePath, `${character.name} 基础图`).id, "base");
-      if (entry?.sheetPath) attachReference(target, ensureAsset(latest, entry.sheetPath, `${character.name} 设定图`).id, "sheet");
+      if (entry?.sheetPath) attachReference(target, ensureAsset(latest, entry.sheetPath, `${character.name} 四视图`).id, "sheet");
     }
     const locationByName = new Map(latest.locations.map(item => [item.name.toLowerCase(), item]));
     for (const location of plan.locations) {

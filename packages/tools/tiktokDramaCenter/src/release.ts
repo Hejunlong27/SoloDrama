@@ -119,8 +119,8 @@ export async function packageDramaRelease(context: ToolContext, directory: strin
 
   const candidates: { source: string; key: string; kind: "character" | "scene" }[] = [
     ...plan.characters.flatMap(character => {
-      const item = progress.characters[character.key];
-      return [item?.basePath ? { source: item.basePath, key: character.key, kind: "character" as const } : undefined, item?.sheetPath ? { source: item.sheetPath, key: character.key, kind: "character" as const } : undefined].filter((entry): entry is { source: string; key: string; kind: "character" } => !!entry);
+      const source = progress.characters[character.key]?.sheetPath;
+      return source ? [{ source, key: character.key, kind: "character" as const }] : [];
     }),
     ...plan.locations.flatMap(location => progress.locations[location.key] ? [{ source: progress.locations[location.key]!, key: location.key, kind: "scene" as const }] : []),
   ];
@@ -135,7 +135,7 @@ export async function packageDramaRelease(context: ToolContext, directory: strin
 
   const evidencePool = [
     ...plan.characters.flatMap(character => {
-      const source = progress.characters[character.key]?.basePath;
+      const source = progress.characters[character.key]?.sheetPath;
       return source ? [{ source, prompt: character.basePrompt, key: character.key, kind: "character" as const }] : [];
     }),
     ...plan.locations.flatMap(location => {

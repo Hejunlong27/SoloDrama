@@ -38,26 +38,25 @@ export const batchConfigSchema = z.strictObject({
   fontPath: z.string().trim().max(4096).optional(),
 });
 
-export const dramaCharacterSchema = z.strictObject({
+export const dramaCharacterSchema = z.object({
   key: z.string().trim().min(1).max(96),
   name: z.string().trim().min(1).max(200),
   role: z.string().trim().max(500).default(""),
-  basePrompt: prompt,
+  basePrompt: prompt.describe("角色外貌、年龄、发型、服装和配饰描述；不要写构图、背景、视图数量或排版"),
   negativePrompt: prompt.default(""),
-  sheetPrompt: prompt.default(""),
-});
+}).passthrough();
 
 export const dramaLocationSchema = z.strictObject({
   key: z.string().trim().min(1).max(96),
   name: z.string().trim().min(1).max(200),
-  prompt: prompt,
+  prompt: prompt.describe("场景空间、建筑、陈设、材质、时段、光照与氛围描述；不要写构图、视图数量或排版"),
   negativePrompt: prompt.default(""),
 });
 
 export const dramaPropSchema = z.strictObject({
   key: z.string().trim().min(1).max(96),
   name: z.string().trim().min(1).max(200),
-  prompt: prompt,
+  prompt: prompt.describe("道具外形、结构、材质、配色、尺寸关系、磨损与状态描述；不要写构图、视图数量或排版"),
   negativePrompt: prompt.default(""),
 });
 

@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { lstat, mkdir, realpath, stat } from "@solodrama/file";
 import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
 import type { GeneratedMedia, MediaGenerationRequest } from "@solodrama/tools-scaffold/runtime";
-import { buildImagePromptPreset } from "@solodrama/production";
+import { buildImagePromptPreset, propReferenceComposition, sceneReferenceComposition, stripLegacyComposition } from "@solodrama/production";
 import type { ProductionAsset, ProductionDocument, ProductionGenerationJob, ProductionShot, ShotTake } from "@solodrama/production";
 import { loadProduction, mutateProduction } from "./store";
 import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
@@ -64,13 +64,12 @@ function referenceAssets(document: ProductionDocument, ids: string[]) {
 }
 
 const maxShotReferences = 5;
-const nonIdentityReferenceKinds = new Set(["sheet", "fourView", "turnaround", "characterSheet", "board"]);
 
 function shotReferenceAssets(document: ProductionDocument, shot: ProductionShot) {
   const scene = document.episodes.flatMap(episode => episode.scenes).find(item => item.id === shot.sceneId);
   const characterAssets = shot.characterIds.flatMap(id => document.characters.find(item => item.id === id)?.referenceImages ?? [])
-    .filter(reference => !nonIdentityReferenceKinds.has(reference.kind.toLowerCase()))
-    .sort((left, right) => Number(right.kind.toLowerCase() === "base") - Number(left.kind.toLowerCase() === "base"))
+    .filter(reference => ["sheet", "fourview", "turnaround", "charactersheet", "board"].includes(reference.kind.toLowerCase()))
+    .sort((left, right) => Number(right.kind.toLowerCase() === "sheet") - Number(left.kind.toLowerCase() === "sheet"))
     .map(item => item.assetId);
   const locationAssets = scene?.locationId ? document.locations.find(item => item.id === scene.locationId)?.referenceImages.map(item => item.assetId) ?? [] : [];
   const propAssets = shot.propIds.flatMap(id => document.props.find(item => item.id === id)?.referenceImages ?? []).map(item => item.assetId);
@@ -94,24 +93,24 @@ function promptFor(document: ProductionDocument, input: ProductionGenerationInpu
   }
   if (input.targetType === "characterReference") {
     const item = document.characters.find(entry => entry.id === input.targetId) ?? invalid("角色不存在", 404);
-    const appearance = [item.visualDescription, item.appearance, item.visualProfile.face, item.visualProfile.hair, item.visualProfile.body, item.visualProfile.style].filter(Boolean).join("；");
-    const outfit = item.clothingVersions.find(version => version.confirmed)?.description
+    const appearance = stripLegacyComposition([item.visualDescription, item.appearance, item.visualProfile.face, item.visualProfile.hair, item.visualProfile.body, item.visualProfile.style].filter(Boolean).join("；"));
+    const outfit = stripLegacyComposition(item.clothingVersions.find(version => version.confirmed)?.description
       || item.clothingVersions[0]?.description
-      || item.visualProfile.style;
+      || item.visualProfile.style);
     return buildImagePromptPreset("fourView", {
       subjectName: item.name,
       appearance,
       outfit,
-      notes: [item.description, "严格四个等宽竖直面板横向单排排列，禁止2×2、上下两排或拼贴网格"].filter(Boolean).join("；"),
+      notes: stripLegacyComposition(item.description),
     });
   }
   if (input.targetType === "locationReference") {
     const item = document.locations.find(entry => entry.id === input.targetId) ?? invalid("场景不存在", 404);
-    return [item.description, item.spatialStructure, item.lighting, item.colorPalette, item.timeOfDay, item.atmosphere].filter(Boolean).join("\n") || item.name;
+    return [stripLegacyComposition([item.description, item.spatialStructure, item.lighting, item.colorPalette, item.timeOfDay, item.atmosphere].filter(Boolean).join("\n") || item.name), sceneReferenceComposition].join("\n");
   }
   if (input.targetType === "propReference") {
     const item = document.props.find(entry => entry.id === input.targetId) ?? invalid("道具不存在", 404);
-    return item.description || item.name;
+    return [stripLegacyComposition(item.description || item.name), propReferenceComposition].join("\n");
   }
   return "生成短剧制作素材";
 }

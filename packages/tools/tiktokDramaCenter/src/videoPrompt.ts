@@ -18,7 +18,7 @@ function referenceSubjects(plan: DramaPlan, references: VideoReferenceLabel[]) {
     }
     if (reference.role === "character") {
       const character = plan.characters.find(item => item.key === reference.key);
-      return `${subject} is ${reference.label}, whose face, hair, wardrobe and body identity are referenced from ${picture}. ${character?.basePrompt || "Preserve the referenced identity."} ${picture} is identity-only; its white, gray, studio, seamless or cutout background is not part of ${subject} and must not transfer.`;
+      return `${subject} is ${reference.label}. Identity reference: ${picture}. ${character?.basePrompt || "Preserve the referenced identity."} Use only face, hair, wardrobe and body identity; never copy the reference background, panel layout or duplicated views.`;
     }
     const prop = plan.props.find(item => item.key === reference.key);
     return `${subject} is ${reference.label}, whose shape, material and color are referenced from ${picture}. ${prop?.prompt || "Preserve the referenced prop."}`;
@@ -39,7 +39,7 @@ function retentionAnalysis(references: VideoReferenceLabel[], shots: DramaShot[]
     const subject = `<Subject ${index + 1}>`;
     const appears = referenceShotNumbers(reference, shots).map(number => `[Shot ${number}]`).join(", ") || "[Shot 1]";
     if (reference.role === "scene") return `${subject} (appears in ${appears}): fully_preserved - the referenced layout, walls, windows, furniture, depth, colors and lighting direction remain the visible environment whenever this scene is active.`;
-    if (reference.role === "character") return `${subject} (appears in ${appears}): fully_preserved - the referenced face, hairstyle, wardrobe and body identity remain consistent; the source picture's white, gray, studio, seamless or cutout background is excluded and must not transfer.`;
+    if (reference.role === "character") return `${subject} (appears in ${appears}): identity only - preserve face, hairstyle, wardrobe and body proportions; never copy the reference background or sheet layout.`;
     return `${subject} (appears in ${appears}): fully_preserved - the referenced shape, material, color and placement remain consistent inside the active scene.`;
   }).join("\n");
 }
@@ -113,7 +113,7 @@ export function buildH3VideoPrompt(input: {
   ].filter(Boolean).join(" ");  const detailed: string[] = [
     `Follow this selected visual style consistently across every shot: ${stylePrompt}`,
     "Preserve natural adult faces, coherent anatomy and stable wardrobe within the selected style. Reference images are identity, environment and prop anchors only; they are never literal first frames or reusable compositions.",
-    `This generation task uses ${shots.length} consecutive shots totaling ${totalDuration.toFixed(2)} seconds and must stay within 5-12 seconds. Keep screen direction, scene geography, lighting, character identity and wardrobe continuous across the sequence. Each shot must begin from a distinct camera angle and visible action; do not repeat the previous shot's framing, pose or opening composition. Use motivated cuts or a short continuous camera move rather than an unrelated hard splice.`,
+    `This generation task uses ${shots.length} consecutive shots totaling ${totalDuration.toFixed(2)} seconds and must stay within 5-8 seconds. Keep screen direction, scene geography, lighting, character identity and wardrobe continuous across the sequence. Each shot must begin from a distinct camera angle and visible action; do not repeat the previous shot's framing, pose or opening composition. Use motivated cuts or a short continuous camera move rather than an unrelated hard splice.`,
   ];
   let cursor = 0;
   shots.forEach((shot, index) => {
@@ -130,8 +130,7 @@ export function buildH3VideoPrompt(input: {
       index > 0 ? "Match the previous shot's screen direction, light direction and character positions so the transition feels like one continuous dramatic sequence." : "",
     ].filter(Boolean).join("\n"));
   });
-  detailed.push("Use only the referenced character identity; never copy a white, gray, blank, studio, seamless or isolated cutout background from a character picture.");
-  detailed.push("If a character reference contains multiple views, panels, a turnaround sheet, a contact sheet or a collage, use it only as identity evidence. Do not copy the sheet layout, grid, panel borders, duplicated faces or any rectangular patch into the video.");
+  detailed.push("Reference images are identity, environment and prop anchors only; do not copy a character reference sheet's studio background, panel layout, duplicated views or rectangular patch. Camera framing and shot composition come from this shot prompt.");
   detailed.push("Content safety policy: convey violence through off-screen action, reaction shots, shadow, dust, smoke or aftermath. Never depict explicit gore, blood spray, dismemberment, torture close-ups or corpse close-ups.");
   const locationNames = [...new Set(shots.map(shot => plan.locations.find(item => item.key === shot.locationKey)?.name).filter(Boolean))];
   const soundscape = `Natural diegetic room tone matching ${locationNames.join(" and ") || "the referenced scenes"}, fabric movement and subtle action foley across the full sequence. Dialogue remains synchronized to the speaker and shot in which it occurs. No extra narrator, no unrelated voices and no audience noise.`;
