@@ -126,18 +126,19 @@ function invokeBunCommand([string[]]$arguments, [string]$label) {
   $stderr = Join-Path $logDirectory "$label-$launcherStamp.err.log"
   if ($notifyIcon) { $notifyIcon.Text = "SoloDrama 正在准备运行环境" }
   writeLauncherLog "开始 $label"
-  $process = Start-Process -FilePath $script:bunPath -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
-  while (-not $process.WaitForExit(250)) {
-    [System.Windows.Forms.Application]::DoEvents()
+  Push-Location $projectRoot
+  try {
+    & $script:bunPath @arguments 1> $stdout 2> $stderr
+    $exitCode = $LASTEXITCODE
+  } finally {
+    Pop-Location
   }
-  $process.WaitForExit()
-  $process.Refresh()
-  if ($process.ExitCode -ne 0) {
+  writeLauncherLog "$label 退出码=$exitCode"
+  if ($exitCode -ne 0) {
     throw "$label 失败。日志：$stdout`n$stderr"
   }
   writeLauncherLog "完成 $label"
 }
-
 function startServer([int]$port) {
   $stdout = Join-Path $logDirectory "server-$launcherStamp.out.log"
   $stderr = Join-Path $logDirectory "server-$launcherStamp.err.log"
