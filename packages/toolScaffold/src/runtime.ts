@@ -145,6 +145,7 @@ export interface MediaTaskHandle {
 
 export interface MediaContext {
   listModels(): Promise<MediaModel[]>;
+  getDefaultModel?(type: "image" | "video" | "audio"): Promise<{ providerId: string; modelId: string } | null>;
   generateImage(request: MediaGenerationRequest, signal?: AbortSignal): Promise<GeneratedMedia[]>;
   generateVideo(request: MediaGenerationRequest, signal?: AbortSignal): Promise<GeneratedMedia[]>;
   generateAudio(request: MediaGenerationRequest, signal?: AbortSignal): Promise<GeneratedMedia[]>;

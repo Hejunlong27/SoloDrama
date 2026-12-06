@@ -35,7 +35,14 @@ export default async function initializeExt(targetDirectory: string, sourceDirec
         if (previous === source) continue;
         let version: string;
         try { version = parseExt(previous, name).version; }
-        catch { continue; }
+        catch {
+          // ACT: 旧 ToonFlow 内置包使用不同元数据前缀；仅当文件仍与上次内置哈希一致时才迁移。
+          if (state[name]?.hash !== Bun.hash(previous).toString(16)) continue;
+          await writeWorkspaceFile(path, source, false);
+          state[name] = { hash: Bun.hash(source).toString(16), revision };
+          await writeAtomic(statePath, JSON.stringify(state), { mode: 0o600 });
+          continue;
+        }
         let newer = false;
         try { requireNewerVersion(version, incoming.version, name); newer = true; }
         catch (error) { if ((error as { status?: number }).status !== 409) throw error; }

@@ -13,14 +13,16 @@ export function getRuntimePlatform() {
   const mobile = runtimeHost === "mobile";
   const desktopSystem = process.platform === "win32" || process.platform === "darwin";
   const nativeDevelopment = desktopSystem && development;
+  // ACT: 本地启动器使用生产构建，NODE_ENV 会在打包时折叠，必须用运行时标志声明本机宿主。
+  const localServer = desktopSystem && process.env.SOLODRAMA_LOCAL_SERVER === "1";
   // local 表示本机任意工作目录能力，不代替请求授权。
-  const local = desktop || nativeDevelopment;
+  const local = desktop || nativeDevelopment || localServer;
 
   return {
     os, development, desktop, mobile, local,
-    nativeDevelopment,
-    browserSupported: desktop || development,
-    // 独立 Linux 服务仍保留服务器工作区边界；桌面宿主始终限制 Host。
-    requiresLocalHost: desktop || nativeDevelopment,
+    nativeDevelopment, localServer,
+    browserSupported: desktop || development || localServer,
+    // 独立 Linux 服务仍保留服务器工作区边界；桌面宿主和本机启动器始终限制 Host。
+    requiresLocalHost: desktop || nativeDevelopment || localServer,
   };
 }

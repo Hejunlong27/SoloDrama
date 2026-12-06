@@ -42,6 +42,7 @@ export const generationJobSchema = z.object({
   kind: z.enum(["storyboard", "shotImage", "blocking", "characterReference", "locationReference", "propReference", "voice", "voiceDesign", "music", "sfx"]),
   mediaType: mediaType,
   targetId: id,
+  variantId: id.optional(),
   providerId: z.string().max(96),
   modelId: z.string().max(256),
   status,
@@ -153,6 +154,16 @@ export const episodeSchema = z.object({
 
 export const referenceImageSchema = z.object({ id, assetId: id, kind: z.string().max(80).default("reference"), confirmed: z.boolean().default(false) });
 
+export const productionVariantSchema = z.object({
+  id,
+  name: z.string().min(1).max(160),
+  prompt: z.string().max(40000).default(""),
+  assetId: id.optional(),
+  confirmed: z.boolean().default(false),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
 export const characterSchema = z.object({
   id,
   name: z.string().min(1).max(200),
@@ -163,6 +174,8 @@ export const characterSchema = z.object({
   age: z.string().max(80).default(""),
   clothingVersions: z.array(z.object({ id, name: z.string().max(160), description: z.string().max(10000).default(""), assetIds: z.array(id).default([]), confirmed: z.boolean().default(false) })).default([]),
   visualProfile: z.object({ face: z.string().max(10000).default(""), hair: z.string().max(10000).default(""), body: z.string().max(10000).default(""), style: z.string().max(10000).default("") }).default({ face: "", hair: "", body: "", style: "" }),
+  masterImageAssetId: id.optional(),
+  variants: z.array(productionVariantSchema).optional(),
   referenceImages: z.array(referenceImageSchema).default([]),
   voice: z.object({ providerId: z.string().max(96).optional(), voiceId: z.string().max(256).optional(), speed: z.number().optional(), language: z.string().max(64).optional(), designPrompt: z.string().max(10000).optional(), previewText: z.string().max(10000).optional(), previewAssetId: id.optional(), emotion: z.string().max(256).optional(), instructions: z.string().max(10000).optional() }).default({}),
   relationships: z.array(z.object({ characterId: id, label: z.string().max(160), description: z.string().max(10000).default("") })).default([]),
@@ -181,6 +194,8 @@ export const locationSchema = z.object({
   colorPalette: z.string().max(10000).default(""),
   timeOfDay: z.string().max(200).default(""),
   atmosphere: z.string().max(10000).default(""),
+  masterImageAssetId: id.optional(),
+  variants: z.array(productionVariantSchema).optional(),
   referenceImages: z.array(referenceImageSchema).default([]),
   propIds: z.array(id).default([]),
   confirmed: z.boolean().default(false),
@@ -193,6 +208,8 @@ export const propSchema = z.object({
   id,
   name: z.string().min(1).max(200),
   description: z.string().max(20000).default(""),
+  masterImageAssetId: id.optional(),
+  variants: z.array(productionVariantSchema).optional(),
   referenceImages: z.array(referenceImageSchema).default([]),
   confirmed: z.boolean().default(false),
   revision: z.number().int().nonnegative().default(0),

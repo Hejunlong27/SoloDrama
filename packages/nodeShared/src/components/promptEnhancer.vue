@@ -120,7 +120,7 @@ async function loadModels() {
 }
 
 async function loadSkills() {
-  if (skills.value.length || loadingSkills.value) return;
+  if (loadingSkills.value) return;
   loadingSkills.value = true;
   try {
     const data = await requestJson<SkillItem[]>("/api/skills/get");

@@ -46,6 +46,19 @@
             <div :id="`${reasoningId}Hint`" class="reasoningHint">默认由模型决定</div>
           </div>
         </el-form-item>
+        <template v-if="showMediaDefaults">
+          <el-form-item label="默认生图模型">
+            <el-select :modelValue="mediaDefaultValue('image')" filterable clearable :loading="loadingMediaModels" :disabled="disabled" :teleported="false" placeholder="跟随模型列表顺序" noDataText="请先在媒体模型设置中添加图片模型" aria-label="默认生图模型" @update:modelValue="setMediaDefault('image', $event)">
+              <el-option v-for="model in imageMediaModels" :key="mediaModelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="mediaModelKey(model)" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="默认视频模型">
+            <el-select :modelValue="mediaDefaultValue('video')" filterable clearable :loading="loadingMediaModels" :disabled="disabled" :teleported="false" placeholder="跟随模型列表顺序" noDataText="请先在媒体模型设置中添加视频模型" aria-label="默认视频模型" @update:modelValue="setMediaDefault('video', $event)">
+              <el-option v-for="model in videoMediaModels" :key="mediaModelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="mediaModelKey(model)" />
+            </el-select>
+          </el-form-item>
+          <p class="mediaDefaultsHint">Agent 未指定模型时优先使用这里的选择。</p>
+        </template>
       </el-form>
     </el-popover>
   </div>
@@ -55,18 +68,51 @@
 import { computed, ref, useId, watch } from "vue";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import { modelIcon } from "@solodrama/model-icons";
-import { useNodeModelSelection } from "@solodrama/nodes-scaffold/nodeAi";
+import { readNodeModels, useNodeModelSelection, type NodeMediaModel } from "@solodrama/nodes-scaffold/nodeAi";
 import modelLabel from "@solodrama/node-shared/modelLabel";
 import type { ThinkingLevel } from "@solodrama/server/modelReasoning";
-import { modelChoices, refreshModelChoices } from "@/stores/settings";
+import { modelChoices, refreshModelChoices, settings } from "@/stores/settings";
 
 const selectedModel = defineModel<string>({ default: "" });
 const reasoningEffort = defineModel<string>("reasoningEffort", { default: "" });
-const props = withDefaults(defineProps<{ active?: boolean; disabled?: boolean }>(), { active: true, disabled: false });
+const props = withDefaults(defineProps<{ active?: boolean; disabled?: boolean; showMediaDefaults?: boolean }>(), { active: true, disabled: false, showMediaDefaults: false });
 const visible = ref(false);
 const reasoningId = useId();
 const reasoningLabels: Record<ThinkingLevel, string> = { off: "关闭", minimal: "最小", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最高" };
 const selectedModelChoice = useNodeModelSelection(modelChoices, selectedModel);
+const mediaModels = ref<NodeMediaModel[]>([]);
+const loadingMediaModels = ref(false);
+const imageMediaModels = computed(() => mediaModels.value.filter(model => model.type === "image"));
+const videoMediaModels = computed(() => mediaModels.value.filter(model => model.type === "video"));
+function mediaModelKey(model: Pick<NodeMediaModel, "providerId" | "modelId">) {
+  return JSON.stringify([model.providerId, model.modelId]);
+}
+function mediaDefaultValue(type: "image" | "video") {
+  const defaults = settings.value.agentMediaModels;
+  const value = defaults && typeof defaults === "object" && !Array.isArray(defaults) ? (defaults as Record<string, unknown>)[type] : undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  const { providerId, modelId } = value as Record<string, unknown>;
+  return typeof providerId === "string" && typeof modelId === "string" ? JSON.stringify([providerId, modelId]) : "";
+}
+function setMediaDefault(type: "image" | "video", key: string) {
+  const current = settings.value.agentMediaModels;
+  const next = current && typeof current === "object" && !Array.isArray(current) ? { ...(current as Record<string, unknown>) } : {};
+  try {
+    const parsed = JSON.parse(key) as unknown;
+    if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(item => typeof item === "string")) next[type] = { providerId: parsed[0], modelId: parsed[1] };
+    else delete next[type];
+  } catch {
+    delete next[type];
+  }
+  settings.value = { ...settings.value, agentMediaModels: next };
+}
+async function loadMediaModels() {
+  if (loadingMediaModels.value) return;
+  loadingMediaModels.value = true;
+  try { mediaModels.value = await readNodeModels<NodeMediaModel>("media"); }
+  catch { /* ACT: 媒体模型读取失败不阻止文本模型选择，具体错误由媒体设置页展示。 */ }
+  finally { loadingMediaModels.value = false; }
+}
 const modelGroups = computed(() => {
   const groups = new Map<string, { id: string; label: string; models: Array<(typeof modelChoices.value)[number]> }>();
   for (const model of modelChoices.value) {
@@ -87,7 +133,7 @@ watch([() => selectedModelChoice.value?.reasoningLevels, reasoningEffort], ([lev
   if (levels && effort && !levels.includes(effort as ThinkingLevel)) reasoningEffort.value = "";
 }, { immediate: true, flush: "post" });
 watch(() => !props.active || props.disabled, close => { if (close) visible.value = false; });
-watch(visible, value => { if (value) void refreshModelChoices().catch(() => {}); });
+watch(visible, value => { if (value) { void refreshModelChoices().catch(() => {}); if (props.showMediaDefaults) void loadMediaModels(); } });
 </script>
 
 <style lang="scss">
@@ -154,6 +200,7 @@ watch(visible, value => { if (value) void refreshModelChoices().catch(() => {});
           }
         }
       }
+      .mediaDefaultsHint { margin: -8px 0 16px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 18px; }
       .reasoningSettings {
         width: 100%;
 

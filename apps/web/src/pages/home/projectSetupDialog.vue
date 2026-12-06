@@ -139,10 +139,11 @@ watch(visible, value => {
     ttsVoice.value = "default";
     ttsSpeed.value = 1;
   }
-  if (!skills.value.length) void loadSkills();
+  void loadSkills();
 }, { immediate: true });
 
 async function loadSkills() {
+  if (loadingSkills.value) return;
   loadingSkills.value = true;
   try {
     const { data } = await axios.get<{ code: number; data: typeof skills.value; message?: string }>("/api/skills/get", { headers: { "x-solodrama-workspace": "1" } });

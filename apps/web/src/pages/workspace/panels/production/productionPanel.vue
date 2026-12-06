@@ -66,6 +66,7 @@
             @confirm="confirmEntity"
             @voiceDesign="openVoiceDesigner"
             @generateReference="generateDesignerReference"
+            @generateVariant="generateDesignerVariant"
             @attachReference="attachDesignerReference"
             @sendToCanvas="sendAssetToCanvas"
             @queryImpact="showImpact" />
@@ -423,6 +424,16 @@ async function generateDesignerReference(kind: "character" | "location" | "prop"
   const targetType = kind === "character" ? "characterReference" : kind === "location" ? "locationReference" : "propReference";
   await generateReference(targetType, id, modelKeyValue);
 }
+async function generateDesignerVariant(kind: "character" | "location" | "prop", id: string, variantId: string, modelKeyValue?: string) {
+  const entity = kind === "character" ? document.value?.characters.find(item => item.id === id)
+    : kind === "location" ? document.value?.locations.find(item => item.id === id)
+      : document.value?.props.find(item => item.id === id);
+  const variant = entity?.variants?.find(item => item.id === variantId);
+  if (!entity?.masterImageAssetId && !entity?.referenceImages.length) return ElMessage.warning("请先把一张参考图设为主图");
+  if (!variant?.prompt.trim()) return ElMessage.warning("请先填写变体提示词");
+  const targetType = kind === "character" ? "characterReference" : kind === "location" ? "locationReference" : "propReference";
+  await generateReference(targetType, id, modelKeyValue, { variantId, prompt: variant.prompt.trim() });
+}
 async function sendAssetToCanvas(assetId: string) {
   const asset = document.value?.assets.find(item => item.id === assetId);
   if (!asset || !props.publishAssetToCanvas) return ElMessage.warning("当前素材无法送入画布");
@@ -689,10 +700,10 @@ async function generateVoiceDesign(payload: Record<string, unknown>) {
   const { providerId: _providerId, modelId: _modelId, ...extra } = payload;
   await startGeneration("voiceDesign", voiceDesignerCharacterId.value, "audio", model, extra);
 }
-async function generateReference(targetType: "characterReference" | "locationReference" | "propReference", targetId: string, modelKeyValue?: string) {
+async function generateReference(targetType: "characterReference" | "locationReference" | "propReference", targetId: string, modelKeyValue?: string, extra: Record<string, unknown> = {}) {
   const model = pickModel(imageModels.value, modelKeyValue ?? defaultModelKey("image")) ?? defaultMediaModel("image");
   if (!model) return ElMessage.warning("请先配置图片生成模型");
-  await startGeneration(targetType, targetId, "image", model);
+  await startGeneration(targetType, targetId, "image", model, extra);
 }
 
 

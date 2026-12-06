@@ -164,6 +164,15 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
     executeFfmpeg: (request, emit, signal) => { requireWorkspace(); return executeWorkspaceFfmpeg(cwd, request, emit, signal); },
     media: workspaceAvailable ? {
       listModels: listMediaModels,
+      async getDefaultModel(type) {
+        const config = conf.get("settings.agentMediaModels", {});
+        const value = config && typeof config === "object" && !Array.isArray(config)
+          ? (config as Record<string, unknown>)[type] : undefined;
+        if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+        const { providerId, modelId } = value as Record<string, unknown>;
+        return typeof providerId === "string" && providerId && typeof modelId === "string" && modelId
+          ? { providerId, modelId } : null;
+      },
       generateImage: (request, signal) => generate("image", request, signal),
       generateVideo: (request, signal) => generate("video", request, signal),
       generateAudio: (request, signal) => generate("audio", request, signal),

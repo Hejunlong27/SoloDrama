@@ -14,6 +14,7 @@ import { createWorkspaceFfmpeg } from "@/utils/ffmpeg";
 export type ProductionGenerationInput = {
   targetType: "shot" | "storyboard" | "shotImage" | "blocking" | "characterReference" | "locationReference" | "propReference" | "voice" | "voiceDesign" | "music" | "sfx";
   targetId: string;
+  variantId?: string;
   mediaType: "image" | "video" | "audio";
   providerId: string;
   modelId: string;
@@ -56,6 +57,18 @@ function locateShot(document: ProductionDocument, shotId: string) {
   return allShots(document).find(item => item.id === shotId);
 }
 
+function variantEntity(document: ProductionDocument, input: ProductionGenerationInput) {
+  if (input.targetType === "characterReference") return document.characters.find(item => item.id === input.targetId);
+  if (input.targetType === "locationReference") return document.locations.find(item => item.id === input.targetId);
+  if (input.targetType === "propReference") return document.props.find(item => item.id === input.targetId);
+  return undefined;
+}
+
+function targetVariant(document: ProductionDocument, input: ProductionGenerationInput) {
+  if (!input.variantId) return undefined;
+  return variantEntity(document, input)?.variants?.find(item => item.id === input.variantId);
+}
+
 function referenceAssets(document: ProductionDocument, ids: string[]) {
   return ids.flatMap(id => {
     const asset = document.assets.find(item => item.id === id);
@@ -77,6 +90,10 @@ function shotReferenceAssets(document: ProductionDocument, shot: ProductionShot)
 }
 function promptFor(document: ProductionDocument, input: ProductionGenerationInput) {
   if (input.prompt?.trim()) return input.prompt.trim();
+  if (input.variantId) {
+    const variant = targetVariant(document, input) ?? invalid("资产变体不存在", 404);
+    if (variant.prompt.trim()) return variant.prompt.trim();
+  }
   if (["shot", "storyboard", "shotImage", "blocking", "voice"].includes(input.targetType)) {
     const shot = locateShot(document, input.targetId) ?? invalid("镜头不存在", 404);
     if (input.targetType === "voice") return shot.dialogue.trim() || invalid("镜头没有可配音的对白");
@@ -116,7 +133,11 @@ function promptFor(document: ProductionDocument, input: ProductionGenerationInpu
 }
 
 function generationRequest(document: ProductionDocument, input: ProductionGenerationInput, prompt: string) {
+  const variant = targetVariant(document, input);
+  const entity = variantEntity(document, input);
+  const masterAssetId = variant ? entity?.masterImageAssetId ?? entity?.referenceImages[0]?.assetId : undefined;
   const explicit = referenceAssets(document, [
+    ...(masterAssetId ? [masterAssetId] : []),
     ...(input.referenceAssetIds ?? []),
     ...(input.firstFrameAssetId ? [input.firstFrameAssetId] : []),
     ...(input.lastFrameAssetId ? [input.lastFrameAssetId] : []),
@@ -212,6 +233,7 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
   if (["characterReference", "voiceDesign"].includes(input.targetType) && !document.characters.some(item => item.id === input.targetId)) invalid("角色不存在", 404);
   if (input.targetType === "locationReference" && !document.locations.some(item => item.id === input.targetId)) invalid("场景不存在", 404);
   if (input.targetType === "propReference" && !document.props.some(item => item.id === input.targetId)) invalid("道具不存在", 404);
+  if (input.variantId && !targetVariant(document, input)) invalid("资产变体不存在", 404);
   if (input.targetType === "shot") {
     const numbering = Math.max(0, ...shot!.takes.map(item => item.number)) + 1;
     const take: ShotTake = {
@@ -233,6 +255,7 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
   } else {
     const job: ProductionGenerationJob = {
       id: itemId, taskId, kind: input.targetType, mediaType: input.mediaType, targetId: input.targetId,
+      ...(input.variantId ? { variantId: input.variantId } : {}),
       providerId: input.providerId, modelId: input.modelId, status: "generating", createdAt: Date.now(), updatedAt: Date.now(),
     };
     await mutateProduction(cwd, expectedRevision, "generation:start", latest => { latest.generationJobs.push(job); });
@@ -313,21 +336,22 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
         delete job.error;
         if (job.targetId && ["characterReference", "locationReference", "propReference"].includes(job.kind)) {
           const reference = { id: randomUUID(), assetId: assets[0]!.id, kind: job.kind.replace("Reference", ""), confirmed: false };
-          if (job.kind === "characterReference") {
-            const character = latest.characters.find(item => item.id === job.targetId);
-            if (character && !character.referenceImages.some(item => item.assetId === reference.assetId)) {
-              character.referenceImages.push(reference); character.revision += 1; character.updatedAt = Date.now();
+          const entity = job.kind === "characterReference" ? latest.characters.find(item => item.id === job.targetId)
+            : job.kind === "locationReference" ? latest.locations.find(item => item.id === job.targetId)
+              : latest.props.find(item => item.id === job.targetId);
+          if (entity && job.variantId) {
+            const variant = entity.variants?.find(item => item.id === job.variantId);
+            if (variant) {
+              variant.assetId = reference.assetId;
+              variant.updatedAt = Date.now();
+              entity.revision += 1;
+              entity.updatedAt = Date.now();
             }
-          } else if (job.kind === "locationReference") {
-            const location = latest.locations.find(item => item.id === job.targetId);
-            if (location && !location.referenceImages.some(item => item.assetId === reference.assetId)) {
-              location.referenceImages.push(reference); location.revision += 1; location.updatedAt = Date.now();
-            }
-          } else {
-            const prop = latest.props.find(item => item.id === job.targetId);
-            if (prop && !prop.referenceImages.some(item => item.assetId === reference.assetId)) {
-              prop.referenceImages.push(reference); prop.revision += 1; prop.updatedAt = Date.now();
-            }
+          } else if (entity && !entity.referenceImages.some(item => item.assetId === reference.assetId)) {
+            entity.referenceImages.push(reference);
+            entity.masterImageAssetId ??= reference.assetId;
+            entity.revision += 1;
+            entity.updatedAt = Date.now();
           }
         }
         if (job.targetId && ["storyboard", "shotImage", "blocking"].includes(job.kind)) {
@@ -423,6 +447,7 @@ export async function attachReference(cwd: string, expectedRevision: number, inp
       reference = { id: randomUUID(), assetId: input.assetId, kind: input.kind ?? "reference", confirmed: input.confirmed === true };
       item.referenceImages.push(reference);
     } else if (input.confirmed === true) reference.confirmed = true;
+    item.masterImageAssetId ??= input.assetId;
     item.updatedAt = Date.now();
     item.revision += 1;
   });

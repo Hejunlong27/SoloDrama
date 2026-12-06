@@ -7,7 +7,7 @@ import u from "@/utils";
 export default Router().post("/", validateFields({
   directory: z.string().min(1).max(4096), expectedRevision: z.number().int().min(0),
   targetType: z.enum(["shot", "storyboard", "shotImage", "blocking", "characterReference", "locationReference", "propReference", "voice", "voiceDesign", "music", "sfx"]),
-  targetId: z.uuid(), mediaType: z.enum(["image", "video", "audio"]),
+  targetId: z.uuid(), variantId: z.uuid().optional(), mediaType: z.enum(["image", "video", "audio"]),
   providerId: z.string().min(1).max(96), modelId: z.string().min(1).max(256),
   prompt: z.string().max(100000).optional(), negativePrompt: z.string().max(100000).optional(),
   referenceAssetIds: z.array(z.uuid()).max(64).optional(), firstFrameAssetId: z.uuid().optional(), lastFrameAssetId: z.uuid().optional(),

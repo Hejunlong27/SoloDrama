@@ -200,26 +200,48 @@ async function imageUrls(context: Context, request: ImageRequest | VideoRequest)
 }
 
 function imagePayload(request: ImageRequest, images: string[]): Record<string, unknown> {
+  const ratio = [request.size, request.ratio]
+    .map(value => value?.trim() ?? "")
+    .find(value => /^\d+:\d+$/.test(value));
   return {
     model: request.model,
     prompt: request.prompt,
     images,
-    ...(request.size ? { size: request.size } : {}),
-    ...(request.ratio ? { aspect_ratio: request.ratio } : {}),
+    size: ratio || "auto",
     ...(request.quality ? { quality: request.quality } : {}),
     ...(request.outputFormat ? { output_format: request.outputFormat } : {}),
     n: Number.isSafeInteger(request.n) && request.n! > 0 ? request.n : 1,
   };
 }
 
+const videoResolutions = ["480p", "608p", "768p", "896p", "1088p", "1280p", "1440p"];
+const videoResolutionAliases: Record<string, string> = { "720p": "768p", "1080p": "1088p", "2k": "1440p", "4k": "1440p" };
+
+function videoResolution(value: string | undefined): string | undefined {
+  const normalized = value?.trim().toLowerCase();
+  if (!normalized) return undefined;
+  return videoResolutions.includes(normalized) ? normalized : videoResolutionAliases[normalized] ?? videoResolutionAliases[`${normalized}p`] ?? "1088p";
+}
+
+function videoRatio(value: string | undefined): "16:9" | "9:16" | undefined {
+  const normalized = value?.trim().toLowerCase();
+  if (!normalized || normalized === "adaptive") return "9:16";
+  if (normalized === "16:9" || normalized === "9:16") return normalized;
+  const match = /^(\d+):(\d+)$/.exec(normalized);
+  if (!match) return "9:16";
+  return Number(match[2]) >= Number(match[1]) ? "9:16" : "16:9";
+}
+
 function videoPayload(request: VideoRequest, images: string[]): Record<string, unknown> {
+  const resolution = videoResolution(request.resolution);
+  const ratio = videoRatio(request.ratio);
   return {
     model: request.model,
     prompt: request.prompt,
     images,
     ...(request.duration !== undefined ? { duration: request.duration } : {}),
-    ...(request.resolution ? { resolution: request.resolution } : {}),
-    ...(request.ratio ? { aspect_ratio: request.ratio } : {}),
+    ...(resolution ? { resolution } : {}),
+    ...(ratio ? { aspect_ratio: ratio } : {}),
     ...(request.generateAudio !== undefined ? { generate_audio: request.generateAudio } : {}),
   };
 }
@@ -379,9 +401,9 @@ async function generate(context: Context, request: ImageRequest | VideoRequest, 
 export default {
   id: "solodramaZhenzhen",
   label: "真真 AI",
-  version: "1.0.0",
+  version: "1.0.1",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3QgeD0iNCIgeT0iNCIgd2lkdGg9IjU2IiBoZWlnaHQ9IjU2IiByeD0iMTQiIGZpbGw9IiMxMDE3MjgiLz48cGF0aCBkPSJNMTggMjJoMjh2MjBIMTh6IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZjg2NjQiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjMyIiBjeT0iMzIiIHI9IjYiIGZpbGw9IiM1M2RjYzQiLz48L3N2Zz4=",
-  readme: "真真 AI 先调用 estimate，再核对模型设置中的单任务 CNY 上限；报价缺失或超过上限都不会提交。Muse Video 按公开异步视频协议处理；MiniMax H3 ComfyUI Max 按图片参考顺序传入 images。任务接单后保存 taskId，取消只停止本地等待，重新打开节点可通过 taskId 继续查询。",
+  readme: "真真 AI 先调用 estimate，再核对模型设置中的单任务 CNY 上限；报价缺失或超过上限都不会提交。视频参数会按上游要求归一化为 16:9/9:16 和 480p–1440p 的合法分辨率；MiniMax H3 ComfyUI Max 按图片参考顺序传入 images。任务接单后保存 taskId，取消只停止本地等待，重新打开节点可通过 taskId 继续查询。",
   rules,
   models: [
     {
@@ -399,8 +421,8 @@ export default {
       type: "video",
       mode: ["text", "singleImage"],
       audio: true,
-      imageRatios: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
-      durationResolutionMap: [{ duration: [2, 3, 4, 5, 6, 7, 8, 9, 10], resolution: ["720P", "1080P", "1088P"] }],
+      imageRatios: ["16:9", "9:16"],
+      durationResolutionMap: [{ duration: [2, 3, 4, 5, 6, 7, 8, 9, 10], resolution: ["480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"] }],
       rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 0, props: { min: 0, max: 10000, step: 0.01 } }],
     },
     {
@@ -409,8 +431,8 @@ export default {
       type: "video",
       mode: ["text", "singleImage", ["imageReference:6"]],
       audio: true,
-      imageRatios: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
-      durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], resolution: ["480P", "768P", "1080P", "1088P", "2K", "4K"] }],
+      imageRatios: ["16:9", "9:16"],
+      durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], resolution: ["480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"] }],
       rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 0, props: { min: 0, max: 10000, step: 0.01 } }],
     },
   ] satisfies ProviderModel[],

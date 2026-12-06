@@ -289,12 +289,14 @@ const plugin: ToolPlugin = {
         return selected;
       }
       const project = await readSoloDramaProject(context);
-      const defaultModel = project?.generationModels?.[type];
-      if (defaultModel) {
-        const selected = models.find(model => model.providerId === defaultModel.providerId && model.modelId === defaultModel.modelId);
+      const projectModel = project?.generationModels?.[type];
+      if (projectModel) {
+        const selected = models.find(model => model.providerId === projectModel.providerId && model.modelId === projectModel.modelId);
         if (selected) return selected;
       }
-      return models[0]!;
+      const preferred = await context.media.getDefaultModel?.(type);
+      const configured = preferred && models.find(model => model.providerId === preferred.providerId && model.modelId === preferred.modelId);
+      return configured ?? models[0]!;
     }
     async function imageReference(path: string) {
       const absolute = await context.resolvePath(path, true);
