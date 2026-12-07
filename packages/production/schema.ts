@@ -346,6 +346,16 @@ export const productionDocumentSchema = z.object({
   generationJobs: z.array(generationJobSchema).default([]),
   storyboardSheets: z.array(storyboardSheetSchema).default([]),
   episodeVideoJobs: z.array(episodeVideoJobSchema).default([]),
+  creationContext: z.object({
+    source: z.enum(["solodramaPack", "manual"]).default("manual"),
+    packSpec: z.string().max(80).optional(),
+    title: z.string().max(200).optional(),
+    slug: z.string().max(200).optional(),
+    styleLock: z.string().max(20000).default(""),
+    negativePrompt: z.string().max(20000).default(""),
+    delivery: z.record(z.string(), z.json()).default({}),
+    importedAt: timestamp.optional(),
+  }).optional(),
   timeline: z.array(timelineItemSchema).default([]),
   output: z.object({
     aspectRatio: z.enum(["9:16", "16:9", "1:1"]).default("9:16"),
@@ -384,6 +394,7 @@ export type ProductionShot = z.infer<typeof shotSchema>;
 export type ProductionScene = z.infer<typeof sceneSchema>;
 export type ProductionEpisode = z.infer<typeof episodeSchema>;
 export type ProductionCharacter = z.infer<typeof characterSchema>;
+export type ProductionVariant = z.infer<typeof productionVariantSchema>;
 export type ProductionLocation = z.infer<typeof locationSchema>;
 export type ProductionProp = z.infer<typeof propSchema>;
 export type ProductionTimelineItem = z.infer<typeof timelineItemSchema>;

@@ -311,6 +311,7 @@ def run(source: Path, output: Path, layout_path: Path | None, pack_path: Path | 
     release_dir = source / stages["release"]
     catalog, assets = load_asset_catalog(pack)
     episodes = load_episodes(pack)
+    pack_metadata = read_json(pack / "pack.json", {}) if pack else {}
     state = BuildState()
 
     if not dry_run:
@@ -350,6 +351,7 @@ def run(source: Path, output: Path, layout_path: Path | None, pack_path: Path | 
     # Build one image node per referenced asset variant. Reuse the first matching file.
     asset_nodes: dict[tuple[str, str], str] = {}
     asset_paths: dict[tuple[str, str], Path] = {}
+    asset_output_paths: dict[tuple[str, str], str] = {}
     for item in assets:
         variants = item.get("variants") if isinstance(item.get("variants"), list) else [{"code": ""}]
         for variant in variants:
@@ -370,13 +372,41 @@ def run(source: Path, output: Path, layout_path: Path | None, pack_path: Path | 
             relative = destination.relative_to(output).as_posix()
         else:
             relative = path.relative_to(source).as_posix()
+        asset_output_paths[key] = relative
         state.nodes.append(image_node(node_id, label, relative, {"x": 430, "y": state.next_y()}))
         asset_nodes[key] = node_id
         state.report["assetImages"] += 1
 
+    manifest_assets = []
+    for item in assets:
+        variants = item.get("variants") if isinstance(item.get("variants"), list) else [{"code": ""}]
+        manifest_variants = []
+        for variant in variants:
+            if not isinstance(variant, dict):
+                continue
+            code = str(variant.get("code", ""))
+            manifest_variants.append({
+                "code": code,
+                "label": str(variant.get("label") or code or "主卡"),
+                "kind": str(variant.get("kind") or "base"),
+                "prompt": str(variant.get("prompt") or ""),
+                "aspect": str(variant.get("aspect") or ""),
+                "path": asset_output_paths.get((str(item.get("id", "")).upper(), code), ""),
+            })
+        manifest_assets.append({
+            "id": str(item.get("id") or ""),
+            "kind": str(item.get("kind") or ""),
+            "name": str(item.get("name") or ""),
+            "role": str(item.get("role") or ""),
+            "anchors": item.get("anchors") if isinstance(item.get("anchors"), list) else [],
+            "variants": manifest_variants,
+        })
+
     # Episode shots: text node, board image node, video-generation prompt node, final video node.
+    manifest_episodes = []
     for ep_index, episode in enumerate(episodes):
         ep_key = f"ep{int(episode.get('episode', ep_index + 1)):02d}"
+        manifest_shots = []
         for shot_index, shot in enumerate(episode.get("shots") or []):
             if not isinstance(shot, dict):
                 continue
@@ -399,6 +429,20 @@ def run(source: Path, output: Path, layout_path: Path | None, pack_path: Path | 
             state.edges.append(edge(f"edge_{token}_prompt", text_id, generation_id, "text", "in"))
             state.report["shots"] += 1
             state.report["generationNodes"] += 1
+            manifest_shot = {
+                "id": shot_id,
+                "duration": duration,
+                "ratio": ratio,
+                "shotsWithin": shot.get("shots_within"),
+                "cast": shot.get("cast") if isinstance(shot.get("cast"), list) else [],
+                "boardPrompt": str(shot.get("board_prompt") or ""),
+                "videoPrompt": prompt,
+                "dialogue": shot.get("dialogue") if isinstance(shot.get("dialogue"), list) else [],
+                "notes": str(shot.get("notes") or ""),
+                "boardPath": "",
+                "videoPath": "",
+            }
+            manifest_shots.append(manifest_shot)
 
             board = find_board(asset_dir, ep_key, shot_id)
             if board:
@@ -413,6 +457,7 @@ def run(source: Path, output: Path, layout_path: Path | None, pack_path: Path | 
                 # Board is Picture 1 and must be first.
                 state.edges.append(edge(f"edge_{token}_board", board_id, generation_id, "image", "in"))
                 state.report["boards"] += 1
+                manifest_shot["boardPath"] = board_relative
             else:
                 state.report["missing"].append({"kind": "board-image", "episode": ep_key, "shot": shot_id})
 
@@ -440,6 +485,13 @@ def run(source: Path, output: Path, layout_path: Path | None, pack_path: Path | 
                     video_relative = final_video.relative_to(source).as_posix()
                 state.nodes.append(video_node(video_id, f"{ep_key} · {shot_id} · 成片", video_relative, {"x": 1640, "y": y}))
                 state.report["videos"] += 1
+                manifest_shot["videoPath"] = video_relative
+        manifest_episodes.append({
+            "episode": int(episode.get("episode", ep_index + 1)),
+            "title": str(episode.get("title") or f"第{ep_index + 1:02d}集"),
+            "durationTotal": episode.get("duration_total"),
+            "shots": manifest_shots,
+        })
 
     for path in find_release_videos(release_dir):
         node_id = f"sdRelease_{safe_token(path.stem)}"
@@ -509,6 +561,16 @@ def run(source: Path, output: Path, layout_path: Path | None, pack_path: Path | 
         settings_dir = output / ".solodrama"
         settings_dir.mkdir(parents=True, exist_ok=True)
         (settings_dir / "project.json").write_text(json.dumps(project, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        production_manifest = {
+            "spec": "solodrama-production-import/1",
+            "pack": pack_metadata,
+            "assets": manifest_assets,
+            "episodes": manifest_episodes,
+        }
+        manifest_path = output / "imported" / "solodrama" / "production-manifest.json"
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(json.dumps(production_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        state.report["productionManifest"] = manifest_path.relative_to(output).as_posix()
         (output / "import-report.json").write_text(json.dumps(state.report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return state.report
 

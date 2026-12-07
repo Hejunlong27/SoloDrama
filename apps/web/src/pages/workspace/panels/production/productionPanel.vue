@@ -43,7 +43,11 @@
         <scriptReader :directory="directory" :document="document" @analyze="openScriptAnalysis" />
       </el-tab-pane>
       <el-tab-pane label="角色与场景" name="assets">
-        <div class="assetStudioLayout">
+        <nav class="assetModuleBar" aria-label="资产视图">
+          <button type="button" :class="{ active: assetView === 'design' }" @click="assetView = 'design'">资产设计</button>
+          <button type="button" :class="{ active: assetView === 'creation' }" @click="assetView = 'creation'">创作记录</button>
+        </nav>
+        <div v-if="assetView === 'design'" class="assetStudioLayout">
           <assetOverview
             :document="document"
             :directory="directory"
@@ -75,12 +79,14 @@
             @queryImpact="showImpact" />
           <section v-else class="workspaceCard assetEmpty"><el-empty description="选择或新增角色、场景、道具开始设计" /></section>
         </div>
+        <creationProcess v-else :directory="directory" :document="document" section="assets" />
       </el-tab-pane>
       <el-tab-pane label="分镜与 Take" name="storyboard">
         <nav class="storyboardModuleBar" aria-label="分镜子模块">
           <button type="button" :class="{ active: storyboardModule === 'shot' }" @click="storyboardModule = 'shot'">逐镜分镜</button>
           <button type="button" :class="{ active: storyboardModule === 'firstFrame' }" @click="storyboardModule = 'firstFrame'">首帧生视频</button>
           <button type="button" :class="{ active: storyboardModule === 'continuity' }" @click="storyboardModule = 'continuity'">长视频接缝</button>
+          <button type="button" :class="{ active: storyboardModule === 'creation' }" @click="storyboardModule = 'creation'">创作记录</button>
         </nav>
         <div v-if="storyboardModule === 'shot'" class="storyboardLayout">
           <shotStoryboard
@@ -109,6 +115,7 @@
             @generateArtifact="handleStudioGenerate" />
           <el-empty v-else class="workspaceCard" description="选择一个镜头" />
         </div>
+        <creationProcess v-else-if="storyboardModule === 'creation'" :directory="directory" :document="document" section="storyboard" />
         <episodeVideoLab
           v-else
           :directory="directory"
@@ -230,6 +237,7 @@ import assetDesigner from "./assetDesigner.vue";
 import globalStyleDialog from "./globalStyleDialog.vue";
 import shotStoryboard from "./shotStoryboard.vue";
 import episodeVideoLab from "./episodeVideoLab.vue";
+import creationProcess from "./creationProcess.vue";
 import scriptReader from "./scriptReader.vue";
 import voiceDesignDialog from "./voiceDesignDialog.vue";
 import generationModelDialog from "./generationModelDialog.vue";
@@ -253,7 +261,8 @@ const emit = defineEmits<{ openCanvas: [] }>();
 const router = useRouter();
 const activeTab = ref("overview");
 const stageTabs = [{ label: "总览", value: "overview" }, { label: "剧本", value: "script" }, { label: "设定", value: "assets" }, { label: "分镜", value: "storyboard" }, { label: "短片", value: "timeline" }, { label: "成本台账", value: "cost" }, { label: "画布", value: "canvas" }];
-const storyboardModule = ref<"shot" | "firstFrame" | "continuity">("shot");
+const assetView = ref<"design" | "creation">("design");
+const storyboardModule = ref<"shot" | "firstFrame" | "continuity" | "creation">("shot");
 const episodeModuleMode = computed<"firstFrame" | "continuity">(() => storyboardModule.value === "continuity" ? "continuity" : "firstFrame");
 const globalStyleVisible = ref(false);
 const modelSettingsVisible = ref(false);
@@ -1124,10 +1133,10 @@ defineExpose({ flushSave: () => save(true) });
   .analysisActions { margin-top: 10px; }
   .assetStudioLayout { display: grid; grid-template-columns: minmax(640px, 1.08fr) minmax(520px, .92fr); gap: 16px; align-items: start; }
   .assetEmpty { min-height: 720px; display: grid; place-items: center; }
-  .storyboardModuleBar { display: flex; gap: 5px; margin-bottom: 12px; padding: 4px; border: 1px solid var(--el-border-color-light); border-radius: 9px; background: var(--el-fill-color-lighter); }
-  .storyboardModuleBar button { height: 30px; padding: 0 14px; border: 0; border-radius: 6px; color: var(--el-text-color-secondary); background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
-  .storyboardModuleBar button:hover { color: var(--el-text-color-primary); }
-  .storyboardModuleBar button.active { color: var(--el-color-primary); background: var(--el-bg-color-overlay); box-shadow: 0 1px 4px #0000001f; }
+  .storyboardModuleBar, .assetModuleBar { display: flex; gap: 5px; margin-bottom: 12px; padding: 4px; border: 1px solid var(--el-border-color-light); border-radius: 9px; background: var(--el-fill-color-lighter); }
+  .storyboardModuleBar button, .assetModuleBar button { height: 30px; padding: 0 14px; border: 0; border-radius: 6px; color: var(--el-text-color-secondary); background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
+  .storyboardModuleBar button:hover, .assetModuleBar button:hover { color: var(--el-text-color-primary); }
+  .storyboardModuleBar button.active, .assetModuleBar button.active { color: var(--el-color-primary); background: var(--el-bg-color-overlay); box-shadow: 0 1px 4px #0000001f; }
   .storyboardLayout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
   .episodeBlock { margin-bottom: 12px; }
   .episodeTitle { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 4px; }

@@ -36,6 +36,7 @@
           <span><b>{{ report.boards ?? 0 }}</b> 分镜图</span>
           <span><b>{{ report.videos ?? 0 }}</b> 成片</span>
           <span><b>{{ report.releaseVideos ?? 0 }}</b> 发行视频</span>
+          <span><b>{{ report.productionManifest ? '已生成' : '无' }}</b> 工作台创作记录</span>
         </div>
         <div v-if="report.warnings?.length" class="reportIssues">
           <icon-alert-triangle :size="16" aria-hidden="true" />
@@ -70,6 +71,7 @@ type ImportReport = {
   boards?: number;
   videos?: number;
   releaseVideos?: number;
+  productionManifest?: string;
   nodeCount?: number;
   edgeCount?: number;
   warnings?: unknown[];
@@ -163,7 +165,7 @@ function reset() {
   overflow: hidden;
   header { display: flex; justify-content: space-between; gap: 12px; padding: 11px 14px; background: var(--el-color-success-light-9); color: var(--el-color-success); font-size: 12px; }
   .reportState { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-  .reportGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; background: var(--el-border-color-lighter); }
+  .reportGrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; background: var(--el-border-color-lighter); }
   .reportGrid span { display: grid; gap: 2px; padding: 12px 10px; background: var(--el-bg-color-overlay); color: var(--el-text-color-secondary); font-size: 11px; text-align: center; }
   .reportGrid b { color: var(--el-text-color-primary); font-size: 18px; }
   .reportIssues { display: flex; align-items: center; gap: 7px; padding: 10px 14px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-color-warning); font-size: 12px; }

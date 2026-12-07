@@ -142,6 +142,7 @@ export default router.post("/", validateFields(inputSchema.shape), async (req, r
   const requested = input.name || pack?.title || basename(source);
   const output = await uniqueOutput(root, requested);
   const report = await runImporter(source, pack, output.path, output.name, input.dryRun === true);
+  if (input.dryRun !== true) await u.production.importPackProduction(output.path);
   res.json(success({
     directory: input.dryRun ? null : output.path,
     name: output.name,
