@@ -26,9 +26,9 @@ function episodeShots(document: Awaited<ReturnType<typeof loadProduction>>, epis
 }
 
 function storyboardDimensions(document: Awaited<ReturnType<typeof loadProduction>>) {
-  if (document.output.aspectRatio === "16:9") return { width: 3840, height: 2160 };
-  if (document.output.aspectRatio === "1:1") return { width: 4096, height: 4096 };
-  return { width: 2160, height: 3840 };
+  // ACT: 25 宫格默认使用 16:9 总图，单格比例与总图一致；项目最终画幅在视频生成阶段处理。
+  void document;
+  return { width: 3840, height: 2160 };
 }
 
 export async function createStoryboardSheet(cwd: string, expectedRevision: number, episodeId: string) {

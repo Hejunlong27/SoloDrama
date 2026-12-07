@@ -97,12 +97,6 @@ function storyboardSheetShots(document: ProductionDocument, sheetId: string) {
     .flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number));
   return { sheet, episode, shots: sheet.shotIds.flatMap(id => shots.find(shot => shot.id === id) ?? []) };
 }
-function storyboardSheetReferenceAssets(document: ProductionDocument, sheetId: string) {
-  const { shots } = storyboardSheetShots(document, sheetId);
-  return shots.flatMap(shot => shotReferenceAssets(document, shot))
-    .filter((asset, index, list) => list.findIndex(item => item.id === asset.id) === index)
-    .slice(0, maxShotReferences);
-}
 function promptFor(document: ProductionDocument, input: ProductionGenerationInput) {
   if (input.prompt?.trim()) return input.prompt.trim();
   if (input.variantId) {
@@ -110,11 +104,18 @@ function promptFor(document: ProductionDocument, input: ProductionGenerationInpu
     if (variant.prompt.trim()) return variant.prompt.trim();
   }
   if (input.targetType === "storyboardSheet") {
-    const { sheet, shots } = storyboardSheetShots(document, input.targetId);
+    const { sheet, episode, shots } = storyboardSheetShots(document, input.targetId);
     const cells = Array.from({ length: 25 }, (_, index) => {
       const shot = shots[index];
       if (!shot) return `第${index + 1}格：留白占位，不要添加人物、文字或标记`;
-      const content = [shot.description, shot.action, shot.positions, shot.expressions, shot.firstFramePrompt, shot.videoPrompt].filter(Boolean).join("；");
+      const scene = episode.scenes.find(item => item.id === shot.sceneId);
+      const characterNames = shot.characterIds.flatMap(id => document.characters.find(character => character.id === id)?.name ?? []);
+      const locationName = scene?.locationId ? document.locations.find(location => location.id === scene.locationId)?.name : undefined;
+      const content = [
+        characterNames.length ? `角色：${characterNames.join("、")}` : "",
+        locationName ? `场景：${locationName}` : "",
+        shot.description, shot.action, shot.positions, shot.expressions, shot.firstFramePrompt, shot.videoPrompt,
+      ].filter(Boolean).join("；");
       return `第${index + 1}格（第${Math.floor(index / 5) + 1}行第${index % 5 + 1}列）：${content || shot.title || `镜头${shot.number}`}`;
     });
     return [
@@ -172,10 +173,8 @@ function generationRequest(document: ProductionDocument, input: ProductionGenera
     ...(input.firstFrameAssetId ? [input.firstFrameAssetId] : []),
     ...(input.lastFrameAssetId ? [input.lastFrameAssetId] : []),
   ]);
-  const automatic = input.targetType === "storyboardSheet"
-    ? storyboardSheetReferenceAssets(document, input.targetId)
-    : ["shot", "storyboard", "voice"].includes(input.targetType)
-      ? shotReferenceAssets(document, locateShot(document, input.targetId)!) : [];
+  const automatic = ["shot", "storyboard", "voice"].includes(input.targetType)
+    ? shotReferenceAssets(document, locateShot(document, input.targetId)!) : [];
   const images = [...explicit, ...automatic].filter((asset, index, list) => list.findIndex(item => item.id === asset.id) === index).slice(0, maxShotReferences);
   const firstFrame = images.find(item => item.id === input.firstFrameAssetId);
   const lastFrame = images.find(item => item.id === input.lastFrameAssetId);

@@ -153,7 +153,7 @@ function fallbackIcon(kind: AssetKind) { return kind === "character" ? IconUser 
 .variantItem { display: grid; min-width: 0; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 5px; border: 1px solid transparent; border-radius: 7px; color: inherit; background: transparent; text-align: left; cursor: pointer; }
 .variantItem:hover, .variantItem.active { border-color: var(--el-color-primary-light-7); background: var(--el-color-primary-light-9); }
 .variantThumb { display: grid; width: 30px; height: 30px; place-items: center; overflow: hidden; border-radius: 6px; color: var(--el-text-color-placeholder); background: var(--el-fill-color); }
-.variantThumb img { width: 100%; height: 100%; object-fit: cover; }
+.variantThumb img { width: 100%; height: 100%; object-fit: contain; background: var(--el-bg-color); }
 .variantLabel { display: grid; min-width: 0; gap: 1px; }
 .variantLabel strong, .variantLabel small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .variantLabel strong { font-size: 11px; font-weight: 600; }

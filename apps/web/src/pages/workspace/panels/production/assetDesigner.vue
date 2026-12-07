@@ -210,7 +210,7 @@ function generateVariantSource() {
 .visualPanel { padding: 12px; }
 .masterLockPanel { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-bottom: 10px; padding: 9px; border: 1px solid var(--el-color-success-light-7); border-radius: 10px; background: var(--el-color-success-light-9); }
 .masterLockImage { display: grid; width: 52px; height: 52px; place-items: center; overflow: hidden; border-radius: 8px; color: var(--el-text-color-placeholder); background: var(--el-fill-color-light); }
-.masterLockImage img { width: 100%; height: 100%; object-fit: cover; }
+.masterLockImage img { width: 100%; height: 100%; object-fit: contain; background: var(--el-bg-color); }
 .masterLockInfo { display: grid; min-width: 0; gap: 2px; }
 .masterLockInfo span { color: var(--el-color-success); font-size: 10px; }
 .masterLockInfo strong, .masterLockInfo small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -224,7 +224,7 @@ function generateVariantSource() {
 .referenceThumb { position: relative; overflow: hidden; aspect-ratio: 1; border: 2px solid transparent; border-radius: 7px; cursor: pointer; }
 .referenceThumb.active { border-color: var(--el-color-primary); }
 .referenceThumb.master { box-shadow: inset 0 0 0 2px var(--el-color-success); }
-.referenceThumb img { width: 100%; height: 100%; object-fit: cover; }
+.referenceThumb img { width: 100%; height: 100%; object-fit: contain; background: var(--el-bg-color); }
 .masterButton { position: absolute; right: 4px; bottom: 4px; padding: 2px 5px; border: 0; border-radius: 5px; background: color-mix(in srgb, var(--el-bg-color) 78%, transparent); color: var(--el-text-color-primary); font-size: 9px; cursor: pointer; }
 .emptyReference { grid-column: 1 / -1; padding: 9px; color: var(--el-text-color-secondary); text-align: center; font-size: 10px; }
 .referenceActions { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin-top: 10px; }
@@ -243,7 +243,7 @@ function generateVariantSource() {
 .masterHint.missing { color: var(--el-color-warning); }
 .variantRow { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--el-border-color-lighter); }
 .variantVisual { display: grid; place-items: center; overflow: hidden; aspect-ratio: 1; border-radius: 9px; background: var(--el-fill-color-light); color: var(--el-text-color-placeholder); font-size: 10px; }
-.variantVisual img { width: 100%; height: 100%; object-fit: cover; }
+.variantVisual img { width: 100%; height: 100%; object-fit: contain; background: var(--el-bg-color); }
 .variantFields { display: grid; gap: 8px; min-width: 0; }
 .variantTop { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .variantActions { display: flex; align-items: center; gap: 8px; min-width: 0; }

@@ -77,7 +77,12 @@
         </div>
       </el-tab-pane>
       <el-tab-pane label="分镜与 Take" name="storyboard">
-        <div class="storyboardLayout">
+        <nav class="storyboardModuleBar" aria-label="分镜子模块">
+          <button type="button" :class="{ active: storyboardModule === 'shot' }" @click="storyboardModule = 'shot'">逐镜分镜</button>
+          <button type="button" :class="{ active: storyboardModule === 'firstFrame' }" @click="storyboardModule = 'firstFrame'">首帧生视频</button>
+          <button type="button" :class="{ active: storyboardModule === 'continuity' }" @click="storyboardModule = 'continuity'">长视频接缝</button>
+        </nav>
+        <div v-if="storyboardModule === 'shot'" class="storyboardLayout">
           <shotStoryboard
             v-if="selectedShot && selectedShotContext?.scene && selectedShotContext?.episode"
             :directory="directory"
@@ -104,13 +109,13 @@
             @generateArtifact="handleStudioGenerate" />
           <el-empty v-else class="workspaceCard" description="选择一个镜头" />
         </div>
-      </el-tab-pane>
-      <el-tab-pane label="首帧长片" name="episode">
         <episodeVideoLab
+          v-else
           :directory="directory"
           :document="document"
           :imageModels="imageModels"
           :videoModels="videoModels"
+          :mode="episodeModuleMode"
           @changed="reloadAfterMutation"
           @refresh="load" />
       </el-tab-pane>
@@ -247,7 +252,9 @@ const props = defineProps<{
 const emit = defineEmits<{ openCanvas: [] }>();
 const router = useRouter();
 const activeTab = ref("overview");
-const stageTabs = [{ label: "总览", value: "overview" }, { label: "剧本", value: "script" }, { label: "设定", value: "assets" }, { label: "分镜", value: "storyboard" }, { label: "首帧长片", value: "episode" }, { label: "短片", value: "timeline" }, { label: "成本台账", value: "cost" }, { label: "画布", value: "canvas" }];
+const stageTabs = [{ label: "总览", value: "overview" }, { label: "剧本", value: "script" }, { label: "设定", value: "assets" }, { label: "分镜", value: "storyboard" }, { label: "短片", value: "timeline" }, { label: "成本台账", value: "cost" }, { label: "画布", value: "canvas" }];
+const storyboardModule = ref<"shot" | "firstFrame" | "continuity">("shot");
+const episodeModuleMode = computed<"firstFrame" | "continuity">(() => storyboardModule.value === "continuity" ? "continuity" : "firstFrame");
 const globalStyleVisible = ref(false);
 const modelSettingsVisible = ref(false);
 const scriptAnalysisVisible = ref(false);
@@ -1117,6 +1124,10 @@ defineExpose({ flushSave: () => save(true) });
   .analysisActions { margin-top: 10px; }
   .assetStudioLayout { display: grid; grid-template-columns: minmax(640px, 1.08fr) minmax(520px, .92fr); gap: 16px; align-items: start; }
   .assetEmpty { min-height: 720px; display: grid; place-items: center; }
+  .storyboardModuleBar { display: flex; gap: 5px; margin-bottom: 12px; padding: 4px; border: 1px solid var(--el-border-color-light); border-radius: 9px; background: var(--el-fill-color-lighter); }
+  .storyboardModuleBar button { height: 30px; padding: 0 14px; border: 0; border-radius: 6px; color: var(--el-text-color-secondary); background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
+  .storyboardModuleBar button:hover { color: var(--el-text-color-primary); }
+  .storyboardModuleBar button.active { color: var(--el-color-primary); background: var(--el-bg-color-overlay); box-shadow: 0 1px 4px #0000001f; }
   .storyboardLayout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
   .episodeBlock { margin-bottom: 12px; }
   .episodeTitle { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 4px; }
