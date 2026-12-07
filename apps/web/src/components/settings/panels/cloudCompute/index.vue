@@ -7,6 +7,7 @@
         <p>直接选择已保存工作流生成图片、视频或音频。SoloDrama 会在提交时静默探测实例并自动选择可用节点，不需要用户先手动测试连接。本地、局域网和云端共用同一流程。</p>
       </div>
       <div class="heroActions">
+        <el-button :icon="IconPlugConnected" :loading="connectingLocal" @click="connectLocal">连接本地 ComfyUI</el-button>
         <el-button type="primary" :icon="IconUpload" @click="activeTab = 'workflows'; openWorkflowImport()">导入工作流</el-button>
         <el-button :icon="IconPlus" @click="openInstance()">连接实例（可选）</el-button>
       </div>
@@ -306,6 +307,7 @@ const loadingInstances = ref(false);
 const loadingWorkflows = ref(false);
 const loadingTasks = ref(false);
 const testingId = ref("");
+const connectingLocal = ref(false);
 const details = reactive<Record<string, { nodeCount: number; health?: Health; features: string[]; launch?: LaunchState }>>({});
 let localAutoAttempted = false;
 const verifyInstance = reactive<Record<string, string>>({});
@@ -384,6 +386,20 @@ async function test(id: string) {
     await loadInstances();
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "连接检测失败"); }
   finally { testingId.value = ""; }
+}
+
+async function connectLocal() {
+  if (connectingLocal.value) return;
+  connectingLocal.value = true;
+  try {
+    const result = await http<{ instance: Instance; probe: { health: Health; nodeNames: string[]; features: string[]; launch?: LaunchState } }>({
+      method: "POST", url: "/api/comfyHub/instances/connectLocal", data: {}, timeout: 30000,
+    });
+    details[result.instance.id] = { nodeCount: result.probe.nodeNames?.length ?? 0, health: result.probe.health, features: result.probe.features ?? [], launch: result.probe.launch };
+    await loadInstances();
+    ElMessage.success(result.probe.health.status === "online" ? "本地 ComfyUI 已连接" : "本地实例已创建，但当前未在线");
+  } catch (error) { ElMessage.error(error instanceof Error ? error.message : "连接本地 ComfyUI 失败"); }
+  finally { connectingLocal.value = false; }
 }
 async function removeInstance(item: Instance) {
   try {

@@ -41,6 +41,40 @@ export async function testInstance(id: string) {
   return { ...result.probe, ...(result.launch ? { launch: result.launch } : {}) };
 }
 
+export async function connectLocalInstance(endpointValue?: string) {
+  const endpoint = (endpointValue?.trim() || "http://127.0.0.1:8188").replace(/\/+$/, "");
+  let url: URL;
+  try { url = new URL(endpoint); }
+  catch { throw Object.assign(new Error("本地 ComfyUI 地址无效"), { status: 400 }); }
+  if (!["http:", "https:"].includes(url.protocol) || !["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname)) {
+    throw Object.assign(new Error("本地 ComfyUI 只允许回环地址"), { status: 400 });
+  }
+  const state = await comfyHubStore.listInstances();
+  const existing = state.items.find(item => item.endpoint.replace(/\/+$/, "") === endpoint);
+  const instance = await comfyHubStore.saveInstance({
+    ...(existing ? { id: existing.id } : {}),
+    name: existing?.name || "本地 ComfyUI",
+    platformLabel: "本地",
+    endpoint,
+    authMode: "none",
+    allowPrivateNetwork: true,
+    connectionTimeoutMs: existing?.connectionTimeoutMs ?? 15000,
+    priority: existing?.priority ?? 200,
+    enabled: true,
+    favorite: true,
+    group: existing?.group || "本地算力",
+    tags: [...new Set([...(existing?.tags ?? []), "本地", "ComfyUI"])],
+    note: existing?.note || "SoloDrama 本地 ComfyUI 标准入口。",
+    autoStart: existing?.autoStart ?? false,
+    startMode: existing?.startMode ?? "none",
+    startMethod: existing?.startMethod ?? "POST",
+    startTimeoutSeconds: existing?.startTimeoutSeconds ?? 120,
+    expectedRevision: state.revision,
+  });
+  const probe = await testInstance(instance.id);
+  return { instance, probe };
+}
+
 export async function verifyInstanceWorkflow(workflowId: string, instanceId: string) {
   const workflow = await comfyHubStore.getWorkflow(workflowId);
   const instance = await comfyHubStore.getRuntimeInstance(instanceId);
