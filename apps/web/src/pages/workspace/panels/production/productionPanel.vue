@@ -47,14 +47,9 @@
           <button type="button" :class="{ active: assetView === 'design' }" @click="assetView = 'design'">资产设计</button>
           <button type="button" :class="{ active: assetView === 'creation' }" @click="assetView = 'creation'">创作记录</button>
         </nav>
-        <div v-if="assetView === 'design'" class="assetStudioLayout">
-          <assetOverview
-            :document="document"
-            :directory="directory"
-            :selectedId="designerId"
-            @design="openAssetDesigner"
-            @add="addAssetEntity"
-            @globalStyle="globalStyleVisible = true" />
+        <div v-if="assetView === 'design'" class="assetGridLayout"><assetOverview :document="document" :directory="directory" :selectedId="designerId" @design="openAssetDesigner" @add="addAssetEntity" @globalStyle="globalStyleVisible = true" /></div>
+        <creationProcess v-else :directory="directory" :document="document" section="assets" />
+        <el-dialog v-model="assetDesignerDialog" class="assetDesignerDialog" width="min(1500px, 96vw)" top="3vh" alignCenter appendToBody destroyOnClose>
           <assetDesigner
             v-if="designerId"
             :directory="directory"
@@ -77,9 +72,7 @@
             @attachReference="attachDesignerReference"
             @sendToCanvas="sendAssetToCanvas"
             @queryImpact="showImpact" />
-          <section v-else class="workspaceCard assetEmpty"><el-empty description="选择或新增角色、场景、道具开始设计" /></section>
-        </div>
-        <creationProcess v-else :directory="directory" :document="document" section="assets" />
+        </el-dialog>
       </el-tab-pane>
       <el-tab-pane label="分镜与 Take" name="storyboard">
         <nav class="storyboardModuleBar" aria-label="分镜子模块">
@@ -124,6 +117,7 @@
           :videoModels="videoModels"
           :mode="episodeModuleMode"
           @changed="reloadAfterMutation"
+          @dirty="markDirty"
           @refresh="load" />
       </el-tab-pane>
       <el-tab-pane label="声音与成片" name="timeline">
@@ -273,6 +267,7 @@ const assetDesignerOpen = ref(false);
 const designerKind = ref<"character" | "location" | "prop">("character");
 const designerId = ref("");
 const designerVariantOwnerId = ref("");
+const assetDesignerDialog = ref(false);
 const voiceDesignerVisible = ref(false);
 const voiceDesignerCharacterId = ref("");
 const document = ref<ProductionDocument>();
@@ -394,8 +389,16 @@ function openScriptAnalysis(payload: { text: string; title: string; episodeNumbe
 }
 async function syncProjectDocuments() {
   if (syncDocumentLoading.value) return;
+  if (document.value && dirty.value && !await save(true)) return;
   syncDocumentLoading.value = true;
   try {
+    if (document.value) {
+      const synced = await http<ProductionDocument>({
+        method: "POST", url: "/api/production/pack/sync",
+        data: { directory: props.directory, expectedRevision: document.value.revision }, timeout: 120000,
+      });
+      await reloadAfterMutation(synced);
+    }
     const result = await http<{ text: string; files: Array<{ path: string; bytes: number; sha256: string }>; bytes: number; truncated: boolean; conflicts: Array<{ type: string; message: string }> }>({
       method: "GET", url: "/api/production/documents/source", params: { directory: props.directory }, timeout: 120000,
     });
@@ -431,6 +434,7 @@ function openAssetDesigner(kind: "character" | "location" | "prop", id: string, 
   designerKind.value = kind;
   designerId.value = id;
   designerVariantOwnerId.value = kind === "character" ? variantOwnerId : "";
+  assetDesignerDialog.value = true;
 }
 function openVoiceDesigner(characterId: string) {
   voiceDesignerCharacterId.value = characterId;
@@ -1133,6 +1137,7 @@ defineExpose({ flushSave: () => save(true) });
   .analysisActions { margin-top: 10px; }
   .assetStudioLayout { display: grid; grid-template-columns: minmax(640px, 1.08fr) minmax(520px, .92fr); gap: 16px; align-items: start; }
   .assetEmpty { min-height: 720px; display: grid; place-items: center; }
+  .assetGridLayout { min-height: 0; }
   .storyboardModuleBar, .assetModuleBar { display: flex; gap: 5px; margin-bottom: 12px; padding: 4px; border: 1px solid var(--el-border-color-light); border-radius: 9px; background: var(--el-fill-color-lighter); }
   .storyboardModuleBar button, .assetModuleBar button { height: 30px; padding: 0 14px; border: 0; border-radius: 6px; color: var(--el-text-color-secondary); background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
   .storyboardModuleBar button:hover, .assetModuleBar button:hover { color: var(--el-text-color-primary); }
@@ -1203,4 +1208,6 @@ defineExpose({ flushSave: () => save(true) });
     .referenceList, .impactAlert { grid-column: auto; }
   }
 }
+:global(.assetDesignerDialog .el-dialog__body) { max-height: 88vh; overflow: auto; padding: 12px; }
+:global(.assetDesignerDialog .el-dialog__header) { margin-right: 0; padding: 16px 20px 8px; }
 </style>

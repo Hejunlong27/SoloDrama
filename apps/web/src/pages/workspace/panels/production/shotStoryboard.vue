@@ -51,20 +51,9 @@
       </aside>
 
       <main class="promptColumn">
-        <div class="cardTitle"><strong>画面与提示词</strong><el-tag effect="plain">引用自动关联</el-tag></div>
-        <div class="promptScroll">
-          <div class="styleLine"><el-tag size="small" effect="plain">项目画风</el-tag><span>统一继承全局画风与资产锚点</span></div>
-          <el-form labelPosition="top">
-            <el-form-item label="镜头标题"><el-input v-model="shot.title" maxlength="200" @input="emit('dirty')" /></el-form-item>
-            <el-form-item label="画面描述"><el-input v-model="shot.description" type="textarea" :rows="3" @input="emit('dirty')" /></el-form-item>
-            <div class="inlineFields"><el-form-item label="人物动作"><el-input v-model="shot.action" type="textarea" :rows="2" @input="emit('dirty')" /></el-form-item><el-form-item label="站位关系"><el-input v-model="shot.positions" type="textarea" :rows="2" @input="emit('dirty')" /></el-form-item></div>
-            <div class="inlineFields"><el-form-item label="表情"><el-input v-model="shot.expressions" type="textarea" :rows="2" @input="emit('dirty')" /></el-form-item><el-form-item label="对白"><el-input v-model="shot.dialogue" type="textarea" :rows="2" @input="emit('dirty')" /></el-form-item></div>
-            <div class="promptBlock">
-              <div class="promptTitle"><div><strong>视频 / 分镜提示词</strong><small>生成视频和图像参考时统一使用这份提示词</small></div><div class="promptActions"><el-button size="small" :loading="optimizing === 'general'" @click="optimize('general')">通用优化</el-button><el-button size="small" type="primary" plain :loading="optimizing === 'h3'" @click="optimize('h3')">H3 优化</el-button></div></div>
-              <el-input v-model="commonPrompt" type="textarea" :rows="7" maxlength="100000" showWordLimit @input="emit('dirty')" />
-            </div>
-            <el-form-item label="提示词优化模型"><el-select v-model="promptModelKey" filterable placeholder="选择语言模型"><el-option v-for="model in languageModels" :key="modelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="modelKey(model)" /></el-select></el-form-item>
-          </el-form>
+        <div class="promptColumnHeader"><div><strong>视频 / 分镜提示词</strong><span>当前镜头生成视频和分镜参考时统一使用这份提示词</span></div><div class="promptActions"><el-button size="small" :loading="optimizing === 'general'" @click="optimize('general')">通用优化</el-button><el-button size="small" type="primary" plain :loading="optimizing === 'h3'" @click="optimize('h3')">H3 优化</el-button></div></div>
+        <div class="promptEditor">
+          <el-input v-model="commonPrompt" class="promptFullInput" type="textarea" maxlength="100000" resize="none" showWordLimit @input="emit('dirty')" />
         </div>
         <div class="generationBar"><el-select v-model="videoModelKey" filterable placeholder="视频模型" class="videoModel"><el-option v-for="model in videoModels" :key="modelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="modelKey(model)" /></el-select><el-input v-model="workflowId" placeholder="Workflow ID" /><el-input v-model="instanceId" placeholder="实例 ID" /><label class="continuationToggle"><el-switch v-model="continueFromPreviousShot" @change="updateContinuation" /><span>尾帧续画</span></label><el-button type="primary" :loading="generating" @click="generateVideo">生成视频</el-button></div>
       </main>
@@ -171,4 +160,7 @@ async function optimize(mode: "general" | "h3") { const model = pickModel(props.
 .videoPreview > div { display: grid; place-items: center; gap: 7px; color: var(--el-text-color-secondary); text-align: center; }
 .videoPreview span { font-size: 11px; }.videoPreview small { color: var(--el-text-color-placeholder); font-size: 8px; }
 .selectedVideoMeta { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--el-fill-color-lighter); font-size: 9px; }.selectedVideoMeta span, .selectedVideoMeta small { overflow: hidden; color: var(--el-text-color-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.promptColumnHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.promptColumnHeader > div:first-child { display: grid; gap: 3px; }.promptColumnHeader strong { font-size: 14px; }.promptColumnHeader span { color: var(--el-text-color-secondary); font-size: 10px; }
+.promptEditor { display: flex; min-height: 0; flex: 1; padding: 14px; }.promptFullInput { display: flex; width: 100%; height: 100%; }.promptFullInput :deep(.el-textarea) { display: flex; width: 100%; height: 100%; }.promptFullInput :deep(.el-textarea__inner) { min-height: 0 !important; height: 100%; font: 12px/1.75 ui-monospace, SFMono-Regular, Consolas, monospace; resize: none; }
 </style>

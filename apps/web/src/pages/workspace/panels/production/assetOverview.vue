@@ -1,7 +1,7 @@
 <template>
   <div class="assetOverview">
     <header class="assetHeader">
-      <div><p class="eyebrow">CAST &amp; LOCATIONS</p><h2>角色与场景</h2><p>在左侧选择资产，右侧持续编辑同一实体。</p></div>
+      <div><p class="eyebrow">ASSET MATRIX</p><h2>角色与场景</h2><p>矩阵浏览角色、场景和道具；点击资产打开参考图、生图提示词与变体设置。</p></div>
       <div class="headerActions"><el-button size="small" @click="emit('globalStyle')">全局画风</el-button><el-button size="small" type="primary" @click="emit('add', activeKind)">新增{{ kindLabel(activeKind) }}</el-button></div>
     </header>
     <div class="assetToolbar">
@@ -137,11 +137,12 @@ function fallbackIcon(kind: AssetKind) { return kind === "character" ? IconUser 
 .assetToolbar button.active { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .assetToolbar button span { font-size: 10px; opacity: .72; }
 .assetList { min-height: 0; }
-.assetList :deep(.el-scrollbar__view) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.assetList :deep(.el-scrollbar__view) { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; align-items: start; }
 .characterGroup { display: grid; min-width: 0; gap: 6px; align-content: start; }
-.assetCard { display: grid; width: 100%; height: 220px; grid-template-rows: 180px 40px; padding: 0; overflow: hidden; border: 1px solid var(--el-border-color-lighter); border-radius: 11px; color: inherit; background: var(--el-fill-color-lighter); text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease; }
+.assetCard { display: grid; width: 100%; height: 260px; grid-template-rows: 205px 55px; padding: 0; overflow: hidden; border: 1px solid var(--el-border-color-lighter); border-radius: 12px; color: inherit; background: var(--el-fill-color-lighter); text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease, transform .16s ease; }
+.assetCard:hover { transform: translateY(-2px); }
 .assetCard:hover, .assetCard.active { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
-.assetVisual { display: grid; width: 100%; height: 180px; place-items: center; overflow: hidden; color: var(--el-text-color-placeholder); background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 16px 16px; }
+.assetVisual { display: grid; width: 100%; height: 205px; place-items: center; overflow: hidden; color: var(--el-text-color-placeholder); background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 16px 16px; }
 .assetVisual img { width: 100%; height: 100%; object-fit: contain; background: var(--el-bg-color); }
 .assetCaption { display: grid; min-width: 0; align-content: center; gap: 4px; padding: 5px 9px; }
 .assetName { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 6px; }
@@ -149,16 +150,16 @@ function fallbackIcon(kind: AssetKind) { return kind === "character" ? IconUser 
 .assetCaption small, .assetMeta small { overflow: hidden; color: var(--el-text-color-secondary); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .assetMeta { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 6px; }
 .variantCount { flex-shrink: 0; color: var(--el-color-primary); font-size: 10px; }
-.variantList { display: grid; gap: 4px; padding: 5px; border: 1px solid var(--el-border-color-lighter); border-radius: 9px; background: var(--el-fill-color-extra-light); }
-.variantItem { display: grid; min-width: 0; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 5px; border: 1px solid transparent; border-radius: 7px; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+.variantList { display: grid; gap: 5px; padding: 6px; border: 1px solid var(--el-border-color-lighter); border-radius: 9px; background: var(--el-fill-color-extra-light); }
+.variantItem { display: grid; min-width: 0; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 7px; border: 1px solid transparent; border-radius: 7px; color: inherit; background: transparent; text-align: left; cursor: pointer; }
 .variantItem:hover, .variantItem.active { border-color: var(--el-color-primary-light-7); background: var(--el-color-primary-light-9); }
-.variantThumb { display: grid; width: 30px; height: 30px; place-items: center; overflow: hidden; border-radius: 6px; color: var(--el-text-color-placeholder); background: var(--el-fill-color); }
+.variantThumb { display: grid; width: 38px; height: 38px; place-items: center; overflow: hidden; border-radius: 6px; color: var(--el-text-color-placeholder); background: var(--el-fill-color); }
 .variantThumb img { width: 100%; height: 100%; object-fit: contain; background: var(--el-bg-color); }
 .variantLabel { display: grid; min-width: 0; gap: 1px; }
 .variantLabel strong, .variantLabel small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.variantLabel strong { font-size: 11px; font-weight: 600; }
+.variantLabel strong { font-size: 12px; font-weight: 600; }
 .variantLabel small { color: var(--el-text-color-secondary); font-size: 9px; }
-.addCard { display: flex; width: 100%; height: 220px; align-items: center; justify-content: center; gap: 7px; border: 1px dashed var(--el-border-color); border-radius: 10px; color: var(--el-text-color-secondary); background: transparent; cursor: pointer; }
+.addCard { display: flex; width: 100%; height: 260px; align-items: center; justify-content: center; gap: 7px; border: 1px dashed var(--el-border-color); border-radius: 10px; color: var(--el-text-color-secondary); background: transparent; cursor: pointer; }
 .addCard:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
 .assetList :deep(.el-empty) { grid-column: 1 / -1; }
 </style>

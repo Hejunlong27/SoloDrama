@@ -3,7 +3,7 @@ import { basename, extname } from "node:path";
 import { lstat, readFile } from "@solodrama/file";
 import { emptyProductionDocument, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type ProductionVariant } from "@solodrama/production";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
-import { productionPath, saveProduction } from "./store";
+import { loadProduction, mutateProduction, productionPath, saveProduction } from "./store";
 
 type PackManifestVariant = { code?: string; label?: string; kind?: string; prompt?: string; aspect?: string; path?: string };
 type PackManifestAsset = { id?: string; kind?: string; name?: string; role?: string; anchors?: unknown[]; variants?: PackManifestVariant[] };
@@ -173,4 +173,81 @@ export async function importPackProduction(cwd: string, manifestRelativePath = "
   const existing = await lstat((await resolveWorkspacePath(cwd, productionPath, true)).path).catch(() => null);
   if (existing) throw Object.assign(new Error("导入工作区已存在制作数据，不能覆盖"), { status: 409 });
   return saveProduction(cwd, doc as ProductionDocument, 0, "pack:production:import");
+}
+
+export async function syncPackProduction(cwd: string, expectedRevision: number, manifestRelativePath = "imported/solodrama/production-manifest.json") {
+  const manifestPath = await resolveWorkspacePath(cwd, manifestRelativePath);
+  const info = await lstat(manifestPath.path).catch(() => null);
+  if (!info?.isFile() || info.isSymbolicLink()) return undefined;
+  const manifest = JSON.parse((await readFile(manifestPath.path, "utf8")).replace(/^\uFEFF/, "")) as PackManifest;
+  if (manifest.spec !== "solodrama-production-import/1") return undefined;
+  const now = Date.now();
+  return mutateProduction(cwd, expectedRevision, "pack:production:sync", document => {
+    for (const item of manifest.assets ?? []) {
+      const packId = String(item.id || "").trim().toUpperCase();
+      if (!packId) continue;
+      const kind = String(item.kind || "prop");
+      const collection = kind === "character" ? document.characters : kind === "scene" ? document.locations : document.props;
+      const entity = collection.find(entry => {
+        const ids = [entry.masterImageAssetId, ...entry.referenceImages.map(reference => reference.assetId), ...(entry.variants ?? []).map(variant => variant.assetId)]
+          .flatMap(id => id ? [document.assets.find(asset => asset.id === id)?.metadata?.packAssetId] : []);
+        return ids.some(id => String(id || "").toUpperCase() === packId);
+      }) ?? collection.find(entry => entry.name === String(item.name || ""));
+      if (!entity) continue;
+      const anchors = Array.isArray(item.anchors) ? item.anchors.map(value => String(value)).filter(Boolean) : [];
+      entity.description = [String(item.role || ""), ...anchors].filter(Boolean).join("\n");
+      if (kind === "character") {
+        const character = entity as ProductionCharacter;
+        character.appearance = anchors.join("，");
+        character.visualDescription = anchors.join("，");
+      }
+      const variants = entity.variants ?? (entity.variants = []);
+      for (const [index, variant] of (item.variants ?? []).entries()) {
+        const name = String(variant.label || variant.code || (index ? `变体${index + 1}` : "主卡"));
+        let asset = variant.path ? document.assets.find(candidate => candidate.path === variant.path && candidate.type === "image") : undefined;
+        if (!asset && variant.path) {
+          asset = mediaAsset(variant.path, { packAssetId: packId, packKind: kind, packVariant: variant.code || "", variantPrompt: variant.prompt || "" }, now);
+          if (asset) document.assets.push(asset);
+        }
+        const target = variants.find(candidate => candidate.name === name) ?? (() => {
+          const created: ProductionVariant = { id: randomUUID(), name, prompt: "", confirmed: true, createdAt: now, updatedAt: now };
+          variants.push(created);
+          return created;
+        })();
+        target.prompt = String(variant.prompt || "");
+        target.updatedAt = now;
+        if (asset) {
+          target.assetId = asset.id;
+          if (!entity.referenceImages.some(reference => reference.assetId === asset.id)) entity.referenceImages.push({ id: randomUUID(), assetId: asset.id, kind: variant.kind || "reference", confirmed: true });
+          entity.masterImageAssetId ??= asset.id;
+        }
+      }
+      entity.updatedAt = now;
+      entity.revision += 1;
+    }
+    const shots = document.episodes.flatMap(episode => episode.scenes).flatMap(scene => scene.shots);
+    for (const episodeManifest of manifest.episodes ?? []) {
+      for (const shotManifest of episodeManifest.shots ?? []) {
+        const shot = shots.find(candidate => candidate.title === String(shotManifest.id || ""));
+        if (!shot) continue;
+        shot.firstFramePrompt = String(shotManifest.boardPrompt || shot.firstFramePrompt || "");
+        shot.videoPrompt = String(shotManifest.videoPrompt || shot.videoPrompt || "");
+        shot.h3VideoPrompt = shot.videoPrompt;
+        if (shotManifest.boardPath) {
+          let board = document.assets.find(asset => asset.path === shotManifest.boardPath && asset.type === "image");
+          if (!board) {
+            board = mediaAsset(shotManifest.boardPath, { packShotId: shotManifest.id || "", role: "storyboard" }, now);
+            if (board) document.assets.push(board);
+          }
+          if (board) {
+            shot.storyboardAssetId = board.id;
+            shot.firstFrameAssetId = board.id;
+            shot.firstFrameSource = "storyboardSheet";
+          }
+        }
+        shot.updatedAt = now;
+        shot.revision += 1;
+      }
+    }
+  });
 }
