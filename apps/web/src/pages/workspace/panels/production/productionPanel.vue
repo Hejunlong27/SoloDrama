@@ -109,13 +109,13 @@
           <el-empty v-else class="workspaceCard" description="选择一个镜头" />
         </div>
         <creationProcess v-else-if="storyboardModule === 'creation'" :directory="directory" :document="document" section="storyboard" />
+        <continuityStudio v-else-if="storyboardModule === 'continuity'" :directory="directory" :document="document" :videoModels="videoModels" @changed="reloadAfterMutation" @dirty="markDirty" />
         <episodeVideoLab
           v-else
           :directory="directory"
           :document="document"
           :imageModels="imageModels"
           :videoModels="videoModels"
-          :mode="episodeModuleMode"
           @changed="reloadAfterMutation"
           @dirty="markDirty"
           @refresh="load" />
@@ -231,6 +231,7 @@ import assetDesigner from "./assetDesigner.vue";
 import globalStyleDialog from "./globalStyleDialog.vue";
 import shotStoryboard from "./shotStoryboard.vue";
 import episodeVideoLab from "./episodeVideoLab.vue";
+import continuityStudio from "./continuityStudio.vue";
 import creationProcess from "./creationProcess.vue";
 import scriptReader from "./scriptReader.vue";
 import voiceDesignDialog from "./voiceDesignDialog.vue";
@@ -257,7 +258,6 @@ const activeTab = ref("overview");
 const stageTabs = [{ label: "总览", value: "overview" }, { label: "剧本", value: "script" }, { label: "设定", value: "assets" }, { label: "分镜", value: "storyboard" }, { label: "短片", value: "timeline" }, { label: "成本台账", value: "cost" }, { label: "画布", value: "canvas" }];
 const assetView = ref<"design" | "creation">("design");
 const storyboardModule = ref<"shot" | "firstFrame" | "continuity" | "creation">("shot");
-const episodeModuleMode = computed<"firstFrame" | "continuity">(() => storyboardModule.value === "continuity" ? "continuity" : "firstFrame");
 const globalStyleVisible = ref(false);
 const modelSettingsVisible = ref(false);
 const scriptAnalysisVisible = ref(false);

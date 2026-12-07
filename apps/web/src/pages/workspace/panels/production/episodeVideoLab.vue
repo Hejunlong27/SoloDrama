@@ -1,8 +1,8 @@
 <template>
   <div class="episodeVideoLab">
     <header class="labHeader">
-      <div><p class="eyebrow">STORYBOARD SUBMODULE</p><h2>{{ moduleLabel }}</h2><p>{{ moduleDescription }}</p></div>
-      <div class="headerActions"><el-tag effect="plain">分镜子模块</el-tag><el-tag type="success" effect="plain">H3 / ComfyUI</el-tag></div>
+      <div><p class="eyebrow">STORYBOARD SUBMODULE</p><h2>首帧生视频</h2><p>用 25 宫格切出的锁定首帧逐镜头生成视频，为每个镜头绑定参考图和视频提示词，再自动合成本集成片。</p></div>
+      <div class="headerActions"><el-tag effect="plain">首帧模块</el-tag><el-tag type="success" effect="plain">H3 / ComfyUI</el-tag></div>
     </header>
 
     <section class="controlCard">
@@ -32,8 +32,8 @@
       </div>
     </section>
 
-    <section v-if="mode === 'continuity'" class="shotConfigSection">
-      <div class="sectionTitle"><div><h3>镜头接缝配置</h3><p>为每个镜头选择参考图并维护视频提示词；接缝模式会按顺序引用上一段尾帧上下文。</p></div><span>{{ episodeShots.length }} 个镜头</span></div>
+    <section class="shotConfigSection">
+      <div class="sectionTitle"><div><h3>镜头接缝配置</h3><p>为每个镜头绑定首帧参考图并维护视频提示词，生成时逐镜头锁定首帧。</p></div><span>{{ episodeShots.length }} 个镜头</span></div>
       <div class="shotConfigList">
         <article v-for="(shot, index) in episodeShots" :key="shot.id" class="shotConfigCard">
           <div class="shotConfigVisual"><img v-if="shotReferenceUrl(shot)" :src="shotReferenceUrl(shot)" :alt="shot.title" /><icon-photo v-else :size="24" /></div>
@@ -47,15 +47,14 @@
     </section>
 
     <section class="generationSection">
-      <div class="sectionTitle"><div><h3>{{ mode === 'firstFrame' ? '首帧生视频' : '长视频接缝' }}</h3><p>{{ moduleDescription }}</p></div><el-tag v-if="activeJob" :type="jobTagType(activeJob.status)">{{ jobStatusLabel(activeJob.status) }}</el-tag></div>
+      <div class="sectionTitle"><div><h3>首帧生视频</h3><p>按顺序逐镜头生成，所有镜头完成后自动合成本集成片。</p></div><el-tag v-if="activeJob" :type="jobTagType(activeJob.status)">{{ jobStatusLabel(activeJob.status) }}</el-tag></div>
       <div class="generationGrid">
         <el-form-item label="H3 视频工作流"><el-select v-model="videoModelKey" filterable><el-option v-for="model in h3VideoModels" :key="modelKey(model)" :label="model.label" :value="modelKey(model)" /></el-select></el-form-item>
-        <el-form-item v-if="mode === 'continuity'" label="上下文帧数"><el-select v-model="contextFrames"><el-option :value="5" label="5 帧 · 快速衔接" /><el-option :value="22" label="22 帧 · 推荐" /><el-option :value="39" label="39 帧 · 更长运动" /><el-option :value="56" label="56 帧 · 最大上下文" /></el-select></el-form-item>
         <el-form-item label="测试范围"><el-select v-model="segmentLimit"><el-option label="整集全部镜头" value="all" /><el-option label="前 2 个镜头" :value="2" /><el-option label="前 5 个镜头" :value="5" /><el-option label="前 10 个镜头" :value="10" /></el-select></el-form-item>
-        <div class="generateAction"><el-button type="primary" :loading="episodeBusy" :disabled="!canStartEpisode" @click="startEpisode">{{ segmentLimit === 'all' ? (mode === 'firstFrame' ? '生成整集（首帧生视频）' : '生成整集（长视频接缝）') : `生成前 ${segmentLimit} 段` }}</el-button></div>
+        <div class="generateAction"><el-button type="primary" :loading="episodeBusy" :disabled="!canStartEpisode" @click="startEpisode">{{ segmentLimit === 'all' ? '生成整集（首帧生视频）' : `生成前 ${segmentLimit} 段首帧视频` }}</el-button></div>
       </div>
       <el-alert v-if="missingFirstFrames" type="warning" :closable="false" showIcon :title="`还有 ${missingFirstFrames} 个镜头没有锁定首帧，请先完成切割绑定`" />
-      <el-alert v-else-if="mode === 'continuity'" type="info" :closable="false" showIcon title="接缝模式会把上一段尾部帧组合为 H3 参考上下文，并把上一段最后一帧作为下一段锁定起点。" />
+      <el-alert v-else type="info" :closable="false" showIcon title="首帧生视频模式会为每个镜头提交独立视频任务，镜头之间按剪辑点直接拼接。" />
 
       <div v-if="activeJob" class="jobPanel">
         <div class="progressHeader"><strong>第 {{ Math.min(activeJob.currentIndex + 1, activeJob.totalSegments) }} / {{ activeJob.totalSegments }} 段</strong><span>{{ progressPercent }}%</span></div>
@@ -78,13 +77,12 @@ import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
 type MediaModel = { providerId: string; providerLabel: string; modelId: string; label: string; type: "image" | "video" | "audio" };
 type StartResult = { document: ProductionDocument; job: ProductionEpisodeVideoJob };
-const props = defineProps<{ directory: string; document: ProductionDocument; imageModels: MediaModel[]; videoModels: MediaModel[]; mode: "firstFrame" | "continuity" }>();
+const props = defineProps<{ directory: string; document: ProductionDocument; imageModels: MediaModel[]; videoModels: MediaModel[] }>();
 const emit = defineEmits<{ changed: [document: ProductionDocument]; refresh: []; dirty: [] }>();
 const selectedEpisodeId = ref(props.document.episodes[0]?.id ?? "");
 const selectedSheetId = ref("");
 const imageModelKey = ref("");
 const videoModelKey = ref("");
-const contextFrames = ref<5 | 22 | 39 | 56>(22);
 const segmentLimit = ref<"all" | number>("all");
 const sheetBusy = ref(false);
 const episodeBusy = ref(false);
@@ -93,8 +91,6 @@ const localDirty = ref(false);
 const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets);
 const imageModelOptions = computed(() => props.imageModels);
 const h3VideoModels = computed(() => props.videoModels.filter(model => model.providerId === "solodramaComfyHub" && /h3|minimax/i.test(model.label)));
-const moduleLabel = computed(() => props.mode === "firstFrame" ? "首帧生视频" : "长视频接缝");
-const moduleDescription = computed(() => props.mode === "firstFrame" ? "用 25 宫格切出的锁定首帧逐镜头生成视频，再自动合成本集成片。" : "用上一段尾部帧建立 H3 上下文，逐段生成后裁接并自动合并整集。");
 const selectedEpisode = computed(() => props.document.episodes.find(episode => episode.id === selectedEpisodeId.value));
 const episodeShots = computed(() => selectedEpisode.value?.scenes.slice().sort((left, right) => left.number - right.number).flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number)) ?? []);
 const imageAssets = computed(() => props.document.assets.filter(asset => asset.type === "image"));
@@ -110,7 +106,7 @@ const displayCells = computed<ProductionStoryboardCell[]>(() => sheet.value?.cel
 const mappedShots = computed(() => episodeShots.value.filter(shot => shot.firstFrameLocked && shot.firstFrameAssetId).length);
 const missingFirstFrames = computed(() => targetShots.value.filter(shot => !shot.firstFrameLocked || !shot.firstFrameAssetId).length);
 const activeJob = computed(() => {
-  const jobs = props.document.episodeVideoJobs.filter(job => job.episodeId === selectedEpisodeId.value && job.mode === props.mode);
+  const jobs = props.document.episodeVideoJobs.filter(job => job.episodeId === selectedEpisodeId.value && job.mode === "firstFrame");
   return jobs.find(job => job.id === activeJobId.value) ?? jobs.slice().sort((left, right) => right.createdAt - left.createdAt)[0];
 });
 const jobOutputUrl = computed(() => activeJob.value?.outputAssetId ? assetUrls.value[activeJob.value.outputAssetId] : undefined);
@@ -178,7 +174,6 @@ watch(() => props.document.episodes.map(episode => episode.id).join("|"), () => 
   if (!props.document.episodes.some(episode => episode.id === selectedEpisodeId.value)) selectedEpisodeId.value = props.document.episodes[0]?.id ?? "";
 });
 watch(selectedEpisodeId, () => { activeJobId.value = ""; });
-watch(() => props.mode, () => { activeJobId.value = ""; });
 watch(sheets, (items) => {
   if (!items.some(item => item.id === selectedSheetId.value)) selectedSheetId.value = items[0]?.id ?? "";
 }, { immediate: true, deep: true });
@@ -227,7 +222,7 @@ async function startEpisode() {
     const currentDocument = await persistLocalChanges();
     const result = await http<StartResult>({ method: "POST", url: "/api/production/episode/start", data: {
       directory: props.directory, expectedRevision: currentDocument.revision, episodeId: selectedEpisodeId.value, sheetId: sheet.value?.id,
-      mode: props.mode, providerId: model.providerId, modelId: model.modelId, contextFrames: contextFrames.value,
+      mode: "firstFrame", providerId: model.providerId, modelId: model.modelId,
       ...(segmentLimit.value === "all" ? {} : { segmentLimit: segmentLimit.value }),
     } });
     activeJobId.value = result.job.id;
