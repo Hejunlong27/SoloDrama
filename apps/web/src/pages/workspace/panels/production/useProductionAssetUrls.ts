@@ -2,7 +2,11 @@ import { onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from "vue"
 import type { ProductionAsset } from "@solodrama/production";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 
-export function useProductionAssetUrls(directory: MaybeRefOrGetter<string>, assets: MaybeRefOrGetter<ProductionAsset[]>) {
+export function useProductionAssetUrls(
+  directory: MaybeRefOrGetter<string>,
+  assets: MaybeRefOrGetter<ProductionAsset[]>,
+  mediaTypes: MaybeRefOrGetter<ProductionAsset["type"][]> = ["image"],
+) {
   const files = useWorkspaceFiles(directory);
   const assetUrls = ref<Record<string, string>>({});
   const releases = new Map<string, () => void>();
@@ -13,7 +17,8 @@ export function useProductionAssetUrls(directory: MaybeRefOrGetter<string>, asse
   }
   async function load(items: ProductionAsset[]) {
     releaseAll();
-    await Promise.all(items.filter(asset => asset.type === "image").map(async asset => {
+    const allowed = new Set(toValue(mediaTypes));
+    await Promise.all(items.filter(asset => allowed.has(asset.type)).map(async asset => {
       const shared = files.acquireUrl(asset.path, asset.mimeType);
       releases.set(asset.id, shared.release);
       try { assetUrls.value[asset.id] = await shared.url; }
@@ -24,7 +29,7 @@ export function useProductionAssetUrls(directory: MaybeRefOrGetter<string>, asse
       }
     }));
   }
-  watch(() => toValue(assets).map(asset => `${asset.id}:${asset.path}:${asset.mimeType}`).join("|"), () => { void load(toValue(assets)); }, { immediate: true });
+  watch([() => toValue(assets).map(asset => `${asset.id}:${asset.path}:${asset.mimeType}:${asset.type}`).join("|"), () => toValue(mediaTypes).join("|")], () => { void load(toValue(assets)); }, { immediate: true });
   onScopeDispose(releaseAll);
   return { assetUrls };
 }

@@ -38,15 +38,16 @@
 
         <section class="artifactCard">
           <div class="cardTitle"><strong>故事板 / 分镜图</strong><el-switch v-model="options.storyboardEnabled" size="small" /></div>
-          <button type="button" class="artifactPreview" :class="{ active: activeArtifact === 'storyboard' }" @click="activeArtifact = 'storyboard'"><img v-if="artifactUrl('storyboard')" :src="artifactUrl('storyboard')" alt="故事板" /><span v-else><icon-photo :size="25" /><small>生成或上传故事板参考图</small></span></button>
+          <div class="artifactPreview"><img v-if="artifactUrl('storyboard')" :src="artifactUrl('storyboard')" alt="故事板" /><span v-else><icon-photo :size="25" /><small>生成或上传故事板参考图</small></span></div>
           <div class="artifactActions"><el-checkbox v-model="options.useStoryboardReference">作为视频参考</el-checkbox><el-button size="small" :disabled="!options.storyboardEnabled" :loading="artifactBusy('storyboard')" @click="generateArtifact('storyboard')">生成参考</el-button></div>
         </section>
 
         <section class="artifactCard">
           <div class="cardTitle"><strong>站位图</strong><el-switch v-model="options.blockingEnabled" size="small" /></div>
-          <button type="button" class="artifactPreview" :class="{ active: activeArtifact === 'blocking' }" @click="activeArtifact = 'blocking'"><img v-if="artifactUrl('blocking')" :src="artifactUrl('blocking')" alt="站位图" /><span v-else><icon-map :size="25" /><small>生成或上传站位参考图</small></span></button>
+          <div class="artifactPreview"><img v-if="artifactUrl('blocking')" :src="artifactUrl('blocking')" alt="站位图" /><span v-else><icon-map :size="25" /><small>生成或上传站位参考图</small></span></div>
           <div class="artifactActions"><el-checkbox v-model="options.useBlockingReference">作为视频参考</el-checkbox><el-button size="small" :disabled="!options.blockingEnabled" :loading="artifactBusy('blocking')" @click="generateArtifact('blocking')">生成参考</el-button></div>
         </section>
+        <section class="artifactModelCard"><span>参考图生成模型</span><el-select v-model="imageModelKey" filterable size="small" placeholder="图像模型"><el-option v-for="model in imageModels" :key="modelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="modelKey(model)" /></el-select></section>
       </aside>
 
       <main class="promptColumn">
@@ -69,10 +70,9 @@
       </main>
 
       <aside class="outputColumn">
-        <div class="cardTitle"><strong>生成预览</strong><button type="button" class="textButton">历史记录 ›</button></div>
-        <div class="outputTabs"><button v-for="item in outputTabs" :key="item.value" type="button" :class="{ active: activeArtifact === item.value }" @click="activeArtifact = item.value">{{ item.label }}</button></div>
-        <div class="outputPreview"><img v-if="activeArtifactUrl" :src="activeArtifactUrl" :alt="artifactLabel" /><div v-else><icon-photo :size="30" /><span>{{ artifactLabel }}会显示在这里</span><small>生成后自动登记为 Production Asset</small></div></div>
-        <div class="imageGenerationBar"><el-select v-model="imageModelKey" filterable placeholder="图像编辑模型"><el-option v-for="model in imageModels" :key="modelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="modelKey(model)" /></el-select><el-button type="primary" :loading="artifactBusy(activeArtifact)" :disabled="!activeArtifactEnabled" @click="generateArtifact(activeArtifact)">生成{{ artifactLabel }}</el-button></div>
+        <div class="cardTitle"><strong>视频片段预览</strong><el-button size="small" text @click="emit('sync')">同步任务</el-button></div>
+        <div class="videoPreview"><video v-if="selectedVideoUrl" :src="selectedVideoUrl" controls preload="metadata" /><div v-else><icon-video :size="34" /><span>当前镜头尚无视频片段</span><small>完成视频生成后，选中 Take 的视频会在这里播放</small></div></div>
+        <div v-if="selectedTake" class="selectedVideoMeta"><strong>Take {{ selectedTake.number }}</strong><span>{{ selectedTake.providerId }} / {{ selectedTake.modelId }}</span><small>{{ selectedTake.outputAssetId ? assetName(selectedTake.outputAssetId) : selectedTake.error || '等待视频输出' }}</small></div>
         <div class="takeStrip"><div class="cardTitle"><strong>Take 版本</strong><el-button size="small" text @click="emit('sync')">同步</el-button></div><div class="takeList"><article v-for="take in shot.takes" :key="take.id" class="takeCard" :class="{ selected: take.id === shot.selectedTakeId }"><div><strong>Take {{ take.number }}</strong><small>{{ take.providerId }} / {{ take.modelId }}</small></div><el-tag size="small" :type="take.status === 'completed' || take.status === 'confirmed' ? 'success' : take.status === 'failed' ? 'danger' : 'warning'">{{ take.status }}</el-tag><small>{{ take.outputAssetId ? assetName(take.outputAssetId) : take.error || '等待任务' }}</small><div class="takeActions"><el-button v-if="take.outputAssetId" size="small" :disabled="take.id === shot.selectedTakeId" @click="emit('selectTake', take.id)">设为正式</el-button><el-button v-if="take.status === 'generating' && take.taskId" size="small" type="danger" @click="emit('cancelTask', take.taskId)">取消</el-button></div></article><el-empty v-if="!shot.takes.length" description="尚未生成 Take" :imageSize="46" /></div></div>
       </aside>
     </div>
@@ -82,7 +82,7 @@
 import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import type { ProductionCharacter, ProductionDocument, ProductionEpisode, ProductionLocation, ProductionProp, ProductionScene, ProductionShot } from "@solodrama/production";
-import { IconBox, IconBuilding, IconMap, IconPhoto, IconUser } from "@tabler/icons-vue";
+import { IconBox, IconBuilding, IconMap, IconPhoto, IconUser, IconVideo } from "@tabler/icons-vue";
 import http from "@/lib/http";
 import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
@@ -101,15 +101,13 @@ const emit = defineEmits<{
 const defaults = () => ({ storyboardEnabled: true, shotImageEnabled: false, blockingEnabled: false, useStoryboardReference: true, useShotImageReference: true, useBlockingReference: true, continueFromPreviousShot: false });
 if (!props.shot.generationOptions) props.shot.generationOptions = defaults();
 const options = computed(() => props.shot.generationOptions!);
-const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets);
+const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets, ["image", "video"]);
 const promptModelKey = ref("");
 const videoModelKey = ref("");
 const imageModelKey = ref("");
 const workflowId = ref("");
 const instanceId = ref("");
 const optimizing = ref<"general" | "h3" | "">("");
-const activeArtifact = ref<"storyboard" | "shotImage" | "blocking">("storyboard");
-const outputTabs = [{ label: "故事板", value: "storyboard" }, { label: "站位图", value: "blocking" }] as const;
 const imageModels = computed(() => props.mediaModels.filter(model => model.type === "image"));
 const videoModels = computed(() => props.mediaModels.filter(model => model.type === "video"));
 const selectedShotId = computed({ get: () => props.shot.id, set: (value: string) => { if (value !== props.shot.id) emit("selectShot", value); } });
@@ -127,9 +125,8 @@ const locationRef = computed(() => { const location = props.scene.locationId ? p
 const propRefs = computed(() => props.shot.propIds.flatMap(id => props.document.props.filter(item => item.id === id)).map(item => propReference(item)));
 const commonPrompt = computed({ get: () => props.shot.h3VideoPrompt || props.shot.videoPrompt || "", set: (value: string) => { props.shot.videoPrompt = value; props.shot.h3VideoPrompt = value; } });
 const continueFromPreviousShot = computed({ get: () => options.value.continueFromPreviousShot, set: (value: boolean) => { options.value.continueFromPreviousShot = value; } });
-const activeArtifactUrl = computed(() => artifactUrl(activeArtifact.value));
-const artifactLabel = computed(() => ({ storyboard: "故事板", shotImage: "分镜图", blocking: "站位图" })[activeArtifact.value]);
-const activeArtifactEnabled = computed(() => activeArtifact.value === "storyboard" ? options.value.storyboardEnabled : activeArtifact.value === "blocking" ? options.value.blockingEnabled : options.value.shotImageEnabled);
+const selectedTake = computed(() => props.shot.takes.find(take => take.id === props.shot.selectedTakeId) ?? props.shot.takes.find(take => !!take.outputAssetId));
+const selectedVideoUrl = computed(() => selectedTake.value?.outputAssetId ? assetUrls.value[selectedTake.value.outputAssetId] : undefined);
 function modelKey(model: Model) { return JSON.stringify([model.providerId, model.modelId]); }
 function pickModel(models: Model[], key: string) { try { const value = JSON.parse(key); return models.find(model => model.providerId === value[0] && model.modelId === value[1]); } catch { return undefined; } }
 function referenceImage(ids: string[]) { return ids.map(id => assetUrls.value[id]).find(Boolean) ?? ""; }
@@ -167,4 +164,11 @@ async function optimize(mode: "general" | "h3") { const model = pickModel(props.
 .castRow { grid-template-columns: 58px minmax(0, 1fr); }
 .castThumb { width: 58px; height: 50px; }
 .castThumb img, .sceneThumb img, .propThumb img { background: var(--el-bg-color); object-fit: contain; }
+.artifactModelCard { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 9px; background: var(--el-fill-color-lighter); }
+.artifactModelCard > span { color: var(--el-text-color-secondary); font-size: 9px; }
+.videoPreview { display: grid; min-height: 360px; flex: 1; place-items: center; overflow: hidden; border-radius: 9px; background: repeating-conic-gradient(var(--el-fill-color-light) 0 25%, var(--el-fill-color-lighter) 0 50%) 50% / 20px 20px; }
+.videoPreview video { width: 100%; height: 100%; max-height: 560px; object-fit: contain; background: #000; }
+.videoPreview > div { display: grid; place-items: center; gap: 7px; color: var(--el-text-color-secondary); text-align: center; }
+.videoPreview span { font-size: 11px; }.videoPreview small { color: var(--el-text-color-placeholder); font-size: 8px; }
+.selectedVideoMeta { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--el-fill-color-lighter); font-size: 9px; }.selectedVideoMeta span, .selectedVideoMeta small { overflow: hidden; color: var(--el-text-color-secondary); text-overflow: ellipsis; white-space: nowrap; }
 </style>

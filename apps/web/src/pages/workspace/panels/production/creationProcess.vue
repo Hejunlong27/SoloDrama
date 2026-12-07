@@ -64,7 +64,7 @@ import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
 type AssetItem = (ProductionCharacter | ProductionLocation | ProductionProp) & { kind: "character" | "location" | "prop" };
 const props = defineProps<{ directory: string; document: ProductionDocument; section: "assets" | "storyboard" }>();
-const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets);
+const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets, ["image", "video"]);
 const selectedEpisodeId = ref(props.document.episodes[0]?.id ?? "");
 const downloading = ref(false);
 const assetItems = computed<AssetItem[]>(() => [
