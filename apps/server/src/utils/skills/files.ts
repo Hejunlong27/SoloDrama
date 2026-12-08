@@ -1,4 +1,4 @@
-import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
+import { loadSkillsFromDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { lstat, readdir, readFile, realpath, rm } from "@solodrama/file";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import conf from "@/utils/conf";
@@ -14,6 +14,26 @@ export function directory() {
 
 export function isEnabled(name: string) {
   return !conf.get("disabledSkills", []).includes(name);
+}
+
+export async function applyDefaultEnabledStates() {
+  const { root } = await verifyRoot();
+  const { skills } = loadSkillsFromDir({ dir: root, source: "user" });
+  const applied = new Set(conf.get("skillDefaultApplied", []));
+  const disabled = new Set(conf.get("disabledSkills", []));
+  let changed = false;
+  for (const skill of skills) {
+    const { frontmatter } = parseFrontmatter(await readFile(skill.filePath, "utf8"));
+    const metadata = frontmatter.metadata && typeof frontmatter.metadata === "object" && !Array.isArray(frontmatter.metadata)
+      ? frontmatter.metadata as Record<string, unknown> : {};
+    if (metadata.defaultEnabled !== false || applied.has(skill.name)) continue;
+    disabled.add(skill.name);
+    applied.add(skill.name);
+    changed = true;
+  }
+  if (!changed) return;
+  conf.set("disabledSkills", [...disabled]);
+  conf.set("skillDefaultApplied", [...applied]);
 }
 
 export async function setEnabled(name: string, enabled: boolean) {

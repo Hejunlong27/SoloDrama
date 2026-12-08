@@ -4,6 +4,7 @@ description: 短剧导演与分镜设计。用户要求拆场景、设计镜头�
 metadata:
   version: "1.0.0"
   displayName: 导演与分镜
+  defaultEnabled: false
 ---
 
 # 导演与分镜

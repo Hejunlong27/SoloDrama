@@ -22,6 +22,8 @@ const app = await createApp({
   providersRoot: resolve(appDirectory, fromSource ? "packages/providers/src" : "build/providers"),
   skillsRoot: resolve(appDirectory, fromSource ? "packages/skills" : "build/skills"),
 });
+const { applyDefaultEnabledStates } = await import("./utils/skills/files");
+await applyDefaultEnabledStates();
 const { initializeMcpRuntime } = await import("./utils/mcp/runtime");
 
 const { startMultiTenantRuntime } = await import("./utils/multiTenant");

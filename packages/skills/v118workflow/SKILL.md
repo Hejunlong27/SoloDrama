@@ -4,6 +4,7 @@ description: 融合 SoloDrama v1.1.8 的编剧方法、12 类叙事技法、11 �
 metadata:
   version: "1.1.0"
   displayName: v1.1.8 分集制作流程
+  defaultEnabled: false
   author: SoloDrama
   github: ""
 ---

@@ -4,6 +4,7 @@ description: 图片生成提示词设计。用户要求写生图提示词、优�
 metadata:
   version: "1.0.0"
   displayName: 图片提示词设计
+  defaultEnabled: false
 ---
 
 # 图片提示词设计

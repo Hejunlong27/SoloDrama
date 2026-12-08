@@ -4,6 +4,7 @@ description: 短剧资产提取与生成流程。用户要求提取角色、场�
 metadata:
   version: "1.0.0"
   displayName: 资产提取与生成
+  defaultEnabled: false
 ---
 
 # 资产提取与生成

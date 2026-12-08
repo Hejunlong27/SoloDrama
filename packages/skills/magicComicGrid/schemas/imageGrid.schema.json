@@ -1,0 +1,60 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "magic-comic-grid/schemas/imageGrid.schema.json",
+  "title": "Magic Comic Grid · 3×3 九宫格生图提示词",
+  "description": "AI 生图提示词工程师的输出契约。九宫格生图提示词以本 schema 作为 JSON 交付结构。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scene", "scene_title", "style_anchor", "aspect_ratio", "grid"],
+  "properties": {
+    "scene": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "场景序号"
+    },
+    "scene_title": {
+      "type": "string",
+      "description": "场景一句话标题（如：雨夜古堡·符文觉醒）"
+    },
+    "style_anchor": {
+      "type": "string",
+      "description": "2D 动画电影风格锚点；**只写一次**，不应出现在每条 prompt 内",
+      "pattern": "2D动画电影质感"
+    },
+    "aspect_ratio": {
+      "type": "string",
+      "enum": ["16:9"],
+      "description": "画幅比，固定 16:9"
+    },
+    "grid": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "description": "九宫格分镜图提示词，固定 9 项，position 依次 1-1…3-3",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["position", "shot_id", "prompt", "cn_desc"],
+        "properties": {
+          "position": {
+            "type": "string",
+            "enum": ["1-1", "1-2", "1-3", "2-1", "2-2", "2-3", "3-1", "3-2", "3-3"]
+          },
+          "shot_id": {
+            "type": "string",
+            "description": "对应分镜脚本的镜号，如 01"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "该镜头专属中文生图提示词（不重复内嵌风格锚点）。九个 prompt 必须画幅/分辨率完全一致，以保证 3×3 无缝切割；每项统一横版满幅并含 --ar 16:9",
+            "pattern": "--ar 16:9"
+          },
+          "cn_desc": {
+            "type": "string",
+            "description": "一句话中文备注"
+          }
+        }
+      }
+    }
+  }
+}
