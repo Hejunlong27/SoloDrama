@@ -230,8 +230,30 @@ function buildWorkflow(workflow: RuntimeComfyWorkflow, request: HubRequest, inst
     const match = /^(\d+)x(\d+)$/i.exec(request.size);
     if (match) { applyTarget(parsed, targets(mapping.width)[0]!, Number(match[1])); applyTarget(parsed, targets(mapping.height)[0]!, Number(match[2])); }
   }
+  if (!request.size && request.resolution) {
+    const dimensions = resolutionDimensions(request.resolution, request.ratio);
+    if (dimensions && mapping.width && mapping.height) {
+      applyTarget(parsed, targets(mapping.width)[0]!, dimensions.width);
+      applyTarget(parsed, targets(mapping.height)[0]!, dimensions.height);
+    } else if (dimensions && mapping.size) {
+      applyTarget(parsed, targets(mapping.size)[0]!, Math.round(dimensions.width * dimensions.height / 10000) / 100);
+    }
+  }
   if (mapping.extra && typeof mapping.extra === "object") for (const [field, target] of Object.entries(mapping.extra)) if (Object.hasOwn(request.other || {}, field)) applyTargets(parsed, target, request.other![field]);
   return { workflow: parsed, mapping, images: request.images?.length ? request.images : request.firstFrame ? [request.firstFrame, ...(request.lastFrame ? [request.lastFrame] : [])] : [], videos: request.videos ?? [] };
+}
+
+function resolutionDimensions(resolution: string, ratio?: string) {
+  const requestedShortSide = Math.round(Number.parseFloat(resolution));
+  if (!Number.isFinite(requestedShortSide) || requestedShortSide < 64) return undefined;
+  const match = /^(\d+):(\d+)$/.exec(ratio ?? "");
+  const widthRatio = match ? Number(match[1]) : 9;
+  const heightRatio = match ? Number(match[2]) : 16;
+  if (!widthRatio || !heightRatio) return undefined;
+  // ACT: H3 视频节点要求宽高按 64 对齐；以短边档位为基准，长边按比例取最近的 64 倍数。
+  const shortSide = Math.max(64, Math.round(requestedShortSide / 64) * 64);
+  const longSide = Math.max(64, Math.round(shortSide * Math.max(widthRatio, heightRatio) / Math.min(widthRatio, heightRatio) / 64) * 64);
+  return widthRatio >= heightRatio ? { width: longSide, height: shortSide } : { width: shortSide, height: longSide };
 }
 
 function markNotSubmitted(error: unknown) {

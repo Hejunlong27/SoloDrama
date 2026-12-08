@@ -598,6 +598,7 @@
       "name": "@solodrama/node-image-generation",
       "version": "2.0.0",
       "dependencies": {
+        "@solodrama/production": "workspace:*",
         "@tabler/icons-vue": "^3.46.0",
       },
       "devDependencies": {

@@ -93,6 +93,7 @@
         </div>
       </div>
     </section>
+    <styleLibrarySettings />
     <nodeMenuSettings />
     <canvasShortcuts />
     <extensionAssociationsDialog v-if="!publicWeb" v-model="associationsVisible" />
@@ -109,6 +110,7 @@ import { actualPlatform } from "@/lib/platform";
 import ui from "./ui.vue";
 import canvasShortcuts from "./canvasShortcuts.vue";
 import nodeMenuSettings from "./nodeMenuSettings.vue";
+import styleLibrarySettings from "./styleLibrarySettings.vue";
 import extensionAssociationsDialog from "./extensionAssociationsDialog.vue";
 
 const associationsVisible = ref(false);

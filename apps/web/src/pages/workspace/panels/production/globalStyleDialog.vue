@@ -23,9 +23,9 @@
     <template #footer><el-button @click="visible = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
   </el-dialog>
 </template><script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import { getStylePrompt, styleGroups, styleLibrary, type StyleLibraryItem } from "@solodrama/node-shared/styleLibrary";
+import { enabledStyleGroups, getStylePrompt, readEnabledStyleKeys, styleLibrary, stylePreferenceEvent, type StyleLibraryItem } from "@solodrama/node-shared/styleLibrary";
 import { projectSettingsPath, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { buildProjectSettings } from "@/lib/projectDefaults";
@@ -39,13 +39,17 @@ const search = ref("");
 const group = ref("all");
 const saving = ref(false);
 const form = reactive({ styleKey: "", stylePrompt: "" });
-const groupOptions = [{ label: "全部", value: "all" }, ...styleGroups.map(item => ({ label: item.label, value: item.key }))];
+const groups = ref(enabledStyleGroups());
+const groupOptions = computed(() => [{ label: "全部", value: "all" }, ...groups.value.map(item => ({ label: item.label, value: item.key }))]);
 const currentStyle = computed(() => styleLibrary.find(item => item.key === form.styleKey));
 const filteredStyles = computed(() => {
   const query = search.value.trim().toLowerCase();
-  return styleLibrary.filter(item => (group.value === "all" || item.groupKey === group.value)
+  return groups.value.flatMap(item => item.styles).filter(item => (group.value === "all" || item.groupKey === group.value)
     && (!query || [item.nameZh, item.nameEn, item.promptZh, item.promptEn].some(value => value.toLowerCase().includes(query))));
 });
+function refreshGroups() { groups.value = enabledStyleGroups(readEnabledStyleKeys()); }
+onMounted(() => window.addEventListener(stylePreferenceEvent, refreshGroups));
+onBeforeUnmount(() => window.removeEventListener(stylePreferenceEvent, refreshGroups));
 watch(visible, async value => {
   if (!value || !props.directory) return;
   try {

@@ -1,8 +1,8 @@
 const sourceWorkflow: Record<string, unknown> = {
-  "id": "ceb9fc18-2369-4f9a-89a5-ca7faa9a2c61",
+  "id": "e3f2b845-8f2c-4b5a-9caf-eac1029d3e7e",
   "revision": 0,
-  "last_node_id": 296,
-  "last_link_id": 489,
+  "last_node_id": 292,
+  "last_link_id": 482,
   "nodes": [
     {
       "id": 121,
@@ -19,14 +19,14 @@ const sourceWorkflow: Record<string, unknown> = {
         "collapsed": false,
         "disabled": false
       },
-      "order": 39,
+      "order": 40,
       "mode": 0,
       "inputs": [
         {
           "label": "samples",
           "name": "samples",
           "type": "LATENT",
-          "link": 488
+          "link": 281
         },
         {
           "label": "vae",
@@ -73,14 +73,14 @@ const sourceWorkflow: Record<string, unknown> = {
         "collapsed": false,
         "disabled": false
       },
-      "order": 38,
+      "order": 39,
       "mode": 0,
       "inputs": [
         {
           "label": "samples",
           "name": "samples",
           "type": "LATENT",
-          "link": 487
+          "link": 280
         },
         {
           "label": "vae",
@@ -160,6 +160,119 @@ const sourceWorkflow: Record<string, unknown> = {
       "bgcolor": "#355"
     },
     {
+      "id": 129,
+      "type": "RandomNoise",
+      "pos": [
+        -261.11187744140625,
+        4937.1435546875
+      ],
+      "size": [
+        360,
+        90
+      ],
+      "flags": {
+        "disabled": false
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "noise_seed",
+          "name": "noise_seed",
+          "type": "INT",
+          "widget": {
+            "name": "noise_seed"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "NOISE",
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            253
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RandomNoise",
+        "cnr_id": "comfy-core",
+        "ver": "0.30.0",
+        "ue_properties": {
+          "version": "7.8",
+          "widget_ue_connectable": {
+            "noise_seed": true
+          },
+          "input_ue_unconnectable": {}
+        }
+      },
+      "widgets_values": [
+        231729625627332,
+        "randomize"
+      ],
+      "widgets_values_named": {
+        "noise_seed": 231729625627332,
+        "control_after_generate": "randomize"
+      },
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 126,
+      "type": "BasicGuider",
+      "pos": [
+        -257.6908264160156,
+        5083.416015625
+      ],
+      "size": [
+        360,
+        60
+      ],
+      "flags": {
+        "disabled": false
+      },
+      "order": 36,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 476
+        },
+        {
+          "label": "conditioning",
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 270
+        }
+      ],
+      "outputs": [
+        {
+          "label": "GUIDER",
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            254
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "BasicGuider",
+        "cnr_id": "comfy-core",
+        "ver": "0.30.0",
+        "ue_properties": {
+          "version": "7.8",
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {}
+        }
+      },
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
       "id": 150,
       "type": "VAELoader",
       "pos": [
@@ -173,7 +286,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 0,
+      "order": 1,
       "mode": 0,
       "inputs": [
         {
@@ -445,7 +558,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 1,
+      "order": 2,
       "mode": 0,
       "inputs": [
         {
@@ -744,7 +857,7 @@ const sourceWorkflow: Record<string, unknown> = {
       ],
       "size": [
         410,
-        484
+        524
       ],
       "flags": {
         "disabled": false
@@ -899,7 +1012,19 @@ const sourceWorkflow: Record<string, unknown> = {
           "name": "ref_images.ref_image_6",
           "shape": 7,
           "type": "IMAGE",
-          "link": null
+          "link": 479
+        },
+        {
+          "name": "ref_images.ref_image_7",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 480
+        },
+        {
+          "name": "ref_images.ref_image_8",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 481
         }
       ],
       "outputs": [
@@ -908,8 +1033,7 @@ const sourceWorkflow: Record<string, unknown> = {
           "name": "positive",
           "type": "CONDITIONING",
           "links": [
-            479,
-            480
+            270
           ]
         },
         {
@@ -917,7 +1041,7 @@ const sourceWorkflow: Record<string, unknown> = {
           "name": "LATENT",
           "type": "LATENT",
           "links": [
-            483
+            271
           ]
         }
       ],
@@ -968,7 +1092,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 2,
+      "order": 3,
       "mode": 0,
       "inputs": [
         {
@@ -987,8 +1111,7 @@ const sourceWorkflow: Record<string, unknown> = {
           "name": "VAE",
           "type": "VAE",
           "links": [
-            307,
-            489
+            307
           ]
         }
       ],
@@ -1025,8 +1148,8 @@ const sourceWorkflow: Record<string, unknown> = {
       "id": 155,
       "type": "SolAttnMiniMax",
       "pos": [
-        -1428.8629087040877,
-        4910.864049422479
+        -1411.9863999777378,
+        4915.364451749506
       ],
       "size": [
         250.2197723388672,
@@ -1211,11 +1334,89 @@ const sourceWorkflow: Record<string, unknown> = {
       "bgcolor": "#355"
     },
     {
+      "id": 125,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        157.47669982910156,
+        4957.544921875
+      ],
+      "size": [
+        230,
+        248.75
+      ],
+      "flags": {
+        "disabled": false
+      },
+      "order": 38,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "noise",
+          "name": "noise",
+          "type": "NOISE",
+          "link": 253
+        },
+        {
+          "label": "guider",
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 254
+        },
+        {
+          "label": "sampler",
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 255
+        },
+        {
+          "label": "sigmas",
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 256
+        },
+        {
+          "label": "latent_image",
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 271
+        }
+      ],
+      "outputs": [
+        {
+          "label": "output",
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            280,
+            281
+          ]
+        },
+        {
+          "label": "denoised_output",
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced",
+        "cnr_id": "comfy-core",
+        "ver": "0.30.0",
+        "ue_properties": {
+          "version": "7.8",
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {}
+        }
+      },
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
       "id": 124,
       "type": "BasicScheduler",
       "pos": [
-        -253.95584985421988,
-        5074.129223174811
+        -259.4013366699219,
+        5308.28515625
       ],
       "size": [
         370,
@@ -1224,7 +1425,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 36,
+      "order": 35,
       "mode": 0,
       "inputs": [
         {
@@ -1267,7 +1468,7 @@ const sourceWorkflow: Record<string, unknown> = {
           "name": "SIGMAS",
           "type": "SIGMAS",
           "links": [
-            486
+            256
           ]
         }
       ],
@@ -1372,7 +1573,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 3,
+      "order": 4,
       "mode": 0,
       "inputs": [
         {
@@ -1410,8 +1611,8 @@ const sourceWorkflow: Record<string, unknown> = {
         "ver": "0.30.0",
         "models": [
           {
-            "name": "minimax_h3_ref2va_int8_convrot.safetensors",
-            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_int8_convrot.safetensors",
+            "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
             "directory": "diffusion_models"
           }
         ],
@@ -1450,7 +1651,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 4,
+      "order": 5,
       "mode": 0,
       "inputs": [
         {
@@ -1527,7 +1728,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 5,
+      "order": 6,
       "mode": 0,
       "inputs": [],
       "outputs": [],
@@ -1705,7 +1906,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 6,
+      "order": 7,
       "mode": 0,
       "inputs": [
         {
@@ -1782,7 +1983,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 7,
+      "order": 8,
       "mode": 0,
       "inputs": [
         {
@@ -1859,7 +2060,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 8,
+      "order": 9,
       "mode": 0,
       "inputs": [
         {
@@ -1936,7 +2137,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 9,
+      "order": 10,
       "mode": 0,
       "inputs": [
         {
@@ -2013,7 +2214,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 10,
+      "order": 11,
       "mode": 0,
       "inputs": [
         {
@@ -2090,7 +2291,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 11,
+      "order": 12,
       "mode": 0,
       "inputs": [
         {
@@ -2149,7 +2350,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 12,
+      "order": 13,
       "mode": 0,
       "inputs": [
         {
@@ -2176,7 +2377,9 @@ const sourceWorkflow: Record<string, unknown> = {
           "label": "IMAGE",
           "name": "IMAGE",
           "type": "IMAGE",
-          "links": []
+          "links": [
+            481
+          ]
         },
         {
           "label": "MASK",
@@ -2214,8 +2417,8 @@ const sourceWorkflow: Record<string, unknown> = {
       "id": 290,
       "type": "LoadImage",
       "pos": [
-        -2546.7238295728343,
-        6590.3789594457585
+        -2537.0936997752437,
+        6587.168916179894
       ],
       "size": [
         270,
@@ -2224,7 +2427,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 13,
+      "order": 14,
       "mode": 0,
       "inputs": [
         {
@@ -2251,7 +2454,9 @@ const sourceWorkflow: Record<string, unknown> = {
           "label": "IMAGE",
           "name": "IMAGE",
           "type": "IMAGE",
-          "links": []
+          "links": [
+            480
+          ]
         },
         {
           "label": "MASK",
@@ -2299,7 +2504,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 14,
+      "order": 15,
       "mode": 0,
       "inputs": [
         {
@@ -2326,7 +2531,9 @@ const sourceWorkflow: Record<string, unknown> = {
           "label": "IMAGE",
           "name": "IMAGE",
           "type": "IMAGE",
-          "links": []
+          "links": [
+            479
+          ]
         },
         {
           "label": "MASK",
@@ -2374,7 +2581,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 15,
+      "order": 16,
       "mode": 0,
       "inputs": [
         {
@@ -2433,7 +2640,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 16,
+      "order": 17,
       "mode": 0,
       "inputs": [
         {
@@ -2477,8 +2684,8 @@ const sourceWorkflow: Record<string, unknown> = {
       "id": 123,
       "type": "KSamplerSelect",
       "pos": [
-        -252.68732128941457,
-        4952.731448271765
+        -255.4100646972656,
+        5181.44189453125
       ],
       "size": [
         370,
@@ -2487,7 +2694,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 17,
+      "order": 18,
       "mode": 0,
       "inputs": [
         {
@@ -2506,7 +2713,7 @@ const sourceWorkflow: Record<string, unknown> = {
           "name": "SAMPLER",
           "type": "SAMPLER",
           "links": [
-            484
+            255
           ]
         }
       ],
@@ -2545,7 +2752,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 18,
+      "order": 19,
       "mode": 0,
       "showAdvanced": false,
       "inputs": [
@@ -2622,12 +2829,12 @@ const sourceWorkflow: Record<string, unknown> = {
       },
       "widgets_values": [
         "9:16 (Portrait Widescreen)",
-        1,
+        0.9,
         32
       ],
       "widgets_values_named": {
         "aspect_ratio": "9:16 (Portrait Widescreen)",
-        "megapixels": 1,
+        "megapixels": 0.9,
         "multiple": 32
       },
       "color": "#232",
@@ -2641,13 +2848,13 @@ const sourceWorkflow: Record<string, unknown> = {
         4921.6108105757885
       ],
       "size": [
-        342.9579712882847,
-        86.94177928524914
+        384.1394653320313,
+        82
       ],
       "flags": {
         "disabled": false
       },
-      "order": 35,
+      "order": 34,
       "mode": 0,
       "inputs": [
         {
@@ -2682,6 +2889,7 @@ const sourceWorkflow: Record<string, unknown> = {
           "type": "MODEL",
           "links": [
             296,
+            476,
             482
           ]
         }
@@ -2722,7 +2930,7 @@ const sourceWorkflow: Record<string, unknown> = {
       "flags": {
         "disabled": false
       },
-      "order": 40,
+      "order": 41,
       "mode": 0,
       "inputs": [
         {
@@ -2911,11 +3119,11 @@ const sourceWorkflow: Record<string, unknown> = {
       "bgcolor": "#535"
     },
     {
-      "id": 293,
+      "id": 292,
       "type": "SelfLiftH3Sampler",
       "pos": [
-        -99.48854909067418,
-        5272.5435877078
+        477.69695456267715,
+        5337.450556341353
       ],
       "size": [
         379.6607421875,
@@ -2933,56 +3141,45 @@ const sourceWorkflow: Record<string, unknown> = {
         {
           "name": "positive",
           "type": "CONDITIONING",
-          "link": 479
+          "link": null
         },
         {
           "name": "negative",
           "type": "CONDITIONING",
-          "link": 481
+          "link": null
         },
         {
           "name": "vae",
           "type": "VAE",
-          "link": 489
+          "link": null
         },
         {
           "name": "latent_image",
           "type": "LATENT",
-          "link": 483
+          "link": null
         },
         {
           "name": "sampler",
           "type": "SAMPLER",
-          "link": 484
+          "link": null
         },
         {
           "name": "sigmas",
           "type": "SIGMAS",
-          "link": 486
+          "link": null
         },
         {
           "name": "model_hires",
           "shape": 7,
           "type": "MODEL",
           "link": null
-        },
-        {
-          "name": "seed",
-          "type": "INT",
-          "widget": {
-            "name": "seed"
-          },
-          "link": 485
         }
       ],
       "outputs": [
         {
           "name": "LATENT",
           "type": "LATENT",
-          "links": [
-            487,
-            488
-          ]
+          "links": null
         }
       ],
       "properties": {
@@ -2991,103 +3188,96 @@ const sourceWorkflow: Record<string, unknown> = {
       "widgets_values": [
         0,
         "randomize",
-        1,
-        4,
-        0.4,
-        0.6,
+        5,
+        10,
+        0.5,
+        0,
         0.5,
         1,
         "h3_upscaler_lms_v0.1.safetensors",
         false,
-        false
+        true
       ],
       "widgets_values_named": {
         "seed": 0,
         "control_after_generate": "randomize",
-        "cfg": 1,
-        "transition_step": 4,
-        "lowres_scale": 0.4,
-        "rho": 0.6,
+        "cfg": 5,
+        "transition_step": 10,
+        "lowres_scale": 0.5,
+        "rho": 0,
         "w_min": 0.5,
         "w_max": 1,
         "upscaler_model": "h3_upscaler_lms_v0.1.safetensors",
         "highres_tiling": false,
-        "upscaler_unload": false
-      }
-    },
-    {
-      "id": 294,
-      "type": "ConditioningZeroOut",
-      "pos": [
-        -488.43213046833034,
-        5598.420828553849
-      ],
-      "size": [
-        140,
-        26
-      ],
-      "flags": {},
-      "order": 34,
-      "mode": 0,
-      "inputs": [
-        {
-          "name": "conditioning",
-          "type": "CONDITIONING",
-          "link": 480
-        }
-      ],
-      "outputs": [
-        {
-          "name": "CONDITIONING",
-          "type": "CONDITIONING",
-          "links": [
-            481
-          ]
-        }
-      ],
-      "properties": {
-        "Node name for S&R": "ConditioningZeroOut"
-      }
-    },
-    {
-      "id": 295,
-      "type": "PrimitiveInt",
-      "pos": [
-        -472.66729661628614,
-        5704.810339564755
-      ],
-      "size": [
-        270,
-        82
-      ],
-      "flags": {},
-      "order": 19,
-      "mode": 0,
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "INT",
-          "type": "INT",
-          "links": [
-            485
-          ]
-        }
-      ],
-      "title": "种子",
-      "properties": {
-        "Node name for S&R": "PrimitiveInt"
-      },
-      "widgets_values": [
-        0,
-        "randomize"
-      ],
-      "widgets_values_named": {
-        "value": 0,
-        "control_after_generate": "randomize"
+        "upscaler_unload": true
       }
     }
   ],
   "links": [
+    [
+      253,
+      129,
+      0,
+      125,
+      0,
+      "NOISE"
+    ],
+    [
+      254,
+      126,
+      0,
+      125,
+      1,
+      "GUIDER"
+    ],
+    [
+      255,
+      123,
+      0,
+      125,
+      2,
+      "SAMPLER"
+    ],
+    [
+      256,
+      124,
+      0,
+      125,
+      3,
+      "SIGMAS"
+    ],
+    [
+      270,
+      136,
+      0,
+      126,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      271,
+      136,
+      1,
+      125,
+      4,
+      "LATENT"
+    ],
+    [
+      280,
+      125,
+      0,
+      122,
+      0,
+      "LATENT"
+    ],
+    [
+      281,
+      125,
+      0,
+      121,
+      0,
+      "LATENT"
+    ],
     [
       296,
       151,
@@ -3233,6 +3423,14 @@ const sourceWorkflow: Record<string, unknown> = {
       "*"
     ],
     [
+      476,
+      151,
+      0,
+      126,
+      0,
+      "MODEL"
+    ],
+    [
       477,
       155,
       0,
@@ -3241,84 +3439,12 @@ const sourceWorkflow: Record<string, unknown> = {
       "MODEL"
     ],
     [
-      479,
-      136,
-      0,
-      293,
-      1,
-      "CONDITIONING"
-    ],
-    [
-      480,
-      136,
-      0,
-      294,
-      0,
-      "CONDITIONING"
-    ],
-    [
-      481,
-      294,
-      0,
-      293,
-      2,
-      "CONDITIONING"
-    ],
-    [
       482,
       151,
       0,
-      293,
+      292,
       0,
       "MODEL"
-    ],
-    [
-      483,
-      136,
-      1,
-      293,
-      4,
-      "LATENT"
-    ],
-    [
-      484,
-      123,
-      0,
-      293,
-      5,
-      "SAMPLER"
-    ],
-    [
-      485,
-      295,
-      0,
-      293,
-      8,
-      "INT"
-    ],
-    [
-      486,
-      124,
-      0,
-      293,
-      6,
-      "SIGMAS"
-    ],
-    [
-      487,
-      293,
-      0,
-      122,
-      0,
-      "LATENT"
-    ],
-    [
-      488,
-      293,
-      0,
-      121,
-      0,
-      "LATENT"
     ],
     [
       261,
@@ -3433,12 +3559,28 @@ const sourceWorkflow: Record<string, unknown> = {
       "IMAGE"
     ],
     [
-      489,
-      149,
+      479,
+      291,
       0,
-      293,
-      3,
-      "VAE"
+      136,
+      19,
+      "IMAGE"
+    ],
+    [
+      480,
+      290,
+      0,
+      136,
+      20,
+      "IMAGE"
+    ],
+    [
+      481,
+      289,
+      0,
+      136,
+      21,
+      "IMAGE"
     ]
   ],
   "groups": [
@@ -3686,10 +3828,10 @@ const sourceWorkflow: Record<string, unknown> = {
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.7345532429655404,
+      "scale": 0.808008567262097,
       "offset": [
-        2560.468451763697,
-        -4839.313903445077
+        2404.5323040734097,
+        -4731.525581713387
       ]
     },
     "frontendVersion": "1.57.4",

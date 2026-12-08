@@ -1,136 +1,151 @@
 <div align="center">
   <img src="./packages/assets/logo.svg" width="116" height="116" alt="SoloDrama" />
   <h1>SoloDrama</h1>
-  <p><strong>A desktop AI production platform from story idea to playable short drama</strong></p>
-  <p>Script · Assets · Storyboard · Takes · Sound · Timeline · Final Cut</p>
+  <p><strong>A local-first AI workspace for short-drama creation and production</strong></p>
+  <p>Script · Assets · Storyboard · First Frame · Long-Video Continuity · Takes · Sound · Timeline · Final Cut</p>
   <p><strong>English</strong> | <a href="./README.md">简体中文</a></p>
 </div>
 
-SoloDrama is an AI creative application for vertical short dramas, comic dramas, and serialized content production. It brings script authoring and analysis, character and location assets, storyboard design, ComfyUI generation tasks, Take versioning, voice production, pre-rendered Remotion clips, video assembly, and Jianying draft export into one project workspace.
+SoloDrama is a desktop AI production platform for vertical short dramas, comic dramas, and serialized content. It combines script understanding, character and location assets, storyboard design, image and video generation, Take management, voice production, timeline assembly, and final delivery in one local project workspace.
 
-You can validate an idea with a single shot or build a complete episode or season with persistent assets and production records. Project data, generated outputs, human confirmations, and task references keep stable IDs instead of depending on any single model call.
+You can create a single short episode or maintain stable assets and production records across a full series. Project files, references, generated outputs, model parameters, task state, and human confirmations all remain in the workspace instead of depending on any single model call.
 
-## SoloDrama 3.0 Highlights
+> Current focus: one-click Windows startup, a visual production workbench, separate single-episode and long-form drama skills, local/cloud ComfyUI workflows, character variants, first-frame video generation, long-video continuity, and project cost tracking.
 
-- **Desktop launcher**: launch with a double-click and enter the workspace after a short branded startup screen. First launch and startup failures show the full runtime state, while advanced users can open the launch control center at any time.
-- **Unified workspace**: the former standalone production page is now part of the workbench, with clear switching between Canvas, Workbench, and Documents.
-- **Short-drama production engine**: script, characters, locations, props, voices, global visual style, storyboards, Takes, narration, timeline, final video, and Jianying drafts.
-- **Universal ComfyUI hub**: local, LAN, and cloud ComfyUI instances share one instance, workflow, capability, and task protocol.
-- **Recoverable tasks**: Task Runtime stores task IDs, ProviderTaskData, and output state. Closing the launcher or restarting the app does not cancel already submitted cloud tasks.
-- **Data protection**: application files, user configuration, project data, logs, and credentials are managed separately. Upgrade and repair operations do not clear user projects.
+## Release Focus
 
-## Production Flow
+- **One-click Windows launcher**: start `solodramaLauncher.exe` without opening a terminal; rebuild stale source automatically.
+- **Unified workspace**: switch between Canvas, Workbench, Documents, and Settings while sharing the same project files.
+- **Two production skills**: the Single-Episode Short Film Skill covers one episode or a focused sequence; the Long-Form Drama Skill covers serialized episode production.
+- **Asset matrix**: characters, locations, and props use visual asset grids. Characters support master images, variants, four-view sheets, outfits, and voice design.
+- **Storyboard submodules**: First-Frame Video and Long-Video Continuity are separate experimental modules inside the storyboard area.
+- **ComfyUI workflow center**: one workflow library can run on local, LAN, or cloud instances with image, video, audio, and multi-reference mappings.
+- **Project cost ledger**: track estimated cost, verified actual cost, budget, task totals, and discrepancies. Unknown prices are never treated as zero.
+- **Recoverable tasks**: submitted cloud tasks retain task IDs and ProviderTaskData so they can be verified or resumed after a restart.
+
+## Workspace Areas
+
+| Area | Purpose |
+| --- | --- |
+| Canvas | Freely combine text, image, video, audio, generation nodes, and the 3D director stage |
+| Workbench | Organize formal production by script, assets, storyboard, short video, and cost ledger |
+| Documents | Edit project text, scripts, notes, and production records |
+| Settings | Configure models, providers, ComfyUI, plugins, skills, visual styles, and UI |
+
+## Story to Final Video
 
 ```text
-Story idea
-  → Script authoring / long-form upload / chapter segmentation
-  → Script analysis
+Idea / novel / script
+  → Script authoring and structured analysis
   → Characters, locations, props, voices, and global visual style
-  → Director storyboard, references, and video prompts
-  → First frame / last frame / video Takes
-  → Voice-over, narration, subtitles, Remotion clips
+  → Director planning and storyboard
+  → 25-panel storyboard sheet / individual first frames
+  → Image, video, and reference generation
+  → Take selection and continuity checks
+  → Dialogue, narration, subtitles, and music
   → Timeline assembly
-  → Pipeline mode: NVIDIA RTX VSR upscale to 1080p
-  → Subtitle burn-in
-  → Final video export / Jianying draft
+  → Upscale, subtitle burn-in, and final export
+  → Jianying drafts or distribution assets
 ```
 
-Every production entity has a stable ID. AI generation creates versions or Takes and does not automatically overwrite content confirmed by the user.
+Every production entity has a stable ID. AI generation adds versions or Takes and does not automatically overwrite confirmed scripts, assets, or shots.
 
-## Interface Preview
-
-### Project Home
-
-Start with a single sentence, open an existing workspace, or import a legacy SoloDrama project.
-
-![SoloDrama project home](./docs/images/solodrama/home.png)
-
-### Infinite Canvas
-
-Text, images, video, audio, generation nodes, and the 3D director stage can be combined on one canvas.
-
-![SoloDrama infinite canvas](./docs/images/solodrama/canvas.png)
-
-### Script Authoring and Analysis
-
-Enter text directly, upload a long document, detect chapters, segment the source, and analyze the structured result.
-
-![SoloDrama script authoring and analysis](./docs/images/solodrama/scriptStudio.png)
-
-### Characters, Locations, and Intelligent Voice Design
-
-Assets use a list-and-designer layout. Voice design runs through the existing media task system and is bound directly to a character.
-
-![SoloDrama character and location designer](./docs/images/solodrama/assetStudio.png)
-
-![SoloDrama intelligent voice design](./docs/images/solodrama/voiceDesigner.png)
-
-### Storyboard, Prompts, and Takes
-
-The storyboard workspace organizes references, visual descriptions, video prompts, helper images, tasks, and Take versions.
-
-![SoloDrama storyboard and Takes](./docs/images/solodrama/shotStudio.png)
-
-### Narration, Timeline, and Final Video
-
-The timeline supports official Takes, narration, subtitles, Remotion or pre-rendered clips, final rendering, and Jianying draft export.
-
-![SoloDrama timeline and final video](./docs/images/solodrama/timelineStudio.png)
-## Core Capabilities
+## Core Modules
 
 ### Script and Structured Understanding
 
-- Enter a one-line idea, outline, novel, or complete script directly.
-- Upload TXT, Markdown, DOCX, PDF, and EPUB files.
-- Detect chapter structure and segment long documents before analysis instead of sending an entire novel in one request.
-- Produce synopsis, worldbuilding, characters, relationships, timeline, episodes, scenes, and shot structure.
+- Start from a one-line idea, outline, novel, or complete script.
+- Import TXT, Markdown, DOCX, PDF, EPUB, and other long-form sources.
+- Detect chapters and structure before segmented analysis instead of submitting an entire novel at once.
+- Generate synopsis, worldbuilding, character relationships, timeline, episodes, scenes, and shot structure.
 - Support manual editing, partial regeneration, source traceability, and confirmation state.
 
-### Character, Location, and Visual Assets
+### Characters, Locations, and Props
 
-- Character visual profiles covering face, hair, body, clothing, age, and identifying features.
-- Location structure, time of day, lighting, color, and atmosphere.
-- Prop definitions, reference image collections, and multiple clothing versions.
-- Intelligent voice design with descriptions, preview text, emotion, performance notes, and real TTS tasks.
-- A global visual style that is carried into script, asset, and shot prompts.
+- Character profiles cover face, hair, body, age, clothing, accessories, and identifying features.
+- Assets are presented as visual matrices; open an item to inspect its master image, prompts, variants, and related content.
+- Character variants use the master image as an edit reference to preserve appearance and costume continuity.
+- Character image generation adds the standard four-view composition automatically without a separate visible preset menu.
+- Locations maintain spatial structure, time, lighting, palette, and atmosphere. Props maintain structure, materials, and multi-view references.
+- Voice design is bound directly to a character through real TTS tasks.
 
-### Storyboard and Takes
+### Storyboard and Shots
 
-- Automatically split Scenes into Shots, with manual merge, split, and reorder controls.
-- Generate storyboards, shot images, blocking diagrams, first frames, and last frames.
-- Edit general and H3 video prompts in one shared field with separate optimization actions.
-- Keep multiple Takes per Shot with model, workflow, references, parameters, timing, and output metadata.
-- Only the selected official Take enters the final timeline; older Takes remain available.
-- Extract a previous Take's last frame and continue it into the next Shot.
+- Break scenes into shots or manually merge, split, and reorder them.
+- Each shot can retain references, visual description, video prompt, first frame, last frame, and multiple Takes.
+- Storyboards, blocking diagrams, first-frame images, and video segments remain separate assets.
+- Only the selected official Take flows into the timeline; older Takes remain available.
+- Extract the last frame from a previous video and continue it into the next shot.
+
+### First-Frame Video (Experimental)
+
+- Generate a 4K storyboard sheet per episode, using a 16:9 5×5 twenty-five-panel layout by default.
+- Choose the image model, including Zhenzhen AI, RunningHub, and local/cloud ComfyUI workflows.
+- Slice the sheet automatically and bind each panel to the corresponding shot first frame.
+- Configure references, video prompts, models, and parameters per shot.
+- Designed for workflows that lock the first frame before each video generation.
+
+### Long-Video Continuity (Experimental)
+
+- A separate interface from First-Frame Video, not mixed into the same shot configuration.
+- Bind references and video prompts for each continuous segment.
+- Use standard 22-frame or short 5-frame continuity context so the previous ending frame anchors the next segment.
+- Submit a sequence of segments for videos of one minute or longer.
+- Compatible with the included MiniMax H3 workflow.
 
 ### Sound and Post-Production
 
-- Route dialogue, narration, music, and sound effects onto audio tracks.
-- Generate subtitles and edit text and duration manually.
-- Add rendered Remotion videos as timeline clips.
-- Assemble video clips, mix audio, and export MP4/MOV from the timeline.
-- Pipeline mode produces delivery masters through “clip assembly → NVIDIA RTX VSR upscale to 1080×1920 → subtitle burn-in”. A resolution mismatch fails explicitly instead of silently substituting ordinary scaling for RTX output.
-- Reuse the existing Jianying draft tool for episode or season drafts.
+- Route dialogue, narration, music, and sound effects onto shared audio tracks.
+- Generate subtitles and edit text or duration manually.
+- Use video Takes, images, audio, and pre-rendered clips on the timeline.
+- Export MP4/MOV, apply NVIDIA RTX VSR upscaling, burn subtitles, and generate Jianying drafts.
+- Pipeline mode produces delivery masters through clip assembly, upscaling, and subtitle burn-in.
 
-### Agent, Skills, and Plugins
+### Cost Ledger
 
-- Agents can read project, node, document, and asset context.
-- Skills support global, workspace, and project-level directing constraints.
-- Tools can access files, canvas, browser, network, FFmpeg, and the asset library.
-- Plugins keep host boundaries intact so plugin-specific logic stays out of core business code.
+- The Workbench includes a dedicated Cost Ledger tab.
+- Review budget, estimated cost, verified actual cost, task count, and variance per project.
+- Link individual generation tasks to specific cost records.
+- Unknown provider prices remain unknown rather than becoming zero or a fabricated amount.
+- Cost entries are additive and are not automatically deleted or silently rolled back.
 
-## Providers and Model Integration
+## Drama Skills
+
+SoloDrama includes two primary production skills to reduce overlap and keep model attention focused:
+
+| Skill | Scope |
+| --- | --- |
+| Single-Episode Short Film Skill | One episode, short film, trailer, focused sequence, or rapid validation |
+| Long-Form Drama Skill | Novel adaptation, serialized episodes, sequels, and multi-episode production |
+
+Both skills read existing project content first and write each stage back to the canvas or Production. A chat summary cannot replace real project output.
+
+## ComfyUI Workflow Center
+
+The ComfyUI center manages instances, workflows, node capabilities, model dependencies, and task recovery.
+
+- Supports local, LAN, and cloud ComfyUI.
+- Supports UI Workflow JSON and API Workflow.
+- A workflow can use automatic instance selection or a specified running instance; both image and video nodes can use saved workflows.
+- Supports reference-image, first-frame, last-frame, video, and audio input mappings.
+- Video workflows expose duration, resolution, and sampler steps in the node.
+- Resolution is converted from the selected ratio and aligned to 64-pixel multiples for compatible video dimensions.
+- Built-in workflows include MiniMax H3 Image, Moss, Qwen Image, SeedVR2, RTX VSR, and MiniMax H3 short-drama video.
+- `MiniMax H3 短剧视频 Pika 6步加速（种子锁定版）` uses nine image slots, editable resolution and sampler steps, a locked seed, and an output prefix.
+
+Instance health checks inspect available nodes and models. Queued tasks can be cancelled precisely; when a running task has no reliable targeted cancellation capability, SoloDrama only stops local waiting and does not issue a global interrupt without a target ID.
+
+## Providers and Models
 
 | Type | Current support |
 | --- | --- |
 | Language models | OpenCode Go, Command Code, DeepSeek, OpenAI Chat Completions-compatible services, Ollama, and local models |
-| ComfyUI | Local, LAN, and cloud instances; UI/API workflow JSON; multiple named workflows and input mappings |
+| ComfyUI | Local, LAN, and cloud instances; UI/API workflows; multi-instance scheduling; image, video, and audio tasks |
 | RunningHub | AI Apps, closed-source models, China/international sites, task recovery, and balance queries |
+| Zhenzhen AI | Image, Muse Video, MiniMax H3 ComfyUI Max, capability probing, and cost limits |
 | CompShare | Image, video, multimodal models, and multiple provider channels |
-| TTS | OpenAI TTS-compatible endpoints, local/self-hosted IndexTTS 2.5, and third-party speech APIs |
-| Post-production | FFmpeg, NVIDIA RTX VSR, Jianying drafts, project budgets, cover design, and pipeline rendering |
-
-Cloud ComfyUI supports instance health checks, node capability probing, priority, and queue-length scheduling. Queued tasks can be removed precisely; when no reliable targeted cancellation capability exists for a running task, SoloDrama only stops local waiting and does not issue a global interrupt without a target ID.
+| TTS | OpenAI TTS-compatible endpoints, local/self-hosted IndexTTS, and third-party speech APIs |
+| Post-production | FFmpeg, NVIDIA RTX VSR, Jianying drafts, cover design, and pipeline rendering |
 
 Provider registration links:
 
@@ -139,25 +154,73 @@ Provider registration links:
 - [RunningHub China](https://www.runninghub.cn?inviteCode=cn-v1122)
 - [RunningHub International](https://www.runninghub.ai/zh-cn?inviteCode=rh-v1727)
 
+## Interface Preview
+
+### Project Home
+
+![SoloDrama project home](./docs/images/solodrama/home.png)
+
+### Infinite Canvas
+
+![SoloDrama infinite canvas](./docs/images/solodrama/canvas.png)
+
+### Script Authoring and Analysis
+
+![SoloDrama script authoring and analysis](./docs/images/solodrama/scriptStudio.png)
+
+### Workbench
+
+![SoloDrama workbench](./docs/images/solodrama/workbench.png)
+
+### Characters, Locations, and Voice
+
+![SoloDrama character and location designer](./docs/images/solodrama/assetStudio.png)
+
+![SoloDrama intelligent voice design](./docs/images/solodrama/voiceDesigner.png)
+
+### Storyboard and Takes
+
+![SoloDrama storyboard and Takes](./docs/images/solodrama/shotStudio.png)
+
+### Timeline and Final Video
+
+![SoloDrama timeline and final video](./docs/images/solodrama/timelineStudio.png)
+
 ## Quick Start
 
-### Desktop Users
+### One-Click Windows Launch
 
-Install SoloDrama and double-click the application icon. A normal launch shows a short branded startup screen and enters the workspace when the local service is ready. Open the launch control center on first launch, after a failure, or when logs and diagnostics are needed.
+From the repository root, double-click:
+
+```text
+solodramaLauncher.exe
+```
+
+`launch.cmd` is also available. The launcher checks dependencies and build outputs, then opens:
+
+```text
+http://127.0.0.1:3000
+```
+
+The launcher does not clear projects, configuration, assets, or saved workflows.
+
+### Installed Desktop Client
+
+Download the package for your platform from GitHub Releases. After installation, double-click the SoloDrama icon. Open the launch control center on first launch or after a startup failure to inspect state and logs.
 
 ### Run from Source
 
 Requirements:
 
 - Bun 1.4.3
-- Optional FFmpeg for audio assembly, video processing, and final rendering
+- Optional FFmpeg for audio processing, video assembly, and final rendering
 
 ```powershell
 bun install --frozen-lockfile
 bun run dev
 ```
 
-Or build and start the standalone server:
+Build and start the standalone server:
 
 ```powershell
 bun install --frozen-lockfile
@@ -165,31 +228,27 @@ bun run build
 bun run start:server
 ```
 
-Default URL:
-
-```text
-http://127.0.0.1:3000
-```
-
 ## Data and Upgrades
 
-- Project domain data: `.solodrama/production.json` inside the workspace
-- Generated assets: `assets/production/*` by default
-- User projects: managed by the workspace directory, never stored in replaceable application resources
+- Project domain data: `.solodrama/production.json`
+- Budget and verified cost: `.solodrama/budget.json`
+- Generated media: `assets/production/*` by default
+- User projects: managed by the selected workspace, never stored in replaceable application resources
+- ComfyUI configuration: `comfyHub/*` under the data directory
 - Runtime logs: written by the launcher to a separate log directory
-- Provider configuration and credentials: stored through the existing settings and secret-management mechanisms
+- Provider configuration and credentials: stored through the settings and secret-management mechanisms
 
-Upgrades, repairs, and restarts do not automatically remove projects, workflows, provider configuration, assets, or logs. Submitted cloud tasks are persisted by Task Runtime and can be verified or resumed after the next launch.
+Upgrades, repairs, and restarts do not remove projects, workflows, provider configuration, assets, or logs. Submitted cloud tasks retain task identity and can be verified or resumed after the next launch.
 
 ## Documentation
 
-- [SoloDrama 3.0 Production Guide](./docs/guides/SOLODRAMA-PRODUCTION-GUIDE.md)
-- [Cloud ComfyUI Connection Guide](./docs/guides/CLOUD-COMFYUI-CONNECTION-GUIDE.md)
+- [Short-Drama Production Guide](./docs/guides/SOLODRAMA-PRODUCTION-GUIDE.md)
+- [ComfyUI Connection Guide](./docs/guides/CLOUD-COMFYUI-CONNECTION-GUIDE.md)
 - [Workflow Import and Sync Guide](./docs/guides/WORKFLOW-IMPORT-AND-SYNC-GUIDE.md)
 - [Launcher User Guide](./docs/guides/SOLODRAMA-LAUNCHER-USER-GUIDE.md)
 - [Provider Integration Reference](./docs/SOLODRAMA-PROVIDERS.md)
-- [3.0 Production Architecture](./docs/architecture/SOLODRAMA-3.0-PRODUCTION-DESIGN.md)
-- [3.0 Acceptance Report](./docs/quality/SOLODRAMA-3.0-ACCEPTANCE-REPORT.md)
+- [Production Architecture](./docs/architecture/SOLODRAMA-3.0-PRODUCTION-DESIGN.md)
+- [Acceptance Report](./docs/quality/SOLODRAMA-3.0-ACCEPTANCE-REPORT.md)
 
 ## Importing Legacy Projects
 

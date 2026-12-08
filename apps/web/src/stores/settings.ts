@@ -8,6 +8,7 @@ import { normalizeNodeMenu, type StoredNodeMenuItem } from "@solodrama/server/no
 import { nodeToolPermissionsSchema } from "@solodrama/tool-canvas/runtime";
 import type { ReasoningEfforts, ThinkingLevel } from "@solodrama/server/modelReasoning";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
+import { defaultEnabledStyleKeys, normalizeEnabledStyleKeys, writeEnabledStyleKeys } from "@solodrama/node-shared/styleLibrary";
 import "element-plus/es/components/message/style/css";
 
 export const settings = ref<Record<string, unknown>>({});
@@ -78,6 +79,7 @@ export const generalSettings = computed(() => {
   return {
     nodeMenu: normalizeNodeMenu(general.nodeMenu),
     agentNotificationsEnabled: general.agentNotificationsEnabled !== false,
+    enabledStyleKeys: normalizeEnabledStyleKeys(general.enabledStyleKeys ?? defaultEnabledStyleKeys),
     canvasCompositingEnabled: general.canvasCompositingEnabled === true,
     canvasEdgeAnimationEnabled: general.canvasEdgeAnimationEnabled !== false,
     canvasEdgeColorMode: general.canvasEdgeColorMode === "none" || general.canvasEdgeColorMode === "custom" ? general.canvasEdgeColorMode : "theme",
@@ -131,6 +133,7 @@ export async function loadSettings() {
     throw new Error("读取设置失败");
   }
   settings.value = data.data;
+  writeEnabledStyleKeys(normalizeEnabledStyleKeys((data.data.general as Record<string, unknown> | undefined)?.enabledStyleKeys ?? defaultEnabledStyleKeys));
   settingsRevision = headers["x-solodrama-settings-revision"] === undefined ? undefined : Number(headers["x-solodrama-settings-revision"]);
   await refreshModelChoices();
   // 等初始化引发的监听执行完，再允许自动保存。

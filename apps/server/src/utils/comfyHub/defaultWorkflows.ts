@@ -4948,12 +4948,13 @@ const minimaxImageMapping = {
 };
 
 const pikaMapping = {
-  prompt: ["136", "prompt"],
-  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"]],
+  prompt: ["138", "value"],
+  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"], ["291", "image"], ["290", "image"], ["289", "image"]],
   width: ["136", "width"],
   height: ["136", "height"],
   duration: ["132", "value"],
-  seed: ["295", "value"],
+  steps: ["163", "value"],
+  seed: ["129", "noise_seed"],
   prefix: ["156", "filename_prefix"],
 };
 
@@ -5076,8 +5077,8 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   },
   {
     id: "7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57",
-    name: "MiniMax H3 短剧视频 Pika 2采（种子锁定版）",
-    description: "MiniMax H3 + Pika 2采参考图生视频工作流。支持提示词、最多 6 张参考图、9:16 竖屏、时长、固定 Seed 和输出前缀；同一部剧使用同一 Seed。",
+    name: "MiniMax H3 短剧视频 Pika 6步加速（种子锁定版）",
+    description: "MiniMax H3 + Pika 6步加速参考图生视频工作流。支持提示词、最多 9 张参考图、分辨率、时长、采样步数、固定 Seed 和输出前缀；同一部剧使用同一 Seed。",
     category: "默认工作流",
     type: "video",
     format: "ui",
@@ -5087,8 +5088,8 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredNodes: nodeTypes(pikaParsed.workflow),
     requiredModels: [],
     sourceType: "local",
-    sourceRef: "用户提供：MiniMax_H3_drama-pika 2采",
-    version: 1,
+    sourceRef: "用户提供：【MiniMax H3】短剧工作流（pika6步加速）",
+    version: 3,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,

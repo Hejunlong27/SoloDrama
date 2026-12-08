@@ -54,7 +54,6 @@
         <promptInput v-if="editor?.mode === 'inpaint'" v-model="data.inpaintPromptModel" v-model:text="data.inpaintPrompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" expandable />
         <promptInput v-else v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" expandable />
         <div v-if="editor?.mode !== 'inpaint'" class="promptTools">
-          <imagePromptPreset :stylePrompt="getStylePrompt(data.styleKey)" :projectName="projectSettings?.name ?? ''" :disabled="generating || deleting || uploading" @apply="applyPresetPrompt" />
           <promptEnhancer
             mediaType="image"
             :prompt="data.prompt"
@@ -151,7 +150,7 @@ import styleSelect from "@solodrama/node-shared/styleSelect";
 import { appendStylePrompt, getStylePrompt, styleByKey } from "@solodrama/node-shared/styleLibrary";
 import { readSoloDramaProject, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import promptEnhancer from "@solodrama/node-shared/promptEnhancer";
-import imagePromptPreset from "@solodrama/node-shared/imagePromptPreset";
+import { fourViewComposition } from "@solodrama/production";
 import imageGridSplit from "@solodrama/node-image/imageGridSplit";
 import imageEditor from "@solodrama/node-image/imageEditor";
 import { buildInpaintRequest, useImageInpaint, type ImageInpaint } from "@solodrama/node-image/imageInpaint";
@@ -225,12 +224,16 @@ watch(generating, value => { if (!value && !disposed && !deleting.value && !mode
 const selectedModel = useNodeModelSelection(models, computed({ get: () => data.value.model, set: value => { data.value.model = value; } }));
 const { sizeOptions, ratioOptions } = useImageModelForm(data, selectedModel);
 const modelGroups = computed(() => groupNodeModels(models.value));
-const generationPrompt = computed(() => appendStylePrompt([
-    (editor.value?.mode === "inpaint" ? data.value.inpaintPrompt : data.value.prompt).trim(),
+const generationPrompt = computed(() => {
+  const inpaint = editor.value?.mode === "inpaint";
+  const prompt = (inpaint ? data.value.inpaintPrompt : data.value.prompt).trim();
+  return appendStylePrompt([
+    inpaint || !prompt || prompt.includes(fourViewComposition) ? prompt : `${prompt}\n\n${fourViewComposition}`,
     ...refList.value.flatMap((item, index) => (item.dataType === "STRING" && item.value?.trim() ? [`参考 ${index + 1}：\n${item.value.trim()}`] : [])),
   ]
     .filter(Boolean)
-    .join("\n\n"), data.value.styleKey));
+    .join("\n\n"), data.value.styleKey);
+});
 const promptReferences = computed(() => refList.value.map((item, index) => item.dataType === "STRING" && item.value?.trim()
   ? `参考 ${index + 1}（文本）：${item.value.trim()}`
   : `参考 ${index + 1}（${item.dataType}）`));

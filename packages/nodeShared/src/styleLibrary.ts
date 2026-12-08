@@ -4617,6 +4617,51 @@ export const styleGroups = [
 
 export const styleByKey = new Map(styleLibrary.map(item => [item.key, item]));
 
+export const featuredStyleKeys = [
+  "cinematic",
+  "tv-drama",
+  "cn-urban-realism",
+  "cn-cold-suspense",
+  "cn-costume-softlight",
+  "anime-style-3d",
+  "ghibli",
+  "ink-wash",
+  "pixar-disney",
+  "clay-animation",
+] as const;
+export const defaultEnabledStyleKeys = [...featuredStyleKeys];
+export const stylePreferenceStorageKey = "solodrama.enabledStyleKeys";
+export const stylePreferenceEvent = "solodrama:style-library-changed";
+
+export function normalizeEnabledStyleKeys(value: unknown) {
+  const keys = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && styleByKey.has(item)) : [];
+  return keys.length ? [...new Set(keys)] : [...defaultEnabledStyleKeys];
+}
+
+export function readEnabledStyleKeys() {
+  if (typeof window === "undefined") return [...defaultEnabledStyleKeys];
+  try { return normalizeEnabledStyleKeys(JSON.parse(localStorage.getItem(stylePreferenceStorageKey) ?? "null")); }
+  catch { return [...defaultEnabledStyleKeys]; }
+}
+
+export function writeEnabledStyleKeys(value: unknown) {
+  const keys = normalizeEnabledStyleKeys(value);
+  if (typeof window === "undefined") return keys;
+  localStorage.setItem(stylePreferenceStorageKey, JSON.stringify(keys));
+  window.dispatchEvent(new CustomEvent(stylePreferenceEvent, { detail: keys }));
+  return keys;
+}
+
+export function enabledStyleLibrary(keys = readEnabledStyleKeys()) {
+  const enabled = new Set(normalizeEnabledStyleKeys(keys));
+  return styleLibrary.filter(item => enabled.has(item.key));
+}
+
+export function enabledStyleGroups(keys = readEnabledStyleKeys()) {
+  const library = enabledStyleLibrary(keys);
+  return styleGroups.map(group => ({ ...group, styles: library.filter(item => item.groupKey === group.key) })).filter(group => group.styles.length);
+}
+
 export function getStylePrompt(styleKey?: string) {
   if (!styleKey) return "";
   return styleByKey.get(styleKey)?.promptZh.trim() ?? "";

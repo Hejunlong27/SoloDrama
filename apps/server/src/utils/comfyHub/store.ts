@@ -137,6 +137,42 @@ function derivedNodes(workflow: Record<string, unknown>) {
   }
   return [...types].sort();
 }
+
+function jsonObject(value: string) {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch { return {}; }
+}
+
+function mappingTarget(mapping: Record<string, unknown>, key: string) {
+  const raw = mapping[key];
+  if (Array.isArray(raw) && raw.length === 2 && typeof raw[0] === "string" && typeof raw[1] === "string") return raw as [string, string];
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const value = raw as Record<string, unknown>;
+    if (typeof value.nodeId === "string" && typeof value.field === "string") return [value.nodeId, value.field] as [string, string];
+  }
+  return undefined;
+}
+
+function mappedNumber(workflow: Record<string, unknown>, target?: [string, string]) {
+  if (!target) return undefined;
+  const node = workflow[target[0]];
+  if (!node || typeof node !== "object" || Array.isArray(node)) return undefined;
+  const inputs = (node as Record<string, unknown>).inputs;
+  if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) return undefined;
+  const value = (inputs as Record<string, unknown>)[target[1]];
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (Array.isArray(value) && typeof value[0] === "string") {
+    const linked = workflow[value[0]];
+    if (!linked || typeof linked !== "object" || Array.isArray(linked)) return undefined;
+    const linkedInputs = (linked as Record<string, unknown>).inputs;
+    if (!linkedInputs || typeof linkedInputs !== "object" || Array.isArray(linkedInputs)) return undefined;
+    const numeric = Object.values(linkedInputs as Record<string, unknown>).find(item => typeof item === "number" && Number.isFinite(item));
+    return typeof numeric === "number" ? numeric : undefined;
+  }
+  return undefined;
+}
 function parseWorkflow(value: string) {
   const parsed = parseComfyJsonWithReport(value);
   return { ...parsed, requiredNodes: derivedNodes(parsed.workflow), apiWorkflow: JSON.stringify(parsed.workflow, null, 2) };
@@ -177,9 +213,25 @@ export function createComfyHubStore() {
     const seededDefaults = new Set(stored.seededDefaults);
     const items = [...stored.items];
     for (const workflow of defaultComfyWorkflows) {
-      if (seededDefaults.has(workflow.id) || items.some(item => item.id === workflow.id)) continue;
-      items.push(workflow);
-      seededDefaults.add(workflow.id);
+      const index = items.findIndex(item => item.id === workflow.id);
+      if (index < 0) {
+        items.push(workflow);
+        seededDefaults.add(workflow.id);
+        continue;
+      }
+      const existing = items[index]!;
+      // ACT: 只升级仍由默认种入且版本更旧的记录；用户版本更高或删除默认项时不覆盖。
+      if (seededDefaults.has(workflow.id) && existing.version < workflow.version) {
+        items[index] = {
+          ...workflow,
+          createdAt: existing.createdAt,
+          updatedAt: Date.now(),
+          versions: [
+            { version: existing.version, apiWorkflow: existing.apiWorkflow, sourceWorkflow: existing.sourceWorkflow, mapping: existing.mapping, createdAt: existing.updatedAt },
+            ...existing.versions,
+          ].slice(0, 20),
+        };
+      }
     }
     return { ...stored, items, seededDefaults: [...seededDefaults] };
   }
@@ -326,9 +378,31 @@ export function createComfyHubStore() {
     },
     async models() {
       const state = await workflowsState();
-      return state.items.map(item => ({ providerId: "solodramaComfyHub" as const, providerLabel: "云端 ComfyUI", modelId: item.id, label: item.name, type: item.type,
-        supportsPrice: true, mode: item.type === "video" ? ["text", "singleImage", "endFrameOptional", ["imageReference:6"]] : ["text", "singleImage", "multiReference"],
-        ...(item.type === "image" ? { imageSizes: ["1024x1024", "1280x720", "720x1280", "1536x1024", "1024x1536", "2048x2048", "2K", "4K"], imageRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9", "adaptive"] } : { imageRatios: ["16:9", "9:16", "1:1"] }) }));
+      const instances = (await Promise.all((await instancesState()).items.map(publicInstance))).filter(item => item.enabled);
+      const instanceRule = {
+        type: "select", field: "instanceId", title: "运行实例", value: "",
+        options: [{ label: "自动选择", value: "" }, ...instances.map(item => ({ label: `${item.name}${item.allowPrivateNetwork ? "（本地/局域网）" : "（云端）"}`, value: item.id }))],
+      };
+      return state.items.map(item => {
+        const mapping = jsonObject(item.mapping);
+        const workflow = jsonObject(item.apiWorkflow);
+        const images = Array.isArray(mapping.images) ? mapping.images.length : 1;
+        const stepTarget = mappingTarget(mapping, "steps");
+        const steps = mappedNumber(workflow, stepTarget);
+        return {
+          providerId: "solodramaComfyHub" as const,
+          providerLabel: "ComfyUI 工作流",
+          modelId: item.id,
+          label: item.name,
+          type: item.type,
+          supportsPrice: true,
+          mode: item.type === "video" ? ["text", "singleImage", "endFrameOptional", [`imageReference:${Math.max(1, images)}`]] : ["text", "singleImage", "multiReference"],
+          ...(item.type === "image"
+            ? { imageSizes: ["1024x1024", "1280x720", "720x1280", "1536x1024", "1024x1536", "2048x2048", "2K", "4K"], imageRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9", "adaptive"] }
+            : { imageRatios: ["16:9", "9:16", "1:1"], durationResolutionMap: [5, 6, 8, 10, 12, 15].map(duration => ({ duration: [duration], resolution: ["480p", "608p", "768p", "896p", "1088p", "1280p", "1440p"] })) }),
+          rules: [instanceRule, ...(stepTarget ? [{ type: "inputNumber", field: "steps", title: "采样步数", value: steps ?? 6, props: { min: 1, max: 100, step: 1 } }] : [])],
+        };
+      });
     },
   };
 }
