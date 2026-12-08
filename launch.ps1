@@ -126,13 +126,10 @@ function invokeBunCommand([string[]]$arguments, [string]$label) {
   $stderr = Join-Path $logDirectory "$label-$launcherStamp.err.log"
   if ($notifyIcon) { $notifyIcon.Text = "SoloDrama 正在准备运行环境" }
   writeLauncherLog "开始 $label"
-  Push-Location $projectRoot
-  try {
-    & $script:bunPath @arguments 1> $stdout 2> $stderr
-    $exitCode = $LASTEXITCODE
-  } finally {
-    Pop-Location
-  }
+  # ACT: Bun 会把正常构建进度写入 stderr；用子进程重定向，避免 Windows PowerShell 将其误判为终止错误。
+  $process = Start-Process -FilePath $script:bunPath -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -Wait
+  if (-not $process) { throw "$label 无法启动 Bun 进程" }
+  $exitCode = $process.ExitCode
   writeLauncherLog "$label 退出码=$exitCode"
   if ($exitCode -ne 0) {
     throw "$label 失败。日志：$stdout`n$stderr"
