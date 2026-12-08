@@ -47,7 +47,7 @@
             </div>
             <div class="cardTags" v-if="item.tags.length"><el-tag v-for="tag in item.tags" :key="tag" size="small">{{ tag }}</el-tag></div>
             <div class="cardActions">
-              <el-button size="small" :icon="IconPlugConnected" :loading="testingId === item.id" :title="item.autoStart ? '启动实例并检测连接' : '检测连接'" @click="test(item.id)">{{ item.autoStart ? '启动并检测' : '探测可用性' }}</el-button>
+              <el-button size="small" :icon="IconPlugConnected" :loading="testingId === item.id" :title="canLaunch(item) ? '启动实例并检测连接' : '检测连接'" @click="test(item.id)">{{ canLaunch(item) ? '启动并检测' : '探测可用性' }}</el-button>
               <el-button size="small" :icon="IconEdit" @click="openInstance(item)">编辑</el-button>
               <el-button size="small" :icon="IconTrash" type="danger" plain @click="removeInstance(item)">删除</el-button>
             </div>
@@ -373,11 +373,20 @@ async function saveInstance() {
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "保存实例失败"); }
   finally { savingInstance.value = false; }
 }
+function isLoopbackEndpoint(value: string) {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname);
+  } catch { return false; }
+}
+function canLaunch(item: Instance) {
+  return item.autoStart || (item.allowPrivateNetwork && isLoopbackEndpoint(item.endpoint));
+}
 async function test(id: string) {
   testingId.value = id;
   try {
     const target = instances.value.find(item => item.id === id);
-    const timeout = target?.autoStart ? (target.startTimeoutSeconds + 30) * 1000 : 25000;
+    const timeout = target && canLaunch(target) ? (target.startTimeoutSeconds + 30) * 1000 : 25000;
     const result = await http<{ health: Health; nodeNames: string[]; features: string[]; launch?: LaunchState }>({ method: "POST", url: "/api/comfyHub/instances/test", data: { id }, timeout });
     details[id] = { nodeCount: result.nodeNames.length, health: result.health, features: result.features, launch: result.launch };
     if (result.health.status === "offline") ElMessage.error(result.launch?.message || result.health.error || "连接失败");
@@ -393,11 +402,11 @@ async function connectLocal() {
   connectingLocal.value = true;
   try {
     const result = await http<{ instance: Instance; probe: { health: Health; nodeNames: string[]; features: string[]; launch?: LaunchState } }>({
-      method: "POST", url: "/api/comfyHub/instances/connectLocal", data: {}, timeout: 30000,
+      method: "POST", url: "/api/comfyHub/instances/connectLocal", data: {}, timeout: 180000,
     });
     details[result.instance.id] = { nodeCount: result.probe.nodeNames?.length ?? 0, health: result.probe.health, features: result.probe.features ?? [], launch: result.probe.launch };
     await loadInstances();
-    ElMessage.success(result.probe.health.status === "online" ? "本地 ComfyUI 已连接" : "本地实例已创建，但当前未在线");
+    ElMessage.success(result.probe.health.status === "online" ? (result.probe.launch?.started ? "本地 ComfyUI 已自动启动并连接" : "本地 ComfyUI 已连接") : "本地实例已创建，但当前未在线");
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "连接本地 ComfyUI 失败"); }
   finally { connectingLocal.value = false; }
 }
