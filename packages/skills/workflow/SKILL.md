@@ -1,14 +1,14 @@
 ---
 name: workflow
-description: 短剧制作技能。在 SoloDrama 当前画布中把创意、小说或定稿剧本制作成可查看的文本、图片资产和视频片段，默认适配 MiniMax H3，也兼容 Seedance 2.0/2.5；支持复用素材、续作与局部修改。用于实际制作或继续已有项目；明确只要对话文字时不操作画布，讨论或编辑技能本身时不启动制作。
+description: 单集短片制作技能。在 SoloDrama 当前画布中把创意、小说或定稿剧本制作成可查看的文本、图片资产和视频片段，默认适配 MiniMax H3，也兼容 Seedance 2.0/2.5；支持复用素材、续作与局部修改。用于单集、短片或局部片段的实际制作；明确只要对话文字时不操作画布，讨论或编辑技能本身时不启动制作。
 metadata:
   version: "2.8.0"
-  displayName: 短剧制作技能
+  displayName: 单集短片制作技能
   author: SoloDrama
   github: ""
 ---
 
-# SoloDrama 短剧制作技能
+# SoloDrama 单集短片制作技能
 
 从用户已有内容接续，把成果放到当前 SoloDrama 项目。以本次剧本与真实素材组织制作，不要求用户先补齐一套制片文档。这个包包含所需方法，不依赖原来的多岗位 Skill 组。
 
