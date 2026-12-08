@@ -42,6 +42,7 @@ jobs:
   release:
     name: 发布 GitHub Release
     needs: build
+    if: ${{ always() && needs.build.outputs.version != '' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -86,14 +87,15 @@ jobs:
 
           const files = readdirSync("artifacts");
           const version = process.env.releaseVersion;
-          const findInstaller = (label, matches) => {
+          const findInstaller = (label, matches, optional = false) => {
             const names = files.filter(matches);
+            if (!names.length && optional) return undefined;
             if (names.length !== 1) throw new Error(`${label} 安装包数量应为 1，实际为 ${names.length}`);
             return names[0];
           };
           const windows = findInstaller("Windows x64", name => name === `solodrama-${version}-Setup.exe`);
           const windowsArm = findInstaller("Windows ARM64", name => name === `solodrama-${version}-win-arm64-Setup.exe`);
-          const macArm = findInstaller("macOS ARM64", name => name === `solodrama-${version}-macos-arm64.dmg`);
+          const macArm = findInstaller("macOS ARM64", name => name === `solodrama-${version}-macos-arm64.dmg`, true);
           const macIntel = findInstaller("macOS x64", name => name === `solodrama-${version}-macos-x64.dmg`);
           const linux = findInstaller("Linux x64", name => name === `solodrama-${version}-linux-x64.deb`);
           const linuxArm = findInstaller("Linux ARM64", name => name === `solodrama-${version}-linux-arm64.deb`);
@@ -109,7 +111,7 @@ jobs:
             "| --- | --- |",
             `| 💻 Windows（Intel / AMD，x64） | [⬇️ 下载 Windows x64 安装包](${download(windows)}) |`,
             `| 💻 Windows（ARM64） | [⬇️ 下载 Windows ARM64 安装包](${download(windowsArm)}) |`,
-            `| 🍎 Mac（M 系列芯片） | [⬇️ 下载 M 系列 Mac 安装包](${download(macArm)}) |`,
+            macArm ? `| 🍎 Mac（M 系列芯片） | [⬇️ 下载 M 系列 Mac 安装包](${download(macArm)}) |` : "| 🍎 Mac（M 系列芯片） | ⚠️ 本次 GitHub ARM64 运行器不可用，暂未生成 |",
             `| 🍎 Mac（Intel 芯片） | [⬇️ 下载 Intel Mac 安装包](${download(macIntel)}) |`,
             `| 🐧 Linux（Intel / AMD，x64） | [⬇️ 下载 Linux x64 DEB](${download(linux)}) |`,
             `| 🐧 Linux（ARM64） | [⬇️ 下载 Linux ARM64 DEB](${download(linuxArm)}) |`,
@@ -193,7 +195,7 @@ jobs:
           // ACT: Android APK 随 GitHub Release 发布，现有更新托管接口仅登记桌面版本。
           const names = readdirSync("artifacts", { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name)
             .filter(name => name !== `solodrama-${version}-android-arm64.apk`);
-          const targets = [
+          const requestedTargets = [
             { platform: "win", arch: "x64" },
             { platform: "win", arch: "arm64" },
             { platform: "macos", arch: "arm64" },
@@ -201,6 +203,11 @@ jobs:
             { platform: "linux", arch: "x64" },
             { platform: "linux", arch: "arm64" },
           ];
+          const installerName = target => target.platform === "win"
+            ? (target.arch === "x64" ? `solodrama-${version}-Setup.exe` : `solodrama-${version}-win-arm64-Setup.exe`)
+            : target.platform === "linux" ? `solodrama-${version}-linux-${target.arch}.deb`
+            : `solodrama-${version}-macos-${target.arch}.dmg`;
+          const targets = requestedTargets.filter(target => names.includes(installerName(target)));
           const plans = await Promise.all(targets.map(async target => {
             const prefix = `stable-${target.platform}-${target.arch}-`;
             const installers = names.filter(name => target.platform === "win"
