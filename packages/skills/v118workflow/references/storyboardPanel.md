@@ -1,7 +1,7 @@
 # 将分镜表落实为画布节点
 
 输入是已确认分镜表，输出是当前集画布中的可核查制作单元；本阶段不启动图片或视频任务。
-具体节点工具和字段见 [canvasOperations.md](canvasOperations.md)，不能复制旧分镜面板 XML。
+具体节点工具和字段见 [canvasOperations.md](canvasOperations.md)，不能复制外部工具的分镜面板 XML。
 
 ## 前置条件
 
@@ -51,4 +51,4 @@
 回读实际节点，逐项核对数量、镜号/片段号、时长、参考顺序及工具字段是否已正确保存。
 展示当前集画布、采用路线和预计生成范围，等待用户确认制作单元与提示词。
 确认后记录状态并停止；需要分镜图时进入 [storyboardImages.md](storyboardImages.md)，否则进入视频准备。
-旧版面板残留字段和模式差异见 [sourceMap.md](sourceMap.md)。
+面板字段和模式边界见 [sourceMap.md](sourceMap.md)。

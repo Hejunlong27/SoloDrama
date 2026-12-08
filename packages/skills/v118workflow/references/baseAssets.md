@@ -55,7 +55,3 @@
 - 用户局部修改时只更新相关资产并检查受影响的集，不重建全部资产库。
 
 确认后进入 [资产图片制作](generateAssets.md)；清单确认不等同于图片生成授权或图片验收通过。
-
-## 旧版依据
-
-`src/routes/script/extractAssets.ts`、`src/lib/initDB.ts` 与 `src/lib/fixDB.ts` 中的 `scriptAssetExtraction`。

@@ -1,6 +1,6 @@
 # 故事骨架与分集大纲
 
-本阶段确定故事线、人物弧和分集方案；旧版将它们统一放在故事骨架中。
+本阶段确定故事线、人物弧和分集方案；本阶段将它们统一放在故事骨架中。
 
 ## 输入
 
@@ -54,7 +54,3 @@
 - 局部修改只更新受影响的集、人物或决策，同时检查上下集和主线连贯性。
 
 确认后进入 [改编策略](adaptationStrategy.md)。
-
-## 旧版依据
-
-`data/skills/script_execution_skeleton.md`、`data/skills/script_agent_supervision.md`、`data/skills/script_agent_decision.md`。

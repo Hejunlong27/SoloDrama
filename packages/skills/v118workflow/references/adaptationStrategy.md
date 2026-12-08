@@ -55,7 +55,3 @@
 - 等待用户明确确认后再编剧；要求修改时只处理指定原则及其影响内容。
 
 确认后进入 [逐集剧本](episodeScript.md)。
-
-## 旧版依据
-
-`data/skills/script_execution_adaptation.md`、`data/skills/script_agent_supervision.md`、`data/skills/script_agent_decision.md`。

@@ -61,7 +61,3 @@ OS/VO：必要的内心独白或画外音
 - 不把完成通知、用户沉默或内部自检通过当作确认。
 
 已确认的剧本可进入 [基础资产清单](baseAssets.md)；其余集按已获授权的范围继续本流程。
-
-## 旧版依据
-
-`data/skills/script_execution_script.md`、`data/skills/script_agent_decision.md`、`src/agents/scriptAgent/index.ts`。
