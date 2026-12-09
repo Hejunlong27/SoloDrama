@@ -1156,23 +1156,47 @@ function nodeTypes(workflow: Record<string, unknown>) {
 }
 
 const seededAt = 1;
+const resolutionSizeOptions = ["16MP", "8MP", "4MP", "2MP", "1MP"];
+const resolutionRatios = ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"];
+const resolutionRatioValues = {
+  "1:1": "1:1 (Square)",
+  "2:3": "2:3 (Portrait Photo)",
+  "3:2": "3:2 (Photo)",
+  "3:4": "3:4 (Portrait Standard)",
+  "4:3": "4:3 (Standard)",
+  "9:16": "9:16 (Portrait Widescreen)",
+  "16:9": "16:9 (Widescreen)",
+  "21:9": "21:9 (Ultrawide)",
+};
 const mossMapping = {
   prompt: ["76", "value"],
   negativePrompt: ["26", "text"],
-  width: ["22", "width"],
-  height: ["22", "height"],
+  size: ["19", "megapixels"],
+  ratio: ["19", "aspect_ratio"],
+  sizeOptions: resolutionSizeOptions,
+  ratios: resolutionRatios,
+  ratioValues: resolutionRatioValues,
   seed: ["16", "seed"],
   steps: ["16", "steps"],
   prefix: ["287", "filename_prefix"],
+  configRules: [
+    { type: "inputNumber", field: "seed", title: "随机种子", value: 42, props: { min: 0, max: 4294967295, step: 1 } },
+  ],
 };
 const qwenMapping = {
   prompt: ["488", "value"],
   negativePrompt: ["471", "negative_prompt"],
   images: [["489", "image"], ["490", "image"], ["499", "image"], ["500", "image"]],
-  width: ["474", "width"],
-  height: ["474", "height"],
+  size: ["13", "megapixels"],
+  ratio: ["13", "aspect_ratio"],
+  sizeOptions: resolutionSizeOptions,
+  ratios: resolutionRatios,
+  ratioValues: resolutionRatioValues,
   seed: ["497", "noise_seed"],
   prefix: ["487", "filename_prefix"],
+  configRules: [
+    { type: "inputNumber", field: "seed", title: "随机种子", value: 42, props: { min: 0, max: 4294967295, step: 1 } },
+  ],
 };
 
 const minimaxMapping = {
@@ -1218,7 +1242,22 @@ const pikaMapping = {
 };
 
 const { rtxVsrApiWorkflow, rtxVsrMapping } = rtxVsrSourceWorkflow;
-const { seedvrApiWorkflow, seedvrMapping } = seedvrSourceWorkflow;
+const { seedvrApiWorkflow, seedvrMapping: seedvrSourceMapping } = seedvrSourceWorkflow;
+const seedvrMapping = {
+  ...seedvrSourceMapping,
+  seed: ["5", "seed"],
+  configRules: [
+    { type: "inputNumber", field: "seed", title: "随机种子", value: 42, props: { min: 0, max: 4294967295, step: 1 } },
+    { type: "inputNumber", field: "resolution", title: "目标短边分辨率", value: 2160, props: { min: 16, max: 16384, step: 2 } },
+    { type: "inputNumber", field: "maxResolution", title: "最大边长限制", value: 6000, props: { min: 0, max: 16384, step: 2 } },
+    { type: "inputNumber", field: "batchSize", title: "批处理帧数", value: 1, props: { min: 1, max: 16384, step: 4 } },
+    { type: "select", field: "colorCorrection", title: "色彩校正", value: "lab", options: ["lab", "wavelet", "wavelet_adaptive", "hsv", "adain", "none"].map(value => ({ label: value, value })) },
+    { type: "inputNumber", field: "inputNoiseScale", title: "输入噪声强度", value: 0, props: { min: 0, max: 1, step: 0.001 } },
+    { type: "inputNumber", field: "latentNoiseScale", title: "潜空间噪声强度", value: 0, props: { min: 0, max: 1, step: 0.001 } },
+    { type: "inputNumber", field: "temporalOverlap", title: "时间重叠帧", value: 0, props: { min: 0, max: 16, step: 1 } },
+    { type: "inputNumber", field: "prependFrames", title: "前置帧数", value: 0, props: { min: 0, max: 32, step: 1 } },
+  ],
+};
 
 const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   {
@@ -1254,7 +1293,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: [],
     sourceType: "local",
     sourceRef: "SoloDrama 默认工作流",
-    version: 1,
+    version: 2,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1273,7 +1312,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: [],
     sourceType: "local",
     sourceRef: "SoloDrama 默认工作流",
-    version: 1,
+    version: 2,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1329,7 +1368,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: ["seedvr2_ema_7b-Q8_0.gguf", "ema_vae_fp16.safetensors"],
     sourceType: "local",
     sourceRef: "用户提供：SeedVR高清放大.json",
-    version: 1,
+    version: 2,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,

@@ -449,6 +449,10 @@ export function createComfyHubStore() {
         const sizes = declaredSizes.length ? declaredSizes : currentSizeLabel ? [currentSizeLabel] : [];
         const stepTarget = mappingTarget(mapping, "steps");
         const steps = mappedNumber(workflow, stepTarget);
+        const configRules = Array.isArray(mapping.configRules)
+          ? mapping.configRules.filter(rule => rule && typeof rule === "object" && !Array.isArray(rule) && typeof (rule as Record<string, unknown>).field === "string") as Record<string, unknown>[]
+          : [];
+        const configuredFields = new Set(configRules.map(rule => String(rule.field)));
         return {
           providerId: "solodramaComfyHub" as const,
           providerLabel: "ComfyUI 工作流",
@@ -463,7 +467,7 @@ export function createComfyHubStore() {
                 ...(ratios.length ? { imageRatios: ratios } : {}),
                 ...(durations.length ? { durationResolutionMap: durations.map(duration => ({ duration: [duration], resolution: resolutions })) } : {}),
               }),
-          rules: [...(instances.length ? [instanceRule] : []), ...(stepTarget ? [{ type: "inputNumber", field: "steps", title: "采样步数", value: steps ?? 6, props: { min: 1, max: 100, step: 1 } }] : [])],
+          rules: [...(instances.length ? [instanceRule] : []), ...configRules, ...(stepTarget && !configuredFields.has("steps") ? [{ type: "inputNumber", field: "steps", title: "采样步数", value: steps ?? 6, props: { min: 1, max: 100, step: 1 } }] : [])],
         };
       });
     },
