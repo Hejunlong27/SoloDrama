@@ -37,6 +37,21 @@
             </el-popover>
           </span>
         </el-tooltip>
+        <el-popover v-model:visible="groupMenuVisible" trigger="click" placement="top-start" :width="280">
+          <template #reference>
+            <el-button class="toolButton" text :aria-expanded="groupMenuVisible" aria-label="分组列表">
+              <icon-list-tree :size="18" />
+            </el-button>
+          </template>
+          <div class="groupMenu">
+            <div class="groupMenuHeader"><strong>分组列表</strong><span>{{ groups.length }} 组</span></div>
+            <button v-for="group in groups" :key="group.id" type="button" class="groupItem" @click="focusGroup(group.id)">
+              <span class="groupName">{{ group.label }}</span>
+              <span class="groupCount">{{ group.nodeCount }} 个节点</span>
+            </button>
+            <p v-if="!groups.length" class="groupEmpty">画布还没有分组</p>
+          </div>
+        </el-popover>
         <el-tooltip :showArrow="false" :content="showMap ? '隐藏地图' : '显示地图'" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
           <el-button
             class="toolButton"
@@ -120,7 +135,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Panel, useVueFlow, type XYPosition } from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
-import { IconMap, IconMagnet, IconFocusCentered } from "@tabler/icons-vue";
+import { IconMap, IconMagnet, IconFocusCentered, IconListTree } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
 import { currentUser } from "@/stores/multiTenant";
 import { arrangeCanvas } from "../arrangeCanvas";
@@ -135,9 +150,18 @@ const showEdges = defineModel<boolean>("showEdges", { required: true });
 const assetsVisible = defineModel<boolean>("assetsVisible", { default: false });
 const showMap = ref(false);
 const zoomMenuVisible = ref(false);
+const groupMenuVisible = ref(false);
 const flow = useVueFlow();
 const { viewport, zoomTo, zoomIn, zoomOut, fitView, setCenter, getNodes, updateNode } = flow;
 const zoomPercent = computed(() => Math.round(viewport.value.zoom * 100));
+const groups = computed(() => getNodes.value
+  .filter(node => node.type === "canvasGroup")
+  .map(node => ({
+    id: node.id,
+    label: String(node.data?.label || "未命名分组"),
+    nodeCount: getNodes.value.filter(child => child.parentNode === node.id).length,
+  }))
+  .sort((left, right) => left.label.localeCompare(right.label, "zh-CN", { numeric: true })));
 const layoutSnapshot = ref<{ id: string; position: XYPosition }[]>();
 const undoPopoverVisible = ref(false);
 const arranging = ref(false);
@@ -164,6 +188,11 @@ watch(
   { flush: "sync" }
 );
 onBeforeUnmount(() => arrangeController?.abort());
+
+function focusGroup(id: string) {
+  groupMenuVisible.value = false;
+  void fitView({ nodes: [id], padding: 0.25, maxZoom: 1.1, duration: 250 });
+}
 
 function applyZoom(value: number | undefined) {
   if (value !== undefined && Number.isFinite(value)) void zoomTo(value / 100);
@@ -250,5 +279,33 @@ async function undoArrange() {
     justify-content: flex-start;
     margin-left: 0;
   }
+}
+
+.groupMenu {
+  display: grid;
+  gap: 4px;
+  max-height: min(420px, 55vh);
+  overflow: auto;
+
+  .groupMenuHeader { display: flex; justify-content: space-between; gap: 12px; padding: 2px 6px 8px; border-bottom: 1px solid var(--el-border-color-lighter); span { color: var(--el-text-color-secondary); font-size: 11px; } }
+  .groupItem {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 9px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--el-text-color-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    &:hover, &:focus-visible { background: var(--el-fill-color-light); outline: none; }
+    .groupName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .groupCount { flex-shrink: 0; color: var(--el-text-color-secondary); font-size: 11px; }
+  }
+  .groupEmpty { margin: 8px 4px; color: var(--el-text-color-secondary); font-size: 12px; }
 }
 </style>

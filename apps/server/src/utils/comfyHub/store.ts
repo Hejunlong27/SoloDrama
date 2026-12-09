@@ -163,6 +163,32 @@ function mappingTarget(mapping: Record<string, unknown>, key: string) {
   return undefined;
 }
 
+function mappingTargets(mapping: Record<string, unknown>, key: string) {
+  const raw = mapping[key];
+  if (!raw) return [];
+  const values = Array.isArray(raw) && raw.length === 2 && typeof raw[0] === "string" && typeof raw[1] === "string" ? [raw] : Array.isArray(raw) ? raw : [];
+  return values.flatMap(value => {
+    const target = mappingTarget({ [key]: value }, key);
+    return target ? [target] : [];
+  });
+}
+
+function mappedValue(workflow: Record<string, unknown>, target?: [string, string]) {
+  if (!target) return undefined;
+  const node = workflow[target[0]];
+  if (!node || typeof node !== "object" || Array.isArray(node)) return undefined;
+  const inputs = (node as Record<string, unknown>).inputs;
+  if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) return undefined;
+  const value = (inputs as Record<string, unknown>)[target[1]];
+  if (Array.isArray(value) && typeof value[0] === "string") return mappedValue(workflow, [value[0], "value"]);
+  return typeof value === "string" || typeof value === "number" ? value : undefined;
+}
+
+function mappingList(mapping: Record<string, unknown>, key: string) {
+  const value = mapping[key];
+  return Array.isArray(value) ? value.filter((item): item is string | number => typeof item === "string" || typeof item === "number") : [];
+}
+
 function mappedNumber(workflow: Record<string, unknown>, target?: [string, string]) {
   if (!target) return undefined;
   const node = workflow[target[0]];
@@ -394,7 +420,33 @@ export function createComfyHubStore() {
       return state.items.map(item => {
         const mapping = jsonObject(item.mapping);
         const workflow = jsonObject(item.apiWorkflow);
-        const images = Array.isArray(mapping.images) ? mapping.images.length : 1;
+        const images = mappingTargets(mapping, "images").length;
+        const videos = mappingTargets(mapping, "videos").length;
+        const audios = mappingTargets(mapping, "audios").length;
+        const references = [
+          images ? `imageReference:${images}` : "",
+          videos ? `videoReference:${videos}` : "",
+          audios ? `audioReference:${audios}` : "",
+        ].filter(Boolean);
+        const modes = item.type === "image" && images === 1 && references.length === 1
+          ? ["text", "singleImage"]
+          : references.length ? ["text", references] : ["text"];
+        const durationTarget = mappingTarget(mapping, "duration");
+        const durationValues = mappingList(mapping, "durationOptions").map(Number).filter(value => Number.isFinite(value) && value > 0);
+        const currentDuration = mappedNumber(workflow, durationTarget);
+        const durations = durationValues.length ? durationValues : currentDuration !== undefined ? [currentDuration] : [];
+        const resolutions = mappingList(mapping, "resolutionOptions").map(String);
+        const ratioMap = mapping.ratioValues && typeof mapping.ratioValues === "object" && !Array.isArray(mapping.ratioValues)
+          ? mapping.ratioValues as Record<string, unknown> : {};
+        const declaredRatios = mappingList(mapping, "ratios").map(String);
+        const ratioValues = declaredRatios.length ? declaredRatios : Object.keys(ratioMap);
+        const currentRatioValue = mappedValue(workflow, mappingTarget(mapping, "ratio"));
+        const currentRatio = typeof currentRatioValue === "string" ? currentRatioValue.match(/^\d+:\d+/)?.[0] : undefined;
+        const ratios = ratioValues.length ? ratioValues : currentRatio ? [currentRatio] : [];
+        const declaredSizes = mappingList(mapping, "sizeOptions").map(String);
+        const currentSize = mappedValue(workflow, mappingTarget(mapping, "size"));
+        const currentSizeLabel = typeof currentSize === "number" ? `${currentSize}MP` : currentSize !== undefined ? String(currentSize) : "";
+        const sizes = declaredSizes.length ? declaredSizes : currentSizeLabel ? [currentSizeLabel] : [];
         const stepTarget = mappingTarget(mapping, "steps");
         const steps = mappedNumber(workflow, stepTarget);
         return {
@@ -404,11 +456,14 @@ export function createComfyHubStore() {
           label: item.name,
           type: item.type,
           supportsPrice: true,
-          mode: item.type === "video" ? ["text", "singleImage", "endFrameOptional", [`imageReference:${Math.max(1, images)}`]] : ["text", "singleImage", "multiReference"],
+          mode: modes,
           ...(item.type === "image"
-            ? { imageSizes: ["1024x1024", "1280x720", "720x1280", "1536x1024", "1024x1536", "2048x2048", "2K", "4K"], imageRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9", "adaptive"] }
-            : { imageRatios: ["16:9", "9:16", "1:1"], durationResolutionMap: [5, 6, 8, 10, 12, 15].map(duration => ({ duration: [duration], resolution: ["480p", "608p", "768p", "896p", "1088p", "1280p", "1440p"] })) }),
-          rules: [instanceRule, ...(stepTarget ? [{ type: "inputNumber", field: "steps", title: "采样步数", value: steps ?? 6, props: { min: 1, max: 100, step: 1 } }] : [])],
+            ? { ...(sizes.length ? { imageSizes: sizes } : {}), ...(ratios.length ? { imageRatios: ratios } : {}) }
+            : {
+                ...(ratios.length ? { imageRatios: ratios } : {}),
+                ...(durations.length ? { durationResolutionMap: durations.map(duration => ({ duration: [duration], resolution: resolutions })) } : {}),
+              }),
+          rules: [...(instances.length ? [instanceRule] : []), ...(stepTarget ? [{ type: "inputNumber", field: "steps", title: "采样步数", value: steps ?? 6, props: { min: 1, max: 100, step: 1 } }] : [])],
         };
       });
     },

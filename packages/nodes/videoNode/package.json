@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./videoActions": "./src/components/videoActions.vue",
+    "./videoMergeDialog": "./src/components/videoMergeDialog.vue",
     "./videoPlayer": "./src/components/videoPlayer.vue"
   },
   "scripts": {

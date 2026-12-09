@@ -23,7 +23,7 @@ const configSchema = z.strictObject({
   defaultWidth: z.number().int().min(240).max(7680).default(1080),
   defaultHeight: z.number().int().min(240).max(7680).default(1920),
   defaultFps: z.number().int().min(1).max(120).default(30),
-  defaultVideoDuration: z.number().positive().max(60).default(5),
+  defaultVideoDuration: z.number().positive().max(60).default(10),
 }).strict();
 
 const startSchema = z.strictObject({
@@ -133,7 +133,7 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
         { field: "episodesPerDrama", title: "每部集数", type: "inputNumber", placeholder: String(defaults.defaultEpisodesPerDrama) },
         { field: "outputDirectory", title: "输出目录（工作区相对路径）", type: "input", placeholder: defaults.defaultOutputDirectory },
         { field: "videoDuration", title: "单段视频秒数", type: "inputNumber", placeholder: String(defaults.defaultVideoDuration) },
-        { field: "shotsPerVideoTask", title: "每个视频任务目标镜头数（实际按 5-8 秒自动调整）", type: "inputNumber", placeholder: String(defaults.defaultShotsPerVideoTask) },
+        { field: "shotsPerVideoTask", title: "每个视频任务目标镜头数（实际按 8-12 秒自动调整）", type: "inputNumber", placeholder: String(defaults.defaultShotsPerVideoTask) },
         { field: "concurrency", title: "并行任务数", type: "inputNumber", placeholder: String(defaults.defaultConcurrency) },
         { field: "signedRightsPath", title: "已盖章权利声明路径（可留空）", type: "input" },
       ],
@@ -399,8 +399,8 @@ const plugin: ToolPlugin = {
     }, {
       name: "getTikTokDramaThemeSkill",
       label: "读取题材 Skill",
-      description: "读取指定题材内置完整 Skill，并应用当前版本的 60-90 秒、多参考图、画风库、强钩子和无分镜图统一规则。",
-      promptSnippet: "每部剧开始前读取一次题材 Skill；不要用摘要替代正文。视频固定使用多参考图，不生成分镜图或首帧图。",
+      description: "读取指定题材内置完整 Skill，并应用当前版本的 60-90 秒、H3 九宫格分镜、多参考图、画风库和强钩子统一规则。",
+      promptSnippet: "每部剧开始前读取一次题材 Skill；不要用摘要替代正文。MiniMax H3 视频默认使用 3×3 九宫格分镜切分后的多参考图；其他模型按实际能力使用参考图。",
       parameters: z.toJSONSchema(z.strictObject({ themeId: z.string().trim().min(1).max(128), language: languageSchema, styleKey: z.string().trim().max(128).optional(), stylePrompt: z.string().max(10000).optional(), episodesPerDrama: z.number().int().min(1).max(100).default(defaults.defaultEpisodesPerDrama), episodeSeconds: z.number().int().min(60).max(90).default(defaults.defaultEpisodeSeconds) }), { io: "input", target: "draft-07" }),
       async execute(_id, params) {
         const request = z.strictObject({ themeId: z.string().trim().min(1).max(128), language: languageSchema, styleKey: z.string().trim().max(128).optional(), stylePrompt: z.string().max(10000).optional(), episodesPerDrama: z.number().int().min(1).max(100).default(defaults.defaultEpisodesPerDrama), episodeSeconds: z.number().int().min(60).max(90).default(defaults.defaultEpisodeSeconds) }).parse(params);
@@ -718,7 +718,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
   }, {
     name: "setTikTokDramaVideoGrouping",
     label: "设置视频任务分组",
-    description: "设置当前批次每个 H3 视频任务的目标相邻镜头数（2-5）。实际分组会优先满足单段 5-8 秒，并自动拼接前后镜头；只更新配置，下一次生产会切换到新的视频分组断点，保留资产、旧文件和全部 taskId。",
+    description: "设置当前批次每个 H3 视频任务的目标相邻镜头数（2-5）。实际分组会优先满足单段 8-12 秒，并自动拼接前后镜头；只更新配置，下一次生产会切换到新的视频分组断点，保留资产、旧文件和全部 taskId。",
     parameters: z.toJSONSchema(videoGroupingSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
     async execute(_id, params) {

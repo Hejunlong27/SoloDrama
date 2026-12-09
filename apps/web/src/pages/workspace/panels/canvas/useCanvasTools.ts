@@ -1,5 +1,5 @@
 import { nextTick, watch, type Ref } from "vue";
-import { useVueFlow, type XYPosition } from "@vue-flow/core";
+import { getRectOfNodes, useVueFlow, type Node, type XYPosition } from "@vue-flow/core";
 import { useNodeEvent, useNodeToolsContext, validateConnection } from "@solodrama/nodes-scaffold/runtime";
 import { canvasSchemas, isNodeToolAllowed, type CanvasContext, type CanvasToolCall } from "@solodrama/tool-canvas/runtime";
 import { asrRequestSchema } from "@solodrama/tools-scaffold/runtime";
@@ -10,7 +10,8 @@ import http from "@/lib/http";
 import { confirmPluginInstall } from "@/lib/pluginInstallConfirmation";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { agentNodeToolPermissions } from "@/stores/settings";
-import { arrangeCanvas } from "./arrangeCanvas";
+import { arrangeCanvas, placeCanvasNode } from "./arrangeCanvas";
+import { arrangeSelection } from "./arrangeSelection";
 import { canvasEdgeSummary, canvasNodeSummary, createCanvasQueries, isCanvasRead } from "./canvasQueries";
 
 export function useCanvasTools(options: {
@@ -202,10 +203,57 @@ export function useCanvasTools(options: {
         const type = options.availableNodes.value.find(node => node.type === args.type);
         if (!type) throw new Error("节点类型未启用或尚未加载，请先查询 getCanvas");
         const id = crypto.randomUUID();
-        flow.addNodes({ id, type: type.type, position: nodePosition(args.position), data: { label: args.label ?? type.label } });
+        const position = placeCanvasNode(flow, {
+          preferred: args.position,
+          anchorNodeId: args.anchorNodeId,
+          placement: args.placement,
+        });
+        flow.addNodes({ id, type: type.type, position: nodePosition(position), data: { label: args.label ?? type.label } });
         await nextTick();
         signal.throwIfAborted();
         return nodeInfo(id);
+      }
+      case "groupNodes": {
+        const args = canvasSchemas.groupNodes.parse(request.args);
+        const nodes = args.nodeIds.map(findNode);
+        const idSet = new Set(args.nodeIds);
+        if (nodes.some(node => node.parentNode && idSet.has(node.parentNode))) throw new Error("不能同时选择分组和它的子节点");
+        const parentNode = nodes[0]!.parentNode;
+        if (nodes.some(node => node.parentNode !== parentNode)) throw new Error("只能把同一层级的节点放入一个分组");
+        const bounds = getRectOfNodes(nodes);
+        const parentPosition = flow.findNode(parentNode)?.computedPosition ?? { x: 0, y: 0 };
+        const groupId = crypto.randomUUID();
+        const groupPosition = { x: bounds.x - parentPosition.x - 28, y: bounds.y - parentPosition.y - 64 };
+        const group: Node = {
+          id: groupId,
+          type: "canvasGroup",
+          parentNode,
+          position: groupPosition,
+          style: {
+            width: `${bounds.width + 56}px`,
+            height: `${bounds.height + 92}px`,
+            "--groupColor": "#3b82f6",
+            "--groupOpacity": "18%",
+          },
+          connectable: false,
+          expandParent: false,
+          data: { label: args.label },
+        };
+        flow.addNodes(group);
+        for (const node of nodes) {
+          flow.updateNode(node.id, {
+            parentNode: groupId,
+            position: { x: node.computedPosition.x - bounds.x + 28, y: node.computedPosition.y - bounds.y + 64 },
+            extent: undefined,
+            expandParent: false,
+          });
+        }
+        await nextTick();
+        const members = flow.getNodes.value.filter(node => node.parentNode === groupId);
+        arrangeSelection(flow, members, args.layout);
+        await nextTick();
+        signal.throwIfAborted();
+        return { group: nodeInfo(groupId), nodes: members.map(node => nodeInfo(node.id)) };
       }
       case "deleteNodes": {
         const { nodeIds } = canvasSchemas.deleteNodes.parse(request.args);

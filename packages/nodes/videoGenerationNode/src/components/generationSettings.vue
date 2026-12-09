@@ -27,8 +27,8 @@
           </el-select>
         </div>
       </div>
-      <div class="sectionLabel">通用比例</div>
-      <div class="ratioOptions" role="group" aria-label="视频比例">
+      <div v-if="ratios.length" class="sectionLabel">比例</div>
+      <div v-if="ratios.length" class="ratioOptions" role="group" aria-label="视频比例">
         <el-button v-for="item in ratios" :key="item" class="ratioButton" :disabled="disabled" :aria-label="`比例 ${item}`" :aria-pressed="ratio === item" @click="ratio = item">
           <span class="ratioContent">
             <span class="ratioShape" :style="ratioStyle(item)" aria-hidden="true" />
@@ -78,7 +78,10 @@ const costLimit = computed<number | undefined>({
 const formRules = computed(() => (props.model?.rules ?? []).filter(rule => !rule || typeof rule !== "object" || (rule as Record<string, unknown>).field !== "confirmedMaxCost"));
 const modes = computed(() => (props.model?.mode ?? []).map(item => ({
   value: JSON.stringify(item),
-  label: Array.isArray(item) ? "混合参考" : modeLabels[item] ?? item,
+  label: Array.isArray(item) ? item.map(reference => {
+    const [type, count] = reference.split(":");
+    return `${type === "imageReference" ? "图片" : type === "videoReference" ? "视频" : type === "audioReference" ? "音频" : type} ${count}`;
+  }).join(" + ") : modeLabels[item] ?? item,
 })));
 const mappings = computed(() => props.model?.durationResolutionMap ?? []);
 const durations = computed(() => [...new Set(mappings.value.flatMap(item => item.duration))].sort((a, b) => a - b));

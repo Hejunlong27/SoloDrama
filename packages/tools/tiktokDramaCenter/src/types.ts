@@ -26,7 +26,7 @@ export const batchConfigSchema = z.strictObject({
   imageEditModel: modelKey,
   videoModel: modelKey,
   videoMode: videoModeSchema.default("imageReferences"),
-  videoDuration: z.number().positive().max(60).default(5),
+  videoDuration: z.number().positive().max(60).default(10),
   videoRatio: z.string().trim().min(1).max(32).default("9:16"),
   videoResolution: z.string().trim().max(32).optional(),
   width: z.number().int().min(240).max(7680).default(1080),

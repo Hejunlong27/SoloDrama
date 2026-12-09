@@ -11,6 +11,7 @@ type Mapping = Record<string, unknown> & {
   negativePrompt?: Target | Target[];
   images?: Target[];
   videos?: Target[];
+  audios?: Target[];
   width?: Target;
   height?: Target;
   size?: Target;
@@ -19,10 +20,11 @@ type Mapping = Record<string, unknown> & {
   steps?: Target;
   seed?: Target;
   prefix?: Target;
+  ratioValues?: Record<string, string>;
   extra?: Record<string, Target | Target[]>;
 };
 type HubTaskData = { kind: "solodramaComfyHub"; promptId: string; instanceId: string; baseUrl: string; mediaType: "image" | "video" | "audio"; deadline: number };
-export type ComfyHubGenerationObservation = { imageSlotCount: number; imageCount: number; videoSlotCount?: number; videoCount?: number; closedNodeIds: string[] };
+export type ComfyHubGenerationObservation = { imageSlotCount: number; imageCount: number; videoSlotCount?: number; videoCount?: number; audioSlotCount?: number; audioCount?: number; closedNodeIds: string[] };
 type HubRequest = {
   model: string;
   prompt?: string;
@@ -108,6 +110,20 @@ function closeUnusedImageSlots(workflow: Record<string, unknown>, slots: Target[
   }
   return closed;
 }
+function closeUnusedAudioSlots(workflow: Record<string, unknown>, slots: Target[], usedCount: number) {
+  const closed: string[] = [];
+  for (const target of slots.slice(usedCount)) {
+    const nodeId = targetNodeId(target);
+    detachNodeReferences(workflow, nodeId);
+    const node = workflow[nodeId];
+    if (!node || typeof node !== "object" || Array.isArray(node) || nodeIsReferenced(workflow, nodeId)) continue;
+    const classType = (node as Record<string, unknown>).class_type;
+    if (typeof classType !== "string" || !/(?:LoadAudio|AudioLoader|Load.*Audio)/i.test(classType)) continue;
+    delete workflow[nodeId];
+    closed.push(nodeId);
+  }
+  return closed;
+}
 function mappingOf(workflow: RuntimeComfyWorkflow): Mapping {
   try {
     const value: unknown = JSON.parse(workflow.mapping || "{}");
@@ -134,6 +150,18 @@ async function prepareImages(workflow: Record<string, unknown>, mapping: Mapping
     applyTarget(workflow, slots[index]!, await uploadMedia(instance, media.data, media.mimeType, media.name));
   }
   return { imageSlotCount: slots.length, imageCount: images.length, closedNodeIds: closeUnusedImageSlots(workflow, slots, images.length) };
+}
+async function prepareAudios(workflow: Record<string, unknown>, mapping: Mapping, inputs: MediaInput[] | undefined, instance: RuntimeComfyInstance, signal: AbortSignal) {
+  const slots = targets(mapping.audios);
+  const audios = inputs ?? [];
+  if (audios.length && !slots.length) throw new Error("当前工作流没有配置参考音频输入映射");
+  if (audios.length > slots.length) throw new Error(`工作流最多支持 ${slots.length} 路参考音频，本次收到 ${audios.length} 路`);
+  for (let index = 0; index < audios.length; index++) {
+    signal.throwIfAborted();
+    const media = await mediaBytes(audios[index]!, signal);
+    applyTarget(workflow, slots[index]!, await uploadMedia(instance, media.data, media.mimeType, media.name));
+  }
+  return { audioSlotCount: slots.length, audioCount: audios.length, closedNodeIds: closeUnusedAudioSlots(workflow, slots, audios.length) };
 }
 async function prepareVideos(workflow: Record<string, unknown>, mapping: Mapping, inputs: MediaInput[] | undefined, instance: RuntimeComfyInstance, signal: AbortSignal) {
   const slots = targets(mapping.videos);
@@ -215,7 +243,7 @@ function buildWorkflow(workflow: RuntimeComfyWorkflow, request: HubRequest, inst
   if (!prompt.trim()) throw new Error("请输入提示词");
   applyTargets(parsed, mapping.prompt, prompt);
   if (typeof request.other?.negativePrompt === "string") applyTargets(parsed, mapping.negativePrompt, request.other.negativePrompt);
-  if (request.ratio) applyTargets(parsed, mapping.ratio, request.ratio);
+  if (request.ratio) applyTargets(parsed, mapping.ratio, mapping.ratioValues?.[request.ratio] ?? request.ratio);
   if (request.duration !== undefined) applyTargets(parsed, mapping.duration, request.duration);
   const seed = Number(request.other?.seed);
   applyTargets(parsed, mapping.seed, Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2_147_483_647));
@@ -223,7 +251,9 @@ function buildWorkflow(workflow: RuntimeComfyWorkflow, request: HubRequest, inst
   if (Number.isFinite(steps) && steps > 0) applyTargets(parsed, mapping.steps, Math.round(steps));
   applyTargets(parsed, mapping.prefix, `solodrama_${Date.now().toString(36)}`);
   if (request.size && mapping.size) {
-    const numeric = Number(request.size);
+    const megapixels = /^(\d+(?:\.\d+)?)MP$/i.exec(request.size);
+    const dimensions = /^(\d+)x(\d+)$/i.exec(request.size);
+    const numeric = megapixels ? Number(megapixels[1]) : dimensions ? Number(dimensions[1]) * Number(dimensions[2]) / 1_000_000 : Number(request.size);
     applyTargets(parsed, mapping.size, Number.isFinite(numeric) ? numeric : request.size);
   }
   if (request.size && mapping.width && mapping.height) {
@@ -240,7 +270,7 @@ function buildWorkflow(workflow: RuntimeComfyWorkflow, request: HubRequest, inst
     }
   }
   if (mapping.extra && typeof mapping.extra === "object") for (const [field, target] of Object.entries(mapping.extra)) if (Object.hasOwn(request.other || {}, field)) applyTargets(parsed, target, request.other![field]);
-  return { workflow: parsed, mapping, images: request.images?.length ? request.images : request.firstFrame ? [request.firstFrame, ...(request.lastFrame ? [request.lastFrame] : [])] : [], videos: request.videos ?? [] };
+  return { workflow: parsed, mapping, images: request.images?.length ? request.images : request.firstFrame ? [request.firstFrame, ...(request.lastFrame ? [request.lastFrame] : [])] : [], videos: request.videos ?? [], audios: request.audios ?? [] };
 }
 
 function resolutionDimensions(resolution: string, ratio?: string) {
@@ -284,7 +314,8 @@ export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskDa
         prepared = buildWorkflow(workflow, request, selected, activeSignal);
         const imagePlan = await prepareImages(prepared.workflow, prepared.mapping, prepared.images, selected, activeSignal);
         const videoPlan = await prepareVideos(prepared.workflow, prepared.mapping, prepared.videos, selected, activeSignal);
-        observe?.({ ...imagePlan, ...videoPlan });
+        const audioPlan = await prepareAudios(prepared.workflow, prepared.mapping, prepared.audios, selected, activeSignal);
+        observe?.({ ...imagePlan, ...videoPlan, ...audioPlan, closedNodeIds: [...new Set([...imagePlan.closedNodeIds, ...audioPlan.closedNodeIds])] });
       } catch (error) {
         console.error("ComfyHub 预提交阶段异常", error);
         throw markNotSubmitted(error);

@@ -30,10 +30,10 @@ const referenceVersion = 7;
 const referenceLongEdge = 2048;
 const referenceUpscalerResolution = 2160;
 const videoGroupVersion = 2;
-const minVideoTaskSeconds = 5;
-const maxVideoTaskSeconds = 8;
+const minVideoTaskSeconds = 8;
+const maxVideoTaskSeconds = 12;
 const maxGroupedShots = 5;
-const maxVideoReferences = 5;
+const maxVideoReferences = 9;
 type ImageAspectPreset = { ratio: "1:1" | "16:9" | "9:16" | "3:2"; size: string; label: string };
 const squareAssetAspect: ImageAspectPreset = { ratio: "1:1", size: "2048x2048", label: "1:1 (Square)" };
 const widescreenAssetAspect: ImageAspectPreset = { ratio: "16:9", size: "2048x1152", label: "16:9 (Widescreen)" };
@@ -421,14 +421,14 @@ function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]
       hasCandidate = true;
       reachable.add(end + 1);
     }
-    if (!hasCandidate) throw new Error(`无法从第 ${shots[start]!.number} 镜开始组成 5-8 秒视频任务；请检查该镜及其相邻镜头的时长`);
+    if (!hasCandidate) throw new Error(`无法从第 ${shots[start]!.number} 镜开始组成 8-12 秒视频任务；请检查该镜及其相邻镜头的时长`);
   }
 
   const groups: ShotGroup[] = [];
   let offset = 0;
   while (offset < shots.length) {
     const plan = solve(offset);
-    if (!plan) throw new Error(`第 ${shots[offset]!.number} 镜附近无法形成完整的 5-8 秒相邻镜头分组；请检查镜头时长`);
+    if (!plan) throw new Error(`第 ${shots[offset]!.number} 镜附近无法形成完整的 8-12 秒相邻镜头分组；请检查镜头时长`);
     const groupShots = shots.slice(offset, plan.next);
     const duration = groupShots.reduce((sum, shot) => sum + shot.duration, 0);
     const start = groupShots[0]!.number;
@@ -516,7 +516,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     progress.episodes[episodeKey] = episodeProgress;
     const orderedShots = [...episode.shots].sort((left, right) => left.number - right.number);
 
-    // ACT: imageReferences 直接消费 2K 角色/场景/道具多参，不生成分镜图、首帧图或首尾帧图。
+    // ACT: imageReferences 消耗角色/场景/道具与 H3 九宫格切分图，图片参考总数受 9 张上限约束。
     // ACT: 已有完整视频分组优先复用，避免参考图上限或分组算法调整后重新生成已完成剧集。
     const shotGroups: ShotGroup[] = existingEpisodeGroups(plan, orderedShots, progress, episodeProgress, config.shotsPerVideoTask);
     const groupPaths = new Map<string, string>();

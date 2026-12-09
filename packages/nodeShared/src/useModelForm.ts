@@ -32,17 +32,36 @@ export const defaultImageRatios = ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "
 
 export function useImageModelForm(data: Ref<{ model: string; other: Record<string, unknown>; size: string; ratio: string }>, model: Ref<NodeMediaModel | undefined>) {
   useModelForm(data, model);
-  const sizeOptions = computed(() => model.value?.imageSizes?.length ? model.value.imageSizes : defaultImageSizes);
-  const ratioOptions = computed(() => model.value?.imageRatios?.length ? model.value.imageRatios : defaultImageRatios);
+  const optionalOptions = () => model.value?.providerId === "solodramaComfyHub";
+  const sizeOptions = computed(() => model.value?.imageSizes?.length ? model.value.imageSizes : optionalOptions() ? [] : defaultImageSizes);
+  const ratioOptions = computed(() => model.value?.imageRatios?.length ? model.value.imageRatios : optionalOptions() ? [] : defaultImageRatios);
   watch(model, choice => {
     if (!choice) return;
     // ACT: 现有分辨率使用 K 单位；出现其他单位时再统一换算，未知名称排在数值选项之后。
-    if (!sizeOptions.value.includes(data.value.size)) data.value.size = sizeOptions.value.toSorted((left, right) =>
+    if (sizeOptions.value.length && !sizeOptions.value.includes(data.value.size)) data.value.size = sizeOptions.value.toSorted((left, right) =>
       (Number.parseFloat(left) || Infinity) - (Number.parseFloat(right) || Infinity)
     )[0]!;
-    if (!ratioOptions.value.includes(data.value.ratio)) data.value.ratio = ratioOptions.value.includes("16:9") ? "16:9" : ratioOptions.value[0]!;
+    if (ratioOptions.value.length && !ratioOptions.value.includes(data.value.ratio)) data.value.ratio = ratioOptions.value.includes("16:9") ? "16:9" : ratioOptions.value[0]!;
+  }, { flush: "sync" });
+  watch([() => data.value.ratio, sizeOptions], ([ratio, sizes]) => {
+    if (!ratio) return;
+    const matched = sizes.find(size => ratioFromDimension(size) === ratio);
+    if (matched && data.value.size !== matched) data.value.size = matched;
   }, { flush: "sync" });
   return { sizeOptions, ratioOptions };
+}
+
+function ratioFromDimension(value: string) {
+  const match = /^(\d+)x(\d+)$/i.exec(value);
+  if (!match) return undefined;
+  let left = Number(match[1]);
+  let right = Number(match[2]);
+  if (!left || !right) return undefined;
+  const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
+  const divisor = gcd(left, right);
+  left /= divisor;
+  right /= divisor;
+  return `${left}:${right}`;
 }
 
 function collectFields(rules: unknown, fields: Map<string, unknown>) {

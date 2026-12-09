@@ -3,17 +3,17 @@
     <template #reference>
       <el-button class="settingsButton" text size="small" :disabled="disabled" :aria-expanded="settingsVisible" aria-label="图片生成设置">
         <span class="ratioShape" :style="ratioStyle(ratio)" aria-hidden="true" />
-        <span>{{ ratio }} · {{ size }} · 1张</span>
+        <span>{{ [ratio, size, '1张'].filter(Boolean).join(' · ') }}</span>
         <component :is="settingsVisible ? IconChevronDown : IconChevronUp" :size="14" aria-hidden="true" />
       </el-button>
     </template>
     <div class="generationSettings nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop @wheel.stop>
-      <div class="sectionLabel">分辨率</div>
-      <el-radio-group v-model="size" class="sizeOptions" :disabled="disabled" aria-label="图片分辨率">
+      <div v-if="sizes.length" class="sectionLabel">分辨率</div>
+      <el-radio-group v-if="sizes.length" :modelValue="size" class="sizeOptions" :disabled="disabled" aria-label="图片分辨率" @update:modelValue="chooseSize">
         <el-radio-button v-for="item in sizes" :key="item" :value="item">{{ item }}</el-radio-button>
       </el-radio-group>
-      <div class="sectionLabel">比例</div>
-      <div class="ratioOptions" role="group" aria-label="图片比例">
+      <div v-if="ratios.length" class="sectionLabel">比例</div>
+      <div v-if="ratios.length" class="ratioOptions" role="group" aria-label="图片比例">
         <el-button
           v-for="item in ratios"
           :key="item"
@@ -21,7 +21,7 @@
           :disabled="disabled"
           :aria-label="`比例 ${item}`"
           :aria-pressed="ratio === item"
-          @click="ratio = item">
+          @click="chooseRatio(item)">
           <span class="ratioContent">
             <span class="ratioShape" :style="ratioStyle(item)" aria-hidden="true" />
             <span>{{ item }}</span>
@@ -40,7 +40,7 @@ import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import type { NodeMediaModel } from "@solodrama/nodes-scaffold/runtime";
 import modelForm from "./modelForm.vue";
 
-defineProps<{ sizes: string[]; ratios: string[]; model?: NodeMediaModel; disabled?: boolean }>();
+const props = defineProps<{ sizes: string[]; ratios: string[]; model?: NodeMediaModel; disabled?: boolean }>();
 const settingsVisible = ref(false);
 const size = defineModel<string>("size", { required: true });
 const ratio = defineModel<string>("ratio", { required: true });
@@ -50,6 +50,32 @@ function ratioStyle(value: string) {
   if (value === "adaptive") return { width: "16px", height: "12px" };
   const [width = 1, height = 1] = value.split(":").map(Number);
   return { width: `${16 * Math.min(width / height, 1)}px`, height: `${16 * Math.min(height / width, 1)}px` };
+}
+
+function ratioFromSize(value: string) {
+  const match = /^(\d+)x(\d+)$/i.exec(value);
+  if (!match) return undefined;
+  let left = Number(match[1]);
+  let right = Number(match[2]);
+  if (!left || !right) return undefined;
+  const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
+  const divisor = gcd(left, right);
+  left /= divisor;
+  right /= divisor;
+  return `${left}:${right}`;
+}
+
+function chooseSize(value: string | number | boolean | undefined) {
+  if (typeof value !== "string") return;
+  size.value = value;
+  const matched = ratioFromSize(value);
+  if (matched && props.ratios.includes(matched)) ratio.value = matched;
+}
+
+function chooseRatio(value: string) {
+  ratio.value = value;
+  const matched = props.sizes.find(item => ratioFromSize(item) === value);
+  if (matched) size.value = matched;
 }
 </script>
 

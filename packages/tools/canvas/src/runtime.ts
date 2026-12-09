@@ -28,7 +28,7 @@ const nodeIds = z.array(nodeId).min(1).max(20);
 export const canvasSchemas = {
   getCanvas: z.strictObject({
     canvasId,
-    include: z.array(z.enum(["canvases", "nodeTypes"])).max(2).optional(),
+    include: z.array(z.enum(["canvases", "nodeTypes", "groups"])).max(3).optional(),
     cursor,
     limit: z.number().int().min(1).max(100).default(30),
   }),
@@ -36,6 +36,7 @@ export const canvasSchemas = {
     canvasId,
     query: z.string().max(200).optional(),
     types: z.array(nodeId).max(20).optional(),
+    groupIds: z.array(nodeId).max(20).optional(),
     selectedOnly: z.boolean().optional(),
     cursor,
     limit: z.number().int().min(1).max(100).default(30),
@@ -43,10 +44,10 @@ export const canvasSchemas = {
   getCanvasNodes: z.strictObject({
     canvasId,
     nodeIds: nodeIds.refine(value => new Set(value).size === value.length, "nodeIds 不能重复，请先去重"),
-    fields: z.array(z.enum(["label", "type", "position", "ports", "data", "outputs"])).max(6).default(["label", "type", "position"]),
+    fields: z.array(z.enum(["label", "type", "position", "group", "ports", "data", "outputs"])).max(7).default(["label", "type", "position"]),
     dataKeys: z.array(nodeId).min(1).max(20).optional(),
     path: z.array(z.string().max(256)).min(1).max(64)
-      .refine(value => ["label", "type", "position", "ports", "data", "outputs"].includes(value[0]!), "path 必须从节点投影字段开始")
+      .refine(value => ["label", "type", "position", "group", "ports", "data", "outputs"].includes(value[0]!), "path 必须从节点投影字段开始")
       .refine(value => new TextEncoder().encode(JSON.stringify(value)).byteLength <= 2048, "path 的 JSON UTF-8 长度不能超过 2048 字节").optional(),
     valueOffset: z.number().int().min(0).default(0),
     valueLimit: z.number().int().min(1).max(100).default(30),
@@ -71,7 +72,19 @@ export const canvasSchemas = {
   addCanvas: z.strictObject({ name: z.string().trim().min(1).max(120).optional() }),
   switchCanvas: z.strictObject({ canvasId: z.string().min(1).max(256) }),
   renameCanvas: z.strictObject({ canvasId: z.string().min(1).max(256).optional(), name: z.string().trim().min(1).max(120) }),
-  addNode: z.strictObject({ type: z.string().min(1), position, label: z.string().trim().min(1).max(200).optional() }),
+  addNode: z.strictObject({
+    type: z.string().min(1),
+    position: position.optional(),
+    anchorNodeId: nodeId.optional(),
+    placement: z.enum(["auto", "right", "below"]).default("auto"),
+    label: z.string().trim().min(1).max(200).optional(),
+  }).refine(value => !(value.position && value.anchorNodeId), "position 与 anchorNodeId 不能同时提供")
+    .refine(value => value.placement === "auto" || value.anchorNodeId, "placement 为 right 或 below 时必须提供 anchorNodeId"),
+  groupNodes: z.strictObject({
+    nodeIds: z.array(nodeId).min(2).max(64).refine(value => new Set(value).size === value.length, "nodeIds 不能重复，请先去重"),
+    label: z.string().trim().min(1).max(200),
+    layout: z.enum(["horizontal", "vertical", "grid"]).default("horizontal"),
+  }),
   deleteNodes: z.strictObject({ nodeIds: z.array(nodeId).min(1).max(64) }),
   moveNodes: z.strictObject({ moves: z.array(z.strictObject({ nodeId, position })).min(1).max(64) }),
   renameNodes: z.strictObject({ renames: z.array(z.strictObject({ nodeId, label: z.string().trim().min(1).max(200) })).min(1).max(64) }),
@@ -91,15 +104,16 @@ export type CanvasRequest = {
 }[CanvasOperationName];
 
 export const canvasOperations = [
-  { name: "getCanvas", label: "画布概览", description: "读取激活画布的 ID、节点数、连线数、选中数量和视口，不返回全部节点、连线或函数。include 按需选择 canvases（画布列表）或 nodeTypes（availableNodeTypes），二者共用 cursor/limit 分页。已知节点 ID 时可直接读取节点。所有读取工具每次最多 64 KiB，返回 hasMore/nextCursor；继续分页须保留原参数，仅替换 cursor。cursor 失效时重新查询。canvasId 可选，用于校验目标仍是当前激活画布。不要直接修改画布 JSON。", parameters: canvasSchemas.getCanvas },
-  { name: "findCanvasNodes", label: "查找画布节点", description: "按 query（节点 ID 或完整名称）、types 和 selectedOnly 筛选节点，省略筛选时分页列举；返回 nodes 简要信息，其中名称预览最多 512 字符，不返回正文和函数定义。limit 默认 30、最多 100，每次最多扫描 2000 个节点。totalNodes 是画布节点总数而非命中数；selectedOnly 按各页读取时的选择状态筛选，并非冻结快照。即使 nodes 为空，hasMore 为 true 仍须使用 nextCursor 继续扫描。处理全部节点时逐批完成并保留摘要和游标，避免将各页详情不断堆进上下文。", parameters: canvasSchemas.findCanvasNodes },
-  { name: "getCanvasNodes", label: "读取节点详情", description: "按已知且不重复的 nodeIds 读取最多 20 个节点，fields 默认 label/type/position；按需指定 ports、data、outputs。dataKeys 仅选择 data 的自身属性。path 可读取投影字段下的嵌套值，如 ['data','promptModel']，仅访问自身属性，ports 对应 data.handles。path 返回 value，数组/对象按 valueOffset/valueLimit 分页（默认 30、最多 100），字符串按 textOffset/textLimit 分段（默认 1000、最多 4000 字符）。textOffset 或 valueOffset 大于 0 时必须提供 path。检查每节点 truncated 的路径、total、nextOffset，沿该路径继续读取，不能把截断当完整。已有文本文件路径应交给文件读取工具。响应受 64 KiB 限制，hasMore 时保留参数用 nextCursor 继续。", parameters: canvasSchemas.getCanvasNodes },
+  { name: "getCanvas", label: "画布概览", description: "读取激活画布的 ID、节点数、连线数、选中数量和视口，不返回全部节点、连线或函数。include 按需选择 canvases（画布列表）、nodeTypes（availableNodeTypes）或 groups（命名分组列表），三者共用 cursor/limit 分页。已知节点 ID 时可直接读取节点。所有读取工具每次最多 64 KiB，返回 hasMore/nextCursor；继续分页须保留原参数，仅替换 cursor。cursor 失效时重新查询。canvasId 可选，用于校验目标仍是当前激活画布。不要直接修改画布 JSON。", parameters: canvasSchemas.getCanvas },
+  { name: "findCanvasNodes", label: "查找画布节点", description: "按 query（节点 ID 或完整名称）、types、groupIds 和 selectedOnly 筛选节点，省略筛选时分页列举；返回 nodes 简要信息，其中名称预览最多 512 字符，不返回正文和函数定义。limit 默认 30、最多 100，每次最多扫描 2000 个节点。totalNodes 是画布节点总数而非命中数；selectedOnly 按各页读取时的选择状态筛选，并非冻结快照。即使 nodes 为空，hasMore 为 true 仍须使用 nextCursor 继续扫描。处理全部节点时逐批完成并保留摘要和游标，避免将各页详情不断堆进上下文。", parameters: canvasSchemas.findCanvasNodes },
+  { name: "getCanvasNodes", label: "读取节点详情", description: "按已知且不重复的 nodeIds 读取最多 20 个节点，fields 默认 label/type/position；按需指定 group、ports、data、outputs。dataKeys 仅选择 data 的自身属性。path 可读取投影字段下的嵌套值，如 ['data','promptModel']，仅访问自身属性，ports 对应 data.handles。path 返回 value，数组/对象按 valueOffset/valueLimit 分页（默认 30、最多 100），字符串按 textOffset/textLimit 分段（默认 1000、最多 4000 字符）。textOffset 或 valueOffset 大于 0 时必须提供 path。检查每节点 truncated 的路径、total、nextOffset，沿该路径继续读取，不能把截断当完整。已有文本文件路径应交给文件读取工具。响应受 64 KiB 限制，hasMore 时保留参数用 nextCursor 继续。", parameters: canvasSchemas.getCanvasNodes },
   { name: "getCanvasEdges", label: "读取画布连线", description: "分页读取 nodeIds 相关的局部连线；direction 为 incoming/outgoing/both，默认 both。省略 nodeIds 时分页遍历全图连线，limit 默认 100、最多 200，每次最多扫描 2000 条边。totalEdges 是画布连线总数而非命中数。返回 edges 与分页信息，空 edges 但 hasMore 为 true 时继续 nextCursor。查询上游时逐层限制范围，不一次展开整张图。", parameters: canvasSchemas.getCanvasEdges },
   { name: "getNodeTools", label: "查询节点函数", description: "按最多 20 个不重复的 nodeIds 查询实际注册的函数；names 可筛选完整 node:函数名，limit 默认 20、最多 50。返回 nodeTools，每项含 nodeId/name/description/parameters；函数 schema 保持完整，单项过大时明确报错。根据查询到的 schema 构造参数再调用 nodeTools，不猜测函数名或参数。hasMore 时用 nextCursor 继续。", parameters: canvasSchemas.getNodeTools },
   { name: "addCanvas", label: "新增画布", description: "在当前工作区创建空白画布 JSON 并切换到新画布。name 可选且不含 .json 扩展名；省略时自动使用未占用的画布N，同名文件不会被覆盖。返回新画布状态，本轮后续调用可继续新增节点。", parameters: canvasSchemas.addCanvas },
   { name: "switchCanvas", label: "切换画布", description: "先从 getCanvas({include:['canvases']}) 分页获取 canvasId，再切换激活画布。等待当前修改保存，返回新画布概览，本轮后续操作继续作用于新画布。", parameters: canvasSchemas.switchCanvas },
   { name: "renameCanvas", label: "重命名画布", description: "重命名当前工作区画布，同时修改对应 JSON 文件名。省略 canvasId 时重命名激活画布；name 不含 .json 扩展名。不会覆盖已有文件，返回操作后的激活画布概览。", parameters: canvasSchemas.renameCanvas },
-  { name: "addNode", label: "新增节点", description: "在激活画布的画布坐标 position 新增节点，type 必须来自 getCanvas({include:['nodeTypes']}) 的 availableNodeTypes。返回新增节点信息；节点函数通过 getNodeTools 按需查询。", parameters: canvasSchemas.addNode },
+  { name: "addNode", label: "新增节点", description: "新增节点必须使用 getCanvas({include:['nodeTypes']}) 返回的 type。省略 position 时自动寻找不覆盖现有节点的空位；也可用 anchorNodeId 加 placement=right/below 表达相对位置。提供的 position 若与现有节点重叠也会就近避让。返回实际节点与位置；节点函数通过 getNodeTools 按需查询。", parameters: canvasSchemas.addNode },
+  { name: "groupNodes", label: "节点分组", description: "把同一层级的 2–64 个节点放入一个新的命名分组，并按 layout 排列组内节点。先用它组织分集、镜头或素材区块；返回 group 和成员节点。分组只调整画布结构，不修改节点内容或连线。", parameters: canvasSchemas.groupNodes },
   { name: "deleteNodes", label: "删除节点", description: "从激活画布批量删除指定 nodeIds 的节点及其连接边；同一批次内的父子节点可以一起删除，任一节点校验失败则整体不执行。返回 removedEdgeCount、最多 100 项 removedEdgeIds 及 truncated；截断只影响删除回执，不代表仅删除了部分连线。", parameters: canvasSchemas.deleteNodes },
   { name: "moveNodes", label: "移动节点", description: "将激活画布指定节点批量移动到各自的画布坐标 position，一次可传入多个节点，任一项校验失败则整体不执行。", parameters: canvasSchemas.moveNodes },
   { name: "renameNodes", label: "重命名节点", description: "批量修改激活画布指定节点的显示名称，一次可传入多个节点，任一项校验失败则整体不执行。", parameters: canvasSchemas.renameNodes },

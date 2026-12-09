@@ -3,6 +3,7 @@ export type ComfyWorkflowMapping = {
   prompt?: ComfyNodeTarget;
   negativePrompt?: ComfyNodeTarget;
   images?: ComfyNodeTarget[];
+  audios?: ComfyNodeTarget[];
   width?: ComfyNodeTarget;
   height?: ComfyNodeTarget;
   size?: ComfyNodeTarget;
@@ -11,6 +12,11 @@ export type ComfyWorkflowMapping = {
   steps?: ComfyNodeTarget;
   seed?: ComfyNodeTarget;
   prefix?: ComfyNodeTarget;
+  durationOptions?: number[];
+  resolutionOptions?: string[];
+  ratios?: string[];
+  ratioValues?: Record<string, string>;
+  sizeOptions?: string[];
 };
 
 type Candidate = { nodeId: string; field: string; key: string; value: unknown; classType: string; title: string };
@@ -83,18 +89,47 @@ export function inferComfyMapping(workflow: Record<string, unknown>): ComfyWorkf
   const orderedImages = (activeImageCandidates.length ? activeImageCandidates : imageCandidates)
     .sort((left, right) => (left.order ?? Number.MAX_SAFE_INTEGER) - (right.order ?? Number.MAX_SAFE_INTEGER) || Number(left.item.nodeId) - Number(right.item.nodeId));
   const images = orderedImages.map(entry => [entry.item.nodeId, entry.item.field] as ComfyNodeTarget);
+  const audioCandidates = candidates
+    .filter(item => /^(audio|audio_?\d+|reference_audio)$/i.test(item.key) && typeof item.value === "string")
+    .map(item => {
+      const reference = references.find(entry => entry.source === item.nodeId && /audio/i.test(entry.field));
+      const order = reference ? Number(reference.field.match(/(\d+)(?!.*\d)/)?.[1]) : undefined;
+      return { item, reference, order };
+    });
+  const activeAudioCandidates = audioCandidates.filter(entry => entry.reference);
+  const audios = (activeAudioCandidates.length ? activeAudioCandidates : audioCandidates)
+    .sort((left, right) => (left.order ?? Number.MAX_SAFE_INTEGER) - (right.order ?? Number.MAX_SAFE_INTEGER) || Number(left.item.nodeId) - Number(right.item.nodeId))
+    .map(entry => [entry.item.nodeId, entry.item.field] as ComfyNodeTarget);
   const mapping: ComfyWorkflowMapping = {};
   if (prompt) mapping.prompt = [prompt.nodeId, prompt.field];
   if (negative && negative !== prompt) mapping.negativePrompt = [negative.nodeId, negative.field];
   if (images.length) mapping.images = images;
+  if (audios.length) mapping.audios = audios;
   const target = (fields: RegExp) => {
     const item = findCandidate(candidates, fields);
     return item ? [item.nodeId, item.field] as ComfyNodeTarget : undefined;
   };
   const width = target(/^width$/i); if (width) mapping.width = width;
   const height = target(/^height$/i); if (height) mapping.height = height;
-  const size = target(/^(size|resolution|megapixels)$/i); if (size) mapping.size = size;
-  const ratio = target(/^(ratio|aspect_ratio|aspectRatio)$/i); if (ratio) mapping.ratio = ratio;
+  const candidateValue = (targetValue?: ComfyNodeTarget) => targetValue
+    ? candidates.find(candidate => candidate.nodeId === targetValue[0] && candidate.key === targetValue[1])?.value
+    : undefined;
+  const size = target(/^(size|resolution|megapixels)$/i);
+  if (size) {
+    mapping.size = size;
+    const current = candidateValue(size);
+    if (typeof current === "number") mapping.sizeOptions = [`${current}MP`];
+  }
+  const ratio = target(/^(ratio|aspect_ratio|aspectRatio)$/i);
+  if (ratio) {
+    mapping.ratio = ratio;
+    const current = candidateValue(ratio);
+    const key = typeof current === "string" ? current.match(/^\d+:\d+/)?.[0] : undefined;
+    if (key) {
+      mapping.ratios = [key];
+      mapping.ratioValues = { [key]: current as string };
+    }
+  }
   const duration = target(/^(duration|duration_seconds|seconds)$/i)
     ?? (() => {
       const item = candidates.find(candidate => /duration|seconds|时长/i.test(`${candidate.key} ${candidate.title}`) && /Primitive|Float|Number/i.test(candidate.classType));

@@ -65,8 +65,10 @@
       <el-button text :icon="IconCopyPlus" :disabled="busy || disabled" @click="operate('duplicate')">创建副本</el-button>
       <el-button text :icon="IconBoxMultiple" :disabled="busy || disabled" @click="operate('group')">打组</el-button>
       <el-button text :icon="IconDeselect" :disabled="busy || disabled || !hasGroup" @click="operate('ungroup')">解组</el-button>
+      <el-button v-if="canMergeVideos" text :icon="IconTimeline" :disabled="busy || disabled" @click="mergeVisible = true">拼接视频</el-button>
     </div>
   </el-card>
+  <videoMergeDialog v-model="mergeVisible" :nodes="selectedVideoNodes" :batchHistory="batchHistory" :getSignal="getSignal" />
 </template>
 
 <script setup lang="ts">
@@ -75,12 +77,13 @@ import { getRectOfNodes, useVueFlow, type GraphNode, type Node, type XYPosition 
 import { ElButton, ElCard, ElColorPicker, ElMessage, ElPopover } from "element-plus";
 import {
   IconCopyPlus, IconBoxMultiple, IconDeselect,
-  IconLayoutGrid, IconLayoutColumns, IconLayoutRows,
+  IconLayoutGrid, IconLayoutColumns, IconLayoutRows, IconTimeline,
 } from "@tabler/icons-vue";
 import { useNodeEvent } from "@solodrama/nodes-scaffold/nodeEvent";
 import { finishGroupDrag, getSelectionRoots, getSelectionTree } from "../selectionNodes";
 import { arrangeSelection, type ArrangeSelectionMode } from "../arrangeSelection";
 import { remapNodeReferences } from "../canvasFiles";
+import videoMergeDialog from "@solodrama/node-video/videoMergeDialog";
 
 const props = defineProps<{
   batchHistory: (action: () => Promise<void>) => Promise<void>;
@@ -91,6 +94,7 @@ const flow = useVueFlow();
 const toolbar = ref<InstanceType<typeof ElCard>>();
 const busy = ref(false);
 const colorMenuVisible = ref(false);
+const mergeVisible = ref(false);
 const colors = [
   { label: "灰色", value: "#808080" },
   { label: "红色", value: "#ef4444" },
@@ -115,6 +119,11 @@ const canArrangeSelection = computed(() => !busy.value && !props.disabled && sel
     && Number.isFinite(node.dimensions.width) && node.dimensions.width > 0
     && Number.isFinite(node.dimensions.height) && node.dimensions.height > 0));
 const selectedGroups = computed(() => flow.getSelectedNodes.value.filter(node => node.type === "canvasGroup"));
+const selectedVideoNodes = computed(() => flow.getSelectedNodes.value.filter(node => {
+  const output = node.data?.outputs?.video;
+  return output?.dataType === "VIDEO" && typeof output.value?.url === "string";
+}));
+const canMergeVideos = computed(() => !busy.value && !props.disabled && selectedVideoNodes.value.length >= 2);
 const hasGroup = computed(() => selectedGroups.value.length > 0);
 const selectedColors = computed(() => selectedGroups.value.map(node => {
   const style = typeof node.style === "function" ? node.style(node) : node.style;

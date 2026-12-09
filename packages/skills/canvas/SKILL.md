@@ -2,7 +2,7 @@
 name: canvas
 description: SoloDrama 画布操作手册。使用画布工具创建、切换和重命名画布，添加、移动、重命名、连接和删除节点，自动整理整幅画布、调整视口，以及调用节点注册的函数。用户要求操作当前画布或搭建节点流程时使用。
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
   displayName: 画布操作手册
   author: SoloDrama
   github: ""
@@ -14,7 +14,7 @@ metadata:
 
 ## 操作流程
 
-1. 已知节点 ID 时直接读取目标；否则用 `getCanvas({})` 确认激活画布概览，用 `findCanvasNodes` 按名称、类型或选择状态查找。仅在需要添加节点时用 `getCanvas({ include: ["nodeTypes"] })` 查询类型。
+1. 已知节点 ID 时直接读取目标；否则用 `getCanvas({})` 确认激活画布概览，用 `findCanvasNodes` 按名称、类型、分组或选择状态查找。仅在需要添加节点时用 `getCanvas({ include: ["nodeTypes"] })` 查询类型；需要了解现有分区时加查 `groups`。
 2. 根据用户要求选择下面的操作，逐次等待返回。后续调用使用前一步返回的 ID，不猜测 ID、节点类型、端口或节点函数。
 3. 用 `getCanvasNodes` 按需读取目标字段，`getCanvasEdges` 查询局部连接；需要调整节点内容时，用 `getNodeTools` 读取该节点函数的描述和完整 `parameters`，通过 `nodeTools` 调用。
 4. 完成结构调整后，按需调用 `fitCanvas` 展示结果，再用 `getCanvasNodes` / `getCanvasEdges` 只核对受影响节点、名称与连接。`arrangeCanvas` 已自动适配视口，不必重复调用 `fitCanvas`。只报告工具实际完成的操作。
@@ -33,9 +33,9 @@ metadata:
 
 | 工具 | 参数与返回 |
 | --- | --- |
-| `getCanvas` | 默认返回 `id`、节点数、连线数、选中数量和 `viewport`。`include: ["canvases"]` 查询 `{ id, name }` 画布列表，`include: ["nodeTypes"]` 查询 `availableNodeTypes` 的 `{ type, label }`；两类列表共用分页，`limit` 默认 30、最多 100。 |
-| `findCanvasNodes` | 按 `query`（ID 或完整名称）、`types`（最多 20 类）、`selectedOnly` 筛选；省略筛选时分页列举。返回 `nodes` 摘要，名称预览最多 512 字符；`limit` 默认 30、最多 100。 |
-| `getCanvasNodes` | `nodeIds` 每次 1–20 个、不允许重复；`fields` 默认 `label/type/position`，还可选 `ports/data/outputs`。`dataKeys` 限定需要的 data 自身属性，最多 20 个；返回 `nodes` 投影。 |
+| `getCanvas` | 默认返回 `id`、节点数、连线数、选中数量和 `viewport`。`include: ["canvases"]` 查询画布，`include: ["nodeTypes"]` 查询可用节点类型，`include: ["groups"]` 查询命名分组的 `id/label/nodeCount/position/size`；三类列表共用分页，`limit` 默认 30、最多 100。 |
+| `findCanvasNodes` | 按 `query`（ID 或完整名称）、`types`（最多 20 类）、`groupIds`（最多 20 个分组）、`selectedOnly` 筛选；省略筛选时分页列举。返回 `nodes` 摘要（含真实 `parentNode`），名称预览最多 512 字符；`limit` 默认 30、最多 100。 |
+| `getCanvasNodes` | `nodeIds` 每次 1–20 个、不允许重复；`fields` 默认 `label/type/position`，还可选 `group/ports/data/outputs`。`dataKeys` 限定需要的 data 自身属性，最多 20 个；返回 `nodes` 投影。 |
 | `getCanvasEdges` | `nodeIds` 可选、最多 20 个；`direction` 取 `incoming/outgoing/both`，默认 `both`，省略 ID 才分页遍历全部边。返回 `edges`；`limit` 默认 100、最多 200。 |
 | `getNodeTools` | `nodeIds` 每次 1–20 个、不允许重复，`names` 可筛选最多 20 个完整函数名。返回 `nodeTools`（含 `nodeId/name/description/parameters`）；`limit` 默认 20、最多 50。schema 不截断，单项过大则明确报错。 |
 
@@ -123,11 +123,19 @@ metadata:
 
 ### 新建画布并添加节点
 
-调用 `addCanvas({ "name": "分镜草稿" })`，再用 `getCanvas({ "include": ["nodeTypes"] })` 查询 `availableNodeTypes`，选取符合用户要求的类型传入 `addNode` 的 `type`。例如位置可用 `{ "x": 120, "y": 160 }`；名称由用户意图决定。记录返回的 `node.id`，用 `getNodeTools` 查询并调用函数填写节点内容，最后调用 `fitCanvas({})`。
+调用 `addCanvas({ "name": "分镜草稿" })`，再用 `getCanvas({ "include": ["nodeTypes"] })` 查询 `availableNodeTypes`，选取符合用户要求的类型传入 `addNode` 的 `type`。默认省略 `position`，让工具自动寻找不覆盖现有节点的空位；相关节点可用 `anchorNodeId` 加 `placement: "right"` 或 `"below"`。只有用户明确指定坐标时才传 `position`，即使重叠也会就近避让。记录返回的 `node.id`、实际位置，用 `getNodeTools` 查询并调用函数填写节点内容。
+
+完成一批相关节点和连线后，用 `groupNodes({ nodeIds, label, layout })` 建立“第X集 / 场X / 镜头组”等命名分组；`layout` 可选 `horizontal`、`vertical`、`grid`。分集结构优先按集分组，组内按视频或镜头顺序水平排列，多个集组在画布上分行或分列，避免所有节点平铺。最后用 `fitCanvas({ nodeIds })` 展示本批结果，只有用户要求整理整图时才调用 `arrangeCanvas`。
 
 ### 连接两个已有节点
 
 调用 `findCanvasNodes`，按用户指定的名称或选择状态定位两个节点；已知 ID 时跳过查找，若同名节点无法区分则先明确目标。用 `getCanvasNodes` 读取输出与输入端口后，将实际 ID 填入 `connectNodes` 的 `connections` 数组。检查返回 `edges` 的两端，再按需聚焦这两个节点。
+
+### 视频去字幕与拼接
+
+视频自动生成了用户不需要的字幕时，定位对应视频节点并使用节点的「去除字幕」操作；先让用户确认处理方式（边缘修复或裁掉底部）和字幕区域高度，完成后回读新视频节点，不覆盖原节点。
+
+同一集需要合成时，先用 `getCanvasNodes` 核对候选视频输出，再选中至少两个视频节点使用「拼接视频」。默认顺序按画布从左到右、从上到下，用户可调整；完成后回读新视频节点并核对顺序、音轨和时长。Agent 没有直接调用这两个画布界面动作的注册函数时，请用户在画布完成操作，不直接改画布 JSON 伪造结果。
 
 ### 查找并读取指定片段
 
@@ -136,6 +144,14 @@ metadata:
 - 核对提示词与输出：`getCanvasNodes({ "nodeIds": ["目标ID"], "fields": ["label", "data", "outputs"], "dataKeys": ["prompt", "referenceOrder"] })`。默认字段不含 `ports/data/outputs`，不能把未请求的字段当作空值。
 - 读取长提示词：`getCanvasNodes({ "nodeIds": ["目标ID"], "path": ["data", "prompt"], "textLimit": 4000 })`；后续使用返回的 `nextOffset`，不自行按请求长度推算。
 - 查询目标入边：`getCanvasEdges({ "nodeIds": ["目标ID"], "direction": "incoming", "limit": 100 })`；查询可调用函数：`getNodeTools({ "nodeIds": ["目标ID"], "limit": 20 })`。
+
+### 规划画布布局与分组
+
+1. 先用 `getCanvas({ include: ["groups"] })` 读取已有分区，再决定新内容落在哪个集或主题下。
+2. 新增节点优先省略 `position`，或用真实 `anchorNodeId` 指定相对位置；不要把一批节点都写成同一个坐标。
+3. 视频节点按剧情顺序从左到右，分集画布按“集 → 场/片段 → 镜头”形成图层；同组参考素材放在生成节点左侧，成片或交付节点放在右侧。
+4. 完成连线后调用 `groupNodes`，分组名写用户能读懂的内容，例如 `第01集 · 场01`、`第02集 · 视频片段`。组内不要混入跨集内容。
+5. 只有用户要求整体整理时才调用 `arrangeCanvas`；局部展示用 `fitCanvas` 或移动指定节点。
 
 ### 批量整理节点
 

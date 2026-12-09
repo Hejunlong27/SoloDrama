@@ -12,10 +12,10 @@
     @closed="clearPreview"
     :style="{ maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(94vh - 12px)', overflow: 'auto' }">
     <div class="videoActionPanel nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
-      <template v-if="action === 'trim'">
+      <template v-if="action === 'trim' || action === 'removeSubtitles'">
         <p v-if="preparingPreview || previewError" class="actionHint" role="status">{{ preparingPreview ? '正在生成兼容预览…' : previewError }}</p>
-        <video ref="preview" class="clipPreview" :src="playbackSrc" controls playsinline preload="auto" aria-label="截取片段预览" @loadeddata="readDuration" @timeupdate="readTime" @play="playSelection" @error="duration = 0; handleError($event)" />
-        <div class="clipTimeline" :class="{ unavailable: processing || !duration }">
+        <video ref="preview" class="clipPreview" :src="playbackSrc" controls playsinline preload="auto" :aria-label="action === 'trim' ? '截取片段预览' : '去除字幕预览'" @loadeddata="readDuration" @timeupdate="readTime" @play="playSelection" @error="duration = 0; handleError($event)" />
+        <div v-if="action === 'trim'" class="clipTimeline" :class="{ unavailable: processing || !duration }">
           <div class="timelineHeader">
             <span>拖动左右边界，选择保留的片段</span>
             <span class="sourceDuration">原视频 {{ formatTime(duration) }}</span>
@@ -58,12 +58,21 @@
             <div class="timeRuler" aria-hidden="true"><span v-for="index in 5" :key="index">{{ formatTime(duration * (index - 1) / 4) }}</span></div>
           </div>
         </div>
-        <div class="clipTimes">
+        <div v-if="action === 'trim'" class="clipTimes">
           <label><span>开始时间</span><input v-model.number="start" class="timeInput" type="number" min="0" :max="clipLimit" step="0.01" :disabled="processing || !duration" aria-label="片段开始时间" @input="seekPreview(($event.target as HTMLInputElement).valueAsNumber)" /><span>秒</span></label>
           <label><span>结束时间</span><input v-model.number="end" class="timeInput" type="number" min="0" :max="clipLimit" step="0.01" :disabled="processing || !duration" aria-label="片段结束时间" @input="seekPreview(($event.target as HTMLInputElement).valueAsNumber)" /><span>秒</span></label>
           <span class="selectionDuration">时长 {{ validRange ? (end - start).toFixed(2) : '—' }} 秒</span>
         </div>
-        <p class="actionHint">{{ validRange ? '截取后生成新视频节点，原视频会保留。' : '请选择有效的起止时间。' }}</p>
+        <div v-else class="subtitleOptions">
+          <div class="sectionLabel">处理方式</div>
+          <el-radio-group v-model="subtitleMode" :disabled="processing" aria-label="字幕去除方式">
+            <el-radio-button value="repair">边缘修复</el-radio-button>
+            <el-radio-button value="crop">裁掉底部</el-radio-button>
+          </el-radio-group>
+          <label class="subtitleHeight"><span>字幕区域高度</span><el-input-number v-model="subtitleHeight" :min="5" :max="35" :step="1" controlsPosition="right" :disabled="processing" aria-label="字幕区域高度百分比" /><span>%</span></label>
+          <p class="optionHint">{{ subtitleMode === 'repair' ? '用邻近画面修复底部字幕区域，保留原画幅；复杂背景下可能有轻微涂抹感。' : '直接裁掉底部字幕区域并适配回原分辨率，字幕最干净，但会损失少量画面。' }}</p>
+        </div>
+        <p class="actionHint">{{ action === 'trim' ? (validRange ? '截取后生成新视频节点，原视频会保留。' : '请选择有效的起止时间。') : '处理完成后生成新的视频节点，原视频和音轨都会保留。' }}</p>
       </template>
       <p v-else class="actionHint">{{ action === 'extractAudio' ? '提取音轨并生成音频节点，保留原视频。' : '生成静音视频和音频两个节点，保留原视频。' }}</p>
       <div v-if="processing" class="processingStatus" role="status" aria-live="polite">
@@ -81,7 +90,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useNode, useVueFlow, type Node } from "@vue-flow/core";
-import { ElButton, ElDialog, ElMessage, ElProgress } from "element-plus";
+import { ElButton, ElDialog, ElInputNumber, ElMessage, ElProgress, ElRadioButton, ElRadioGroup } from "element-plus";
 import { useNodeFiles, useNodeFfmpeg, useNodeEvent, type WorkspaceFiles, type NodeMediaValue } from "@solodrama/nodes-scaffold/runtime";
 import { showNodeError } from "@solodrama/node-shared/showNodeError";
 import { processVideo } from "../videoProcessing";
@@ -95,10 +104,10 @@ const loadFfmpeg = useNodeFfmpeg();
 const nodeEvent = useNodeEvent();
 const getCanvas = inject<(() => { id: string } | undefined) | undefined>("canvas", undefined);
 const batchHistory = inject<(action: () => Promise<void>) => Promise<void>>("batchCanvasHistory", action => action());
-const actionLabels = { extractAudio: "提取音轨", separate: "分离音视频", trim: "截取片段" };
+const actionLabels = { extractAudio: "提取音轨", separate: "分离音视频", trim: "截取片段", removeSubtitles: "去除字幕" };
 const action = ref<keyof typeof actionLabels>("trim");
 const visible = ref(false);
-const { src: playbackSrc, preparing: preparingPreview, error: previewError, handleError, handleLoaded } = useMediaPreview(() => visible.value && action.value === "trim" ? props.src : "", "video");
+const { src: playbackSrc, preparing: preparingPreview, error: previewError, handleError, handleLoaded } = useMediaPreview(() => visible.value && (action.value === "trim" || action.value === "removeSubtitles") ? props.src : "", "video");
 const processing = ref(false);
 const creatingAnalysis = ref(false);
 const cancelling = ref(false);
@@ -111,6 +120,8 @@ const currentTime = ref(0);
 const frames = ref<string[]>([]);
 const frameCount = 10;
 const dragging = ref<"start" | "end">();
+const subtitleMode = ref<"repair" | "crop">("repair");
+const subtitleHeight = ref(16);
 const clipLimit = computed(() => duration.value < 0.01 ? duration.value : Math.floor(duration.value * 100) / 100);
 const minimumLength = computed(() => Math.min(0.01, clipLimit.value));
 const startPercent = computed(() => duration.value && Number.isFinite(start.value) ? Math.min(100, Math.max(0, start.value / duration.value * 100)) : 0);
@@ -154,7 +165,7 @@ function open(value: keyof typeof actionLabels) {
   currentTime.value = 0;
   frames.value = [];
   visible.value = true;
-  if (value !== "trim") run();
+  if (value !== "trim" && value !== "removeSubtitles") run();
 }
 
 async function createFrameAnalysis() {
@@ -345,7 +356,7 @@ function run() {
 
 async function process() {
   const operation = action.value;
-  const requiredTypes = operation === "extractAudio" ? ["remote-audioNode"] : operation === "trim" ? ["remote-videoNode"] : ["remote-videoNode", "remote-audioNode"];
+  const requiredTypes = operation === "extractAudio" ? ["remote-audioNode"] : operation === "trim" || operation === "removeSubtitles" ? ["remote-videoNode"] : ["remote-videoNode", "remote-audioNode"];
   if (requiredTypes.some(type => !nodeTypes?.value?.[type])) return void ElMessage.error("请先启用所需的视频或音频节点插件");
   const source = props.file!.url;
   const clipStart = start.value;
@@ -380,6 +391,8 @@ async function process() {
       videoPath: outputs.find(output => !output.audio)?.path,
       start: clipStart,
       end: clipEnd,
+      subtitleMode: subtitleMode.value,
+      subtitleHeight: subtitleHeight.value / 100,
     }, current.signal);
     current.signal.throwIfAborted();
     const width = Math.max(320, media.width && media.height ? 240 * media.width / media.height + 18 : 320);
@@ -395,7 +408,7 @@ async function process() {
       type: output.type,
       position: { x, y: y + index * 320 },
       data: {
-        label: `${node.data.label || "视频"} · ${output.audio ? "音轨" : operation === "separate" ? "静音视频" : `${clipStart.toFixed(2)}–${clipEnd.toFixed(2)} 秒`}`,
+        label: `${node.data.label || "视频"} · ${output.audio ? "音轨" : operation === "separate" ? "静音视频" : operation === "removeSubtitles" ? "去字幕" : `${clipStart.toFixed(2)}–${clipEnd.toFixed(2)} 秒`}`,
         outputs: { [output.audio ? "audio" : "video"]: { dataType: output.audio ? "AUDIO" : "VIDEO", value: { url: output.path, mimeType: output.audio ? "audio/mp4" : "video/mp4" } } },
       },
     }));
@@ -532,6 +545,14 @@ async function process() {
       }
     }
     .selectionDuration { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  }
+  .subtitleOptions {
+    display: grid;
+    gap: 12px;
+    margin-top: 16px;
+    .sectionLabel { color: var(--el-text-color-secondary); font-size: 12px; }
+    .subtitleHeight { display: flex; align-items: center; gap: 10px; color: var(--el-text-color-regular); font-size: 13px; }
+    .optionHint { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
   }
   .actionHint { margin: 16px 0; color: var(--el-text-color-secondary); font-size: 13px; }
   .processingStatus {

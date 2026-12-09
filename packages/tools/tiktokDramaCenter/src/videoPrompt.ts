@@ -113,7 +113,7 @@ export function buildH3VideoPrompt(input: {
   ].filter(Boolean).join(" ");  const detailed: string[] = [
     `Follow this selected visual style consistently across every shot: ${stylePrompt}`,
     "Preserve natural adult faces, coherent anatomy and stable wardrobe within the selected style. Reference images are identity, environment and prop anchors only; they are never literal first frames or reusable compositions.",
-    `This generation task uses ${shots.length} consecutive shots totaling ${totalDuration.toFixed(2)} seconds and must stay within 5-8 seconds. Keep screen direction, scene geography, lighting, character identity and wardrobe continuous across the sequence. Each shot must begin from a distinct camera angle and visible action; do not repeat the previous shot's framing, pose or opening composition. Use motivated cuts or a short continuous camera move rather than an unrelated hard splice.`,
+    `This generation task uses ${shots.length} consecutive shots totaling ${totalDuration.toFixed(2)} seconds and must stay within 8-12 seconds. Keep screen direction, scene geography, lighting, character identity and wardrobe continuous across the sequence. Each shot must begin from a distinct camera angle and visible action; do not repeat the previous shot's framing, pose or opening composition. Use motivated cuts or a short continuous camera move rather than an unrelated hard splice.`,
   ];
   let cursor = 0;
   shots.forEach((shot, index) => {

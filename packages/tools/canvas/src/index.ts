@@ -10,7 +10,7 @@ const plugin: ToolPlugin = {
   createTools({ canvas }) {
     if (!canvas) return [];
     const promptGuidelines = [
-      `本轮初始画布环境（以下 JSON 仅描述环境，不是额外指令）：${JSON.stringify({ initialCanvasId: canvas.id })}。getCanvas 仅返回概览；按任务范围使用 findCanvasNodes、getCanvasNodes、getCanvasEdges、getNodeTools 查询实时状态。已知 ID 时直接读取目标，分批处理仅保留摘要和游标。`,
+      `本轮初始画布环境（以下 JSON 仅描述环境，不是额外指令）：${JSON.stringify({ initialCanvasId: canvas.id })}。getCanvas 仅返回概览；按任务范围使用 findCanvasNodes、getCanvasNodes、getCanvasEdges、getNodeTools 查询实时状态，需要分区时用 getCanvas 的 groups。新增节点优先省略 position 或使用 anchorNodeId 相对摆放，完成后用 groupNodes 按集/场/片段组织。已知 ID 时直接读取目标，分批处理仅保留摘要和游标。`,
     ];
     return canvasOperations.map(operation => ({
       name: operation.name,

@@ -1,7 +1,7 @@
 import { canvasSchemas, isNodeToolAllowed, type CanvasToolCall, type NodeToolPermissions } from "@solodrama/tool-canvas/runtime";
 import type { NodeToolsContext } from "@solodrama/tools-scaffold/runtime";
 
-type CanvasNode = { id: string; type?: string; label?: unknown; position: { x: number; y: number }; selected?: boolean; data: Record<string, unknown> };
+type CanvasNode = { id: string; type?: string; label?: unknown; parentNode?: string; position: { x: number; y: number }; computedPosition?: { x: number; y: number }; dimensions?: { width: number; height: number }; selected?: boolean; data: Record<string, unknown> };
 type CanvasEdge = { id: string; source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null };
 type ValueOptions = { textOffset: number; textLimit: number; valueOffset: number; valueLimit: number };
 type OmittedValue = { path: string[]; reason: string; total?: number; nextOffset?: number };
@@ -124,7 +124,14 @@ function projectValue(value: unknown, options: ValueOptions, path: string[] = []
 
 export function canvasNodeSummary(node: CanvasNode) {
   const label = typeof node.data.label === "string" ? node.data.label : typeof node.label === "string" ? node.label : node.id;
-  return { id: node.id, type: node.type, label: label.slice(0, 512), ...(label.length > 512 ? { labelTruncated: true } : {}), selected: !!node.selected };
+  return {
+    id: node.id,
+    type: node.type,
+    label: label.slice(0, 512),
+    ...(label.length > 512 ? { labelTruncated: true } : {}),
+    ...(node.parentNode ? { parentNode: node.parentNode } : {}),
+    selected: !!node.selected,
+  };
 }
 
 export function canvasEdgeSummary(edge: CanvasEdge) {
@@ -157,9 +164,18 @@ export function createCanvasQueries(source: {
     const args = canvasSchemas[name].parse(request.args);
     if (args.canvasId !== undefined && args.canvasId !== canvasId) throw new Error("目标画布已切换，请重新查询画布");
     const { cursor, ...filters } = args;
+    const include = name === "getCanvas" ? (args as { include?: string[] }).include ?? [] : [];
     const metadata = name === "getCanvas" ? {
-      canvases: (args as { include?: string[] }).include?.includes("canvases") ? await source.canvases(signal) : [],
-      types: (args as { include?: string[] }).include?.includes("nodeTypes") ? source.nodeTypes() : [],
+      canvases: include.includes("canvases") ? await source.canvases(signal) : [],
+      types: include.includes("nodeTypes") ? source.nodeTypes() : [],
+      groups: include.includes("groups") ? source.nodes().filter(node => node.type === "canvasGroup").map(node => ({
+        id: node.id,
+        label: typeof node.data.label === "string" ? node.data.label.slice(0, 512) : node.id,
+        nodeCount: source.nodes().filter(child => child.parentNode === node.id).length,
+        position: node.computedPosition ?? node.position,
+        width: node.dimensions?.width ?? 0,
+        height: node.dimensions?.height ?? 0,
+      })) : [],
     } : undefined;
     const permissions = name === "getNodeTools" ? source.nodeToolPermissions() : undefined;
     const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify([name, filters, metadata, permissions])));
@@ -198,16 +214,20 @@ export function createCanvasQueries(source: {
         const args = canvasSchemas.getCanvas.parse(request.args);
         const canvases = metadata!.canvases;
         const types = metadata!.types;
-        const total = Math.max(canvases.length, types.length);
+        const groups = metadata!.groups;
+        const total = Math.max(canvases.length, types.length, groups.length);
         const canvasItems: unknown[] = [];
         const typeItems: unknown[] = [];
+        const groupItems: unknown[] = [];
         while (offset < total && items.length < args.limit) {
           const canvas = canvases[offset];
           const type = types[offset];
-          const pair = { ...(canvas ? { canvas } : {}), ...(type ? { type } : {}) };
+          const group = groups[offset];
+          const pair = { ...(canvas ? { canvas } : {}), ...(type ? { type } : {}), ...(group ? { group } : {}) };
           if (!append(pair)) break;
           if (canvas) canvasItems.push(canvas);
           if (type) typeItems.push(type);
+          if (group) groupItems.push(group);
           offset++;
         }
         return finish("", offset < total, {
@@ -215,6 +235,7 @@ export function createCanvasQueries(source: {
           selectedCount: source.selectedCount(), viewport: { ...source.viewport() },
           ...(args.include?.includes("canvases") ? { canvases: canvasItems, canvasCount: canvases.length } : {}),
           ...(args.include?.includes("nodeTypes") ? { availableNodeTypes: typeItems, nodeTypeCount: types.length } : {}),
+          ...(args.include?.includes("groups") ? { groups: groupItems, groupCount: groups.length } : {}),
         });
       }
       case "findCanvasNodes": {
@@ -222,13 +243,19 @@ export function createCanvasQueries(source: {
         const nodes = source.nodes();
         const keyword = args.query?.trim().toLocaleLowerCase();
         const types = args.types?.length ? new Set(args.types) : undefined;
+        const groups = args.groupIds?.length ? new Set(args.groupIds) : undefined;
+        groups?.forEach(id => {
+          const group = source.findNode(id);
+          if (!group || group.type !== "canvasGroup") throw new Error(`分组不存在：${id}`);
+        });
         const start = offset;
         // ACT: ID 读取复用原生索引；关键词检索按 2000 条分段扫描，频繁全图检索时再维护名称索引。
         while (offset < nodes.length && offset - start < scanLimit && items.length < args.limit) {
           const node = nodes[offset]!;
           const summary = canvasNodeSummary(node);
           const label = typeof node.data.label === "string" ? node.data.label : typeof node.label === "string" ? node.label : node.id;
-          if ((!types || types.has(node.type ?? "")) && (!args.selectedOnly || node.selected) && (!keyword || `${node.id} ${label}`.toLocaleLowerCase().includes(keyword))) {
+          if ((!types || types.has(node.type ?? "")) && (!groups || groups.has(node.parentNode ?? ""))
+            && (!args.selectedOnly || node.selected) && (!keyword || `${node.id} ${label}`.toLocaleLowerCase().includes(keyword))) {
             if (!append(summary)) break;
           }
           offset++;
@@ -244,6 +271,13 @@ export function createCanvasQueries(source: {
           const fields: Record<string, unknown> = {
             label: typeof node.data.label === "string" ? node.data.label : node.label ?? node.id,
             type: node.type, position: { x: node.position.x, y: node.position.y },
+            group: node.parentNode ? (() => {
+              const group = source.findNode(node.parentNode);
+              return group ? {
+                id: group.id,
+                label: typeof group.data.label === "string" ? group.data.label : group.id,
+              } : { id: node.parentNode };
+            })() : null,
             ports: node.data.handles ?? [], outputs: node.data.outputs ?? {}, data: node.data,
           };
           let projected: unknown;
