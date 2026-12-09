@@ -14,7 +14,15 @@ const urlSchema = z.string().trim().min(1).max(4096).refine(value => {
     return ["http:", "https:", "ws:", "wss:"].includes(url.protocol) && !url.username && !url.password && !url.hash;
   } catch { return false; }
 }, "请输入不含账号密码的有效地址");
+const optionalUrlSchema = z.string().trim().max(4096).optional().refine(value => {
+  if (!value) return true;
+  try {
+    const url = new URL(value);
+    return ["http:", "https:", "ws:", "wss:"].includes(url.protocol) && !url.username && !url.password && !url.hash;
+  } catch { return false; }
+}, "请输入不含账号密码的有效地址");
 const httpUrlSchema = urlSchema.refine(value => /^https?:/i.test(value), "请输入 HTTP(S) 地址");
+const optionalHttpUrlSchema = optionalUrlSchema.refine(value => !value || /^https?:/i.test(value), "请输入 HTTP(S) 地址");
 const timeoutSchema = z.number().int().min(1000).max(300000);
 const stringList = z.array(z.string().trim().min(1).max(200)).max(200);
 
@@ -23,7 +31,7 @@ const instanceInputSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   platformLabel: z.string().trim().min(1).max(120),
   endpoint: httpUrlSchema,
-  websocketEndpoint: urlSchema.optional(),
+  websocketEndpoint: optionalUrlSchema,
   authMode: z.enum(["none", "bearer", "header"]).default("none"),
   authHeaderName: z.string().trim().max(128).optional(),
   token: z.string().max(16384).optional(),
@@ -40,7 +48,7 @@ const instanceInputSchema = z.strictObject({
   startMode: z.enum(["none", "command", "http"]).default("none"),
   startCommand: z.string().trim().max(8192).optional(),
   startWorkingDirectory: z.string().trim().max(4096).optional(),
-  startUrl: httpUrlSchema.optional(),
+  startUrl: optionalHttpUrlSchema,
   startMethod: z.enum(["GET", "POST"]).default("POST"),
   startBody: z.string().max(16384).optional(),
   startTimeoutSeconds: z.number().int().min(5).max(600).default(120),
