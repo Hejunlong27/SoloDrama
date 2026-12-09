@@ -21,6 +21,12 @@
             <el-option v-for="item in modelTypes" :key="item.value" :value="item.value" :label="item.label" />
           </el-select>
         </el-form-item>
+        <div class="probeRow">
+          <el-button size="small" :loading="probing" :disabled="!draft.id.trim() || !fileName" @click="probeCapabilities()">自动探测能力</el-button>
+          <span v-if="probeMessage" class="probeMessage">{{ probeMessage }}</span>
+          <span v-else class="probeHint">从供应商自动读取时长、分辨率、参考模式和比例，通常无需手填。</span>
+        </div>
+        <el-alert v-if="probeError" :title="probeError" type="error" :closable="false" showIcon />
         <el-form-item v-if="draft.type === 'image'" label="图片生成模式" required>
           <el-checkbox-group v-model="draft.imageMode">
             <el-checkbox v-for="item in imageModes" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox>
@@ -109,7 +115,7 @@ import "element-plus/es/components/select/style/css";
 import { IconArrowRight, IconPlus, IconTrash } from "@tabler/icons-vue";
 import type { MediaProviderModel } from "./types";
 
-const { model, models } = defineProps<{ model?: MediaProviderModel; models: MediaProviderModel[] }>();
+const { model, models, fileName, config } = defineProps<{ model?: MediaProviderModel; models: MediaProviderModel[]; fileName?: string; config?: Record<string, unknown> }>();
 const visible = defineModel<boolean>({ default: false });
 const emit = defineEmits<{ confirmed: [model: MediaProviderModel] }>();
 const modelTypes = [
@@ -138,6 +144,9 @@ const referenceModes = [
 const draft = ref(createDraft());
 const options = ref("{}");
 const formError = ref("");
+const probing = ref(false);
+const probeMessage = ref("");
+const probeError = ref("");
 let original: Record<string, unknown> = {};
 let initialDraft = createDraft();
 let initialExtraMode: unknown;
@@ -156,6 +165,8 @@ watch(visible, (isVisible) => {
   if (!isVisible) return;
   draft.value = createDraft();
   formError.value = "";
+  probeMessage.value = "";
+  probeError.value = "";
   original = JSON.parse(JSON.stringify(model ?? {}));
   // ACT: 旧文本模型的扩展字段按原值保留，不再提供专用配置。
   const { id, label, type, ...extra } = original;
@@ -197,9 +208,78 @@ watch(visible, (isVisible) => {
   initialExtraMode = extra.mode;
 }, { immediate: true });
 
-function confirmModel() {
+function hasCapabilities() {
+  if (draft.value.type === "image") return draft.value.imageMode.length > 0;
+  if (draft.value.type === "video") return draft.value.videoMode.length > 0
+    && draft.value.durationResolutionMap.some(row => row.duration.length > 0 && row.resolution.length > 0);
+  return true;
+}
+
+async function probeCapabilities(showResult = true) {
+  const modelId = draft.value.id.trim();
+  if (!fileName || !modelId || probing.value) return false;
+  probing.value = true;
+  probeError.value = "";
+  try {
+    const response = await fetch("/api/providers/media/probe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-solodrama-workspace": "1" },
+      body: JSON.stringify({ fileName, modelId, config: config ?? {} }),
+    });
+    const payload = await response.json().catch(() => ({})) as { code?: number; data?: { model?: Record<string, unknown> }; message?: string };
+    if (!response.ok || payload.code !== 200 || !payload.data?.model) throw new Error(payload.message || `能力探测失败（HTTP ${response.status}）`);
+    applyProbe(payload.data.model);
+    if (showResult) probeMessage.value = "能力已自动填充，可展开下方高级配置核对。";
+    return true;
+  } catch (error) {
+    probeError.value = error instanceof Error ? error.message : "能力探测失败";
+    return false;
+  } finally {
+    probing.value = false;
+  }
+}
+
+function applyProbe(detected: Record<string, unknown>) {
+  if (detected.type === "image" || detected.type === "video" || detected.type === "audio" || detected.type === "text") draft.value.type = detected.type;
+  const modes = Array.isArray(detected.mode) ? detected.mode : [];
+  if (draft.value.type === "image") {
+    draft.value.imageMode = modes.filter((item): item is string => typeof item === "string");
+  } else if (draft.value.type === "video") {
+    draft.value.videoMode = modes.filter((item): item is string => typeof item === "string" && item !== "multiReference");
+    draft.value.mixedMode = [];
+    draft.value.mixedModeCount = { videoReference: 1, imageReference: 1, audioReference: 1 };
+    const mixed = modes.find(Array.isArray);
+    if (Array.isArray(mixed)) {
+      draft.value.videoMode.push("multiReference");
+      for (const item of mixed) {
+        const match = typeof item === "string" ? /^(videoReference|imageReference|audioReference):(\d+)$/.exec(item) : null;
+        if (!match) continue;
+        draft.value.mixedMode.push(match[1]!);
+        draft.value.mixedModeCount[match[1]!] = Number(match[2]);
+      }
+    }
+    draft.value.audio = detected.audio === true || detected.audio === "optional" ? detected.audio : false;
+    if (Array.isArray(detected.durationResolutionMap) && detected.durationResolutionMap.length) {
+      draft.value.durationResolutionMap = detected.durationResolutionMap.map(row => ({
+        duration: Array.isArray(row?.duration) ? row.duration.map(String) : [],
+        resolution: Array.isArray(row?.resolution) ? row.resolution.map(String) : [],
+      }));
+    }
+  }
+  const extra = { ...detected };
+  for (const field of ["id", "label", "type", "mode", "audio", "durationResolutionMap"]) delete extra[field];
+  options.value = JSON.stringify(extra, null, 2);
+  draft.value.label ||= typeof detected.label === "string" ? detected.label : draft.value.id;
+  probeMessage.value = "已自动探测模型能力。";
+}
+
+async function confirmModel() {
   formError.value = "";
   try {
+    if (!hasCapabilities() && fileName) {
+      const detected = await probeCapabilities(false);
+      if (!detected) return;
+    }
     const id = draft.value.id.trim();
     const label = draft.value.label.trim();
     if (!label || !id) throw new Error("请填写显示名称和模型 ID");
@@ -310,5 +390,8 @@ function confirmModel() {
   }
 }
 
+.probeRow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: -6px 0 16px; }
+.probeMessage { color: var(--el-color-success); font-size: 12px; }
+.probeHint { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
 .formError { margin-top: 12px; }
 </style>

@@ -28,6 +28,7 @@ export async function fetchProviderModels({ apiUrl, protocol, apiKey, headers: c
     url.searchParams.set("limit", "1000");
   } else if (apiKey) headers.set("Authorization", `Bearer ${apiKey}`);
   for (const [name, value] of Object.entries(customHeaders ?? {})) headers.set(name, value);
+  if (new URL(apiUrl).hostname === "opencode.ai" && !headers.has("x-opencode-session")) headers.set("x-opencode-session", "solodrama");
 
   const models = new Map<string, { id: string; label: string; contextWindow?: number; maxOutputTokens?: number }>();
   const cursors = new Set<string>();

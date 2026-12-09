@@ -1,7 +1,7 @@
 /**
  * SoloDrama 真真 AI Provider
  *
- * 真真 AI 图片、Muse Video 与 MiniMax H3 ComfyUI Max 共用异步任务协议。
+ * 真真 AI 图片、Muse Video、MiniMax H3 ComfyUI Max 与文戏共用异步任务协议。
  * 不依赖 SoloDrama 内部模块，可由「设置 → 媒体模型 → 添加自定义供应商」直接导入。
  */
 
@@ -186,17 +186,21 @@ async function upload(context: Context, input: MediaInput): Promise<string> {
     method: "POST", headers: headersOf(context, false), body: form, signal: context.signal, redirect: "error",
   });
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
-  if (!response.ok) throw new Error("真真 AI 参考图上传失败：HTTP " + response.status);
+  if (!response.ok) throw new Error("真真 AI 参考素材上传失败：HTTP " + response.status);
   const url = typeof payload.url === "string" ? payload.url : "";
   if (!/^https?:\/\//i.test(url)) throw new Error("真真 AI 上传响应缺少 url");
   return url;
 }
 
+async function inputUrls(context: Context, inputs?: MediaInput[]): Promise<string[]> {
+  const urls: string[] = [];
+  for (const input of inputs ?? []) urls.push(await upload(context, input));
+  return urls;
+}
+
 async function imageUrls(context: Context, request: ImageRequest | VideoRequest): Promise<string[]> {
   const inputs = request.images?.length ? request.images : "firstFrame" in request && request.firstFrame ? [request.firstFrame, ...(request.lastFrame ? [request.lastFrame] : [])] : [];
-  const urls: string[] = [];
-  for (const input of inputs) urls.push(await upload(context, input));
-  return urls;
+  return inputUrls(context, inputs);
 }
 
 function imagePayload(request: ImageRequest, images: string[]): Record<string, unknown> {
@@ -214,7 +218,7 @@ function imagePayload(request: ImageRequest, images: string[]): Record<string, u
   };
 }
 
-const videoResolutions = ["480p", "608p", "768p", "896p", "1088p", "1280p", "1440p"];
+const videoResolutions = ["480p", "608p", "672p", "704p", "768p", "896p", "928p", "1088p", "1280p", "1440p", "2160p"];
 const videoResolutionAliases: Record<string, string> = { "720p": "768p", "1080p": "1088p", "2k": "1440p", "4k": "1440p" };
 
 function videoResolution(value: string | undefined): string | undefined {
@@ -223,18 +227,34 @@ function videoResolution(value: string | undefined): string | undefined {
   return videoResolutions.includes(normalized) ? normalized : videoResolutionAliases[normalized] ?? videoResolutionAliases[`${normalized}p`] ?? "1088p";
 }
 
-function videoRatio(value: string | undefined): "16:9" | "9:16" | undefined {
+function videoRatio(value: string | undefined): string | undefined {
   const normalized = value?.trim().toLowerCase();
   if (!normalized || normalized === "adaptive") return "9:16";
-  if (normalized === "16:9" || normalized === "9:16") return normalized;
+  if (["16:9", "9:16", "1:1", "4:3", "3:4"].includes(normalized)) return normalized;
   const match = /^(\d+):(\d+)$/.exec(normalized);
   if (!match) return "9:16";
   return Number(match[2]) >= Number(match[1]) ? "9:16" : "16:9";
 }
 
-function videoPayload(request: VideoRequest, images: string[]): Record<string, unknown> {
+function videoPayload(request: VideoRequest, images: string[], videos: string[] = [], audios: string[] = []): Record<string, unknown> {
   const resolution = videoResolution(request.resolution);
   const ratio = videoRatio(request.ratio);
+  const seed = Number(request.other?.seed);
+  if (request.model === "minimax-h3-comfyui-max" || request.model === "minimax-h3-comfyui-wenxi") {
+    return {
+      model: request.model,
+      prompt: request.prompt,
+      images,
+      seconds: String(Math.max(1, Math.round(request.duration ?? 5))),
+      metadata: {
+        ...(resolution ? { resolution } : {}),
+        ...(ratio ? { ratio } : {}),
+        ...(audios.length ? { audio_urls: audios } : {}),
+        ...(videos.length ? { video_url: videos } : {}),
+        ...(Number.isSafeInteger(seed) && seed >= 0 && seed <= 2147483647 ? { seed } : {}),
+      },
+    };
+  }
   return {
     model: request.model,
     prompt: request.prompt,
@@ -246,9 +266,9 @@ function videoPayload(request: VideoRequest, images: string[]): Record<string, u
   };
 }
 
-function payloadFor(context: Context, request: ImageRequest | VideoRequest, mediaType: "image" | "video", images: string[]): Record<string, unknown> {
+function payloadFor(context: Context, request: ImageRequest | VideoRequest, mediaType: "image" | "video", images: string[], videos: string[] = [], audios: string[] = []): Record<string, unknown> {
   void context;
-  return mediaType === "image" ? imagePayload(request as ImageRequest, images) : videoPayload(request as VideoRequest, images);
+  return mediaType === "image" ? imagePayload(request as ImageRequest, images) : videoPayload(request as VideoRequest, images, videos, audios);
 }
 
 async function requestJson(context: Context, method: "GET" | "POST", path: string, body?: Record<string, unknown>, maxCost?: number): Promise<Record<string, unknown>> {
@@ -389,7 +409,9 @@ function confirmedMaxCost(request: ImageRequest | VideoRequest, mediaType: "imag
 async function generate(context: Context, request: ImageRequest | VideoRequest, mediaType: "image" | "video"): Promise<MediaAsset[]> {
   const maxCost = confirmedMaxCost(request, mediaType);
   const images = await imageUrls(context, request);
-  const payload = payloadFor(context, request, mediaType, images);
+  const videos = mediaType === "video" && "videos" in request ? await inputUrls(context, request.videos) : [];
+  const audios = mediaType === "video" && "audios" in request ? await inputUrls(context, request.audios) : [];
+  const payload = payloadFor(context, request, mediaType, images, videos, audios);
   const quote = await estimate(context, mediaType, payload);
   if (quote.amount === null) throw new Error("真真 AI 未返回可核验的预估金额；费用未知，禁止提交");
   if (quote.amount > maxCost) throw new Error("预估 " + quote.currency + " " + quote.amount.toFixed(4) + " 超过本次上限 " + maxCost.toFixed(4) + "，未提交");
@@ -401,9 +423,9 @@ async function generate(context: Context, request: ImageRequest | VideoRequest, 
 export default {
   id: "solodramaZhenzhen",
   label: "真真 AI",
-  version: "1.0.1",
+  version: "1.0.2",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3QgeD0iNCIgeT0iNCIgd2lkdGg9IjU2IiBoZWlnaHQ9IjU2IiByeD0iMTQiIGZpbGw9IiMxMDE3MjgiLz48cGF0aCBkPSJNMTggMjJoMjh2MjBIMTh6IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZjg2NjQiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjMyIiBjeT0iMzIiIHI9IjYiIGZpbGw9IiM1M2RjYzQiLz48L3N2Zz4=",
-  readme: "真真 AI 先调用 estimate，再核对模型设置中的单任务 CNY 上限；报价缺失或超过上限都不会提交。视频参数会按上游要求归一化为 16:9/9:16 和 480p–1440p 的合法分辨率；MiniMax H3 ComfyUI Max 按图片参考顺序传入 images。任务接单后保存 taskId，取消只停止本地等待，重新打开节点可通过 taskId 继续查询。",
+  readme: "真真 AI 先调用 estimate，再核对模型设置中的单任务 CNY 上限；报价缺失或超过上限都不会提交。视频参数会按上游要求归一化；MiniMax H3 ComfyUI Max 与文戏按图片、视频和音频参考顺序传入。文戏支持 5–15 秒、7 档分辨率和 5 种比例。任务接单后保存 taskId，取消只停止本地等待，重新打开节点可通过 taskId 继续查询。",
   rules,
   models: [
     {
@@ -427,12 +449,22 @@ export default {
     },
     {
       id: "minimax-h3-comfyui-max",
-      label: "MiniMax H3 ComfyUI Max（图片参考顺序）",
+      label: "MiniMax H3 ComfyUI Max（图文音参考）",
       type: "video",
-      mode: ["text", "singleImage", ["imageReference:6"]],
+      mode: ["text", "singleImage", ["imageReference:9", "audioReference:3"]],
       audio: true,
       imageRatios: ["16:9", "9:16"],
-      durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], resolution: ["480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"] }],
+      durationResolutionMap: [{ duration: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], resolution: ["480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"] }],
+      rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 0, props: { min: 0, max: 10000, step: 0.01 } }],
+    },
+    {
+      id: "minimax-h3-comfyui-wenxi",
+      label: "MiniMax H3 文戏（图文音参考）",
+      type: "video",
+      mode: ["text", "singleImage", ["imageReference:9", "videoReference:3", "audioReference:3"]],
+      audio: true,
+      imageRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"],
+      durationResolutionMap: [{ duration: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], resolution: ["480P", "704P", "768P", "928P", "1088P", "1440P", "2160P"] }],
       rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 0, props: { min: 0, max: 10000, step: 0.01 } }],
     },
   ] satisfies ProviderModel[],
@@ -440,7 +472,7 @@ export default {
     if (request.type === "audio") return { price: "未知", tips: "真真 AI 当前未配置音频模型。" };
     const payload = request.type === "image"
       ? imagePayload({ model: request.model, prompt: request.prompt || "", size: request.size, ratio: request.ratio, quality: request.quality, n: request.n, other: request.other }, [])
-      : videoPayload({ model: request.model, prompt: request.prompt || "", duration: request.duration, resolution: request.resolution, ratio: request.ratio, other: request.other }, []);
+      : videoPayload({ model: request.model, prompt: request.prompt || "", duration: request.duration, resolution: request.resolution, ratio: request.ratio, other: request.other }, [], [], []);
     try {
       const quote = await estimate(this, request.type, payload);
       return quote.amount === null

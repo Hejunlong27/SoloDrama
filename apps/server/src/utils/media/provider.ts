@@ -482,6 +482,35 @@ function getMediaProviderApiKey(id: string) {
   return typeof value === "string" ? value.trim().replace(/^Bearer(?:\s+|$)/i, "").trim() : "";
 }
 
+export async function probeMediaModel(fileName: string, modelId: string, configOverride: Record<string, unknown> = {}) {
+  if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
+  if (fileName.toLowerCase() === "solodrama.ts") invalid("SoloDrama 供应商能力由账号提供，不能在此探测");
+  const current = await getMediaProvider(fileName.slice(0, -3));
+  const configs = conf.get("settings", {}).mediaProviderConfigs;
+  const saved = configs && typeof configs === "object" && !Array.isArray(configs)
+    ? (configs as Record<string, unknown>)[current.id] : undefined;
+  const config = {
+    ...(saved && typeof saved === "object" && !Array.isArray(saved) ? saved as Record<string, unknown> : {}),
+    ...configOverride,
+  };
+  const provider = await loadMediaProviderSource(current.source, config, AbortSignal.timeout(30000));
+  const fallback = current.models.find(model => model.id === modelId);
+  let detected: Record<string, unknown> | undefined;
+  if (typeof provider.probeModel === "function") {
+    detected = await provider.probeModel.call(provider, modelId) as Record<string, unknown>;
+  } else if (fallback) {
+    detected = fallback as Record<string, unknown>;
+  }
+  if (!detected) invalid(`模型 ${modelId} 未声明能力，供应商也没有提供自动探测方法`, 404);
+  const result = mediaModelsSchema.element.parse({
+    ...fallback,
+    ...detected,
+    id: modelId,
+    label: detected.label ?? fallback?.label ?? modelId,
+    type: detected.type ?? fallback?.type,
+  });
+  return { model: result, providerId: current.id, providerLabel: current.label, revision: current.revision };
+}
 export async function refreshMediaProviderModels(fileName: string, revision: string) {
   if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
   if (fileName.toLowerCase() === "solodrama.ts") invalid("SoloDrama 供应商由账号与余额管理，请在账号页刷新");

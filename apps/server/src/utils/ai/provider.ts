@@ -6,6 +6,18 @@ import { findModelContextLimits } from "@/utils/ai/modelContextLimits";
 import { validateHeaderName, validateHeaderValue } from "node:http";
 import { z } from "zod";
 
+const builtInProviderHeaders: Record<string, Record<string, string>> = {
+  opencodeGo: { "x-opencode-session": "solodrama" },
+};
+
+export function withDefaultProviderHeaders(providerId: string, headers?: Record<string, string>) {
+  const defaults = builtInProviderHeaders[providerId];
+  if (!defaults) return headers;
+  const merged = Object.fromEntries(Object.entries(headers ?? {}));
+  const existing = new Set(Object.keys(merged).map(name => name.toLowerCase()));
+  for (const [name, value] of Object.entries(defaults)) if (!existing.has(name.toLowerCase())) merged[name] = value;
+  return merged;
+}
 export const providerHeadersSchema = z.record(
   z.string().refine(name => {
     try { validateHeaderName(name); return true; } catch { return false; }

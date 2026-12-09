@@ -10,7 +10,7 @@ import { readFile, stat } from "@solodrama/file";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
 import { getReadableFileMimeType } from "@/lib/documentFormats";
 import { readDocument } from "@/utils/documents";
-import { getConfiguredProviders, getModelLimits, getModelReasoning, getProviderBaseUrl, providerSchema } from "@/utils/ai/provider";
+import { getConfiguredProviders, getModelLimits, getModelReasoning, getProviderBaseUrl, providerSchema, withDefaultProviderHeaders } from "@/utils/ai/provider";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { createBillingUsageTracker } from "@/utils/ai/billingUsage";
 
@@ -25,7 +25,7 @@ export async function getConfiguredModel(providerId: string, modelId: string) {
     const official = providerId.toLowerCase() === "solodrama";
     throw Object.assign(new Error(official ? "请先登录 SoloDrama 账号并刷新供应商" : "请先在设置中配置模型供应商"), { status: official ? 401 : 400 });
   }
-  const provider = parsed.data;
+  const provider = { ...parsed.data, headers: withDefaultProviderHeaders(providerId, parsed.data.headers) };
   const model = resolved?.model ?? provider.models.find(item => item.id === modelId);
   if (!model) throw Object.assign(new Error("所选模型不存在，请重新选择"), { status: 400 });
   const baseUrl = getProviderBaseUrl(provider.apiUrl, provider.protocol);

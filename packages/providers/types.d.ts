@@ -215,6 +215,11 @@ interface ProviderUpdateInfo {
   notice: string;
 }
 
+type ProviderModelProbe = Omit<ProviderModel, "id" | "label"> & {
+  id?: string;
+  label?: string;
+};
+
 interface ProviderDefinition<TRules extends readonly ProviderFormRule[] = readonly ProviderFormRule[]> {
   id: string;
   label: string;
@@ -239,6 +244,8 @@ interface ProviderDefinition<TRules extends readonly ProviderFormRule[] = readon
   readme?: string;
   rules: TRules;
   models: ProviderModel[];
+  /** 自动探测指定模型的能力；未实现时宿主回退到 models 中同名模型。 */
+  probeModel?: (this: ProviderContext<ProviderConfig<TRules>>, modelId: string) => Promise<ProviderModelProbe>;
   /** 检查供应商适配文件是否有更新。 */
   checkForUpdates?: (this: ProviderContext<ProviderConfig<TRules>>) => Promise<ProviderUpdateInfo>;
   /** 获取更新文件的完整源码；写入与应用由宿主负责。 */

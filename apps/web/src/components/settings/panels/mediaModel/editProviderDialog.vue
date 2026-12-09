@@ -54,6 +54,8 @@
       v-model="modelEditorVisible"
       :model="editingModelIndex === undefined ? undefined : models[editingModelIndex]"
       :models="models"
+      :fileName="provider?.fileName"
+      :config="formValues"
       @confirmed="confirmModel" />
   </el-dialog>
   <el-dialog v-model="testVisible" :title="`测试媒体模型：${testProvider?.label ?? ''}`" width="min(1120px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose :closeOnClickModal="false">
