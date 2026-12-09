@@ -109,8 +109,8 @@
             <el-button
               class="sendButton"
               :icon="generating ? IconPlayerStop : IconArrowUp"
-              :disabled="cancelling || deleting || uploading || (!generating && !pendingRecovery && (!generationPrompt || !selectedModel))"
-              :title="generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成视频'"
+              :disabled="cancelling || deleting || uploading || (!generating && !pendingRecovery && (costLimitMissing || !generationPrompt || !selectedModel))"
+              :title="costLimitMissing ? '请先在视频设置中填写本次任务费用上限' : generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成视频'"
               :aria-label="generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成视频'"
               @click="generating ? generationState.cancel().catch(error => showNodeError(error, '停止生成失败')) : startGeneration().catch((error) => showNodeError(error, '视频生成失败'))" />
           </div>
@@ -245,6 +245,17 @@ watch([selectedModel, () => data.value.duration], ([choice]) => {
   if (choice.audio !== "optional") data.value.generateAudio = choice.audio === true;
 }, { flush: "sync" });
 const modelGroups = computed(() => groupNodeModels(models.value));
+const costLimitRule = computed(() => (selectedModel.value?.rules ?? []).find(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "confirmedMaxCost") as Record<string, unknown> | undefined);
+const costLimitValue = computed(() => Number(data.value.other.confirmedMaxCost));
+const costLimitMissing = computed(() => !!costLimitRule.value && (!Number.isFinite(costLimitValue.value) || costLimitValue.value <= 0));
+watch(selectedModel, choice => {
+  const rule = (choice?.rules ?? []).find(item => item && typeof item === "object" && (item as Record<string, unknown>).field === "confirmedMaxCost") as Record<string, unknown> | undefined;
+  if (!rule) return;
+  const current = Number(data.value.other.confirmedMaxCost);
+  if (Number.isFinite(current) && current > 0) return;
+  const configured = Number(rule.value);
+  data.value.other = { ...data.value.other, confirmedMaxCost: Number.isFinite(configured) && configured > 0 ? configured : 5 };
+}, { immediate: true, flush: "sync" });
 function getGenerationPrompt(prompt: string, references = refList.value) {
   return appendStylePrompt([
     prompt.trim(),

@@ -4,6 +4,7 @@
       <el-button class="settingsButton" text size="small" :disabled="disabled" :aria-expanded="settingsVisible" aria-label="视频生成设置">
         <span class="ratioShape" :style="ratioStyle(ratio)" aria-hidden="true" />
         <span>{{ [ratio, resolution, duration ? `${duration}秒` : ''].filter(Boolean).join(' · ') }}</span>
+        <span v-if="costLimitRule" :class="{ costMissing: costLimitMissing }">· {{ costLimitMissing ? '费用上限未设置' : `上限 ${costLimitValue} CNY` }}</span>
         <component :is="settingsVisible ? IconChevronDown : IconChevronUp" :size="14" aria-hidden="true" />
       </el-button>
     </template>
@@ -39,14 +40,19 @@
         <span class="sectionLabel">生成音频</span>
         <el-switch v-model="generateAudio" :disabled="disabled" aria-label="生成音频" />
       </div>
-      <modelForm v-model="other" :rules="model?.rules" :disabled="disabled" />
+      <div v-if="costLimitRule" class="costLimit">
+        <div class="sectionLabel">本次任务费用上限（CNY）</div>
+        <el-input-number v-model="costLimit" :min="0.01" :max="10000" :precision="4" :step="0.1" controlsPosition="right" :disabled="disabled" aria-label="本次任务费用上限" />
+        <small>未填写不会提交；供应商预估超过上限也会拒绝。</small>
+      </div>
+      <modelForm v-model="other" :rules="formRules" :disabled="disabled" />
     </div>
   </el-popover>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ElButton, ElPopover, ElSelect, ElOption, ElSwitch } from "element-plus";
+import { ElButton, ElInputNumber, ElPopover, ElSelect, ElOption, ElSwitch } from "element-plus";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import type { NodeMediaModel } from "@solodrama/nodes-scaffold/runtime";
 import modelForm from "@solodrama/node-shared/modelForm";
@@ -62,6 +68,14 @@ const other = defineModel<Record<string, unknown>>("other", { required: true });
 const modeLabels: Record<string, string> = {
   text: "文生视频", singleImage: "单图参考", startEndRequired: "首尾帧必填", endFrameOptional: "尾帧可选", startFrameOptional: "首帧可选",
 };
+const costLimitRule = computed(() => (props.model?.rules ?? []).find(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "confirmedMaxCost") as Record<string, unknown> | undefined);
+const costLimitValue = computed(() => Number(other.value.confirmedMaxCost));
+const costLimitMissing = computed(() => !!costLimitRule.value && (!Number.isFinite(costLimitValue.value) || costLimitValue.value <= 0));
+const costLimit = computed<number | undefined>({
+  get: () => Number.isFinite(costLimitValue.value) ? costLimitValue.value : undefined,
+  set: value => { other.value = { ...other.value, confirmedMaxCost: value ?? 0 }; },
+});
+const formRules = computed(() => (props.model?.rules ?? []).filter(rule => !rule || typeof rule !== "object" || (rule as Record<string, unknown>).field !== "confirmedMaxCost"));
 const modes = computed(() => (props.model?.mode ?? []).map(item => ({
   value: JSON.stringify(item),
   label: Array.isArray(item) ? "混合参考" : modeLabels[item] ?? item,
@@ -91,6 +105,7 @@ function ratioStyle(value: string) {
 
 .settingsButton {
   flex-shrink: 0;
+  .costMissing { color: var(--el-color-warning); }
   :deep(> span) { gap: 6px; }
 }
 
@@ -105,6 +120,13 @@ function ratioStyle(value: string) {
   }
 
   > .el-select { margin-bottom: 14px; }
+
+  .costLimit {
+    display: grid;
+    gap: 8px;
+    margin-top: 14px;
+    small { color: var(--el-text-color-secondary); font-size: 10px; line-height: 1.5; }
+  }
 
   .outputOptions {
     display: flex;

@@ -435,7 +435,7 @@ export default {
       mode: ["text", "multiReference"],
       imageSizes: ["1k", "2k", "4k"],
       imageRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"],
-      rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单图 CNY 上限（必须大于 0）", value: 0, props: { min: 0, max: 100, step: 0.01 } }],
+      rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单图 CNY 上限（必须大于 0）", value: 1, props: { min: 0, max: 100, step: 0.01 } }],
     },
     {
       id: "zhenzhen-video-muse",
@@ -445,7 +445,7 @@ export default {
       audio: true,
       imageRatios: ["16:9", "9:16"],
       durationResolutionMap: [{ duration: [2, 3, 4, 5, 6, 7, 8, 9, 10], resolution: ["480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"] }],
-      rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 0, props: { min: 0, max: 10000, step: 0.01 } }],
+      rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 5, props: { min: 0, max: 10000, step: 0.01 } }],
     },
     {
       id: "minimax-h3-comfyui-max",
@@ -455,7 +455,7 @@ export default {
       audio: true,
       imageRatios: ["16:9", "9:16"],
       durationResolutionMap: [{ duration: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], resolution: ["480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"] }],
-      rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 0, props: { min: 0, max: 10000, step: 0.01 } }],
+      rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 5, props: { min: 0, max: 10000, step: 0.01 } }],
     },
     {
       id: "minimax-h3-comfyui-wenxi",
@@ -465,7 +465,7 @@ export default {
       audio: true,
       imageRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"],
       durationResolutionMap: [{ duration: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], resolution: ["480P", "704P", "768P", "928P", "1088P", "1440P", "2160P"] }],
-      rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 0, props: { min: 0, max: 10000, step: 0.01 } }],
+      rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 5, props: { min: 0, max: 10000, step: 0.01 } }],
     },
   ] satisfies ProviderModel[],
   async getPrice(this: Context, request: { type: "image" | "video" | "audio"; model: string; prompt?: string; images?: unknown[]; duration?: number; ratio?: string; resolution?: string; size?: string; quality?: string; n?: number; other?: Record<string, unknown> }) {
