@@ -688,8 +688,9 @@ export async function loadMediaProviderSource(source: string, config: Record<str
         return await generate.call(context, prepared as AudioRequest);
       }
       catch (error) {
-        const info = error as { name?: unknown; message?: unknown; code?: unknown; status?: unknown } | null;
+        const info = error as { name?: unknown; message?: unknown; code?: unknown; status?: unknown; notSubmitted?: unknown } | null;
         if (signal?.aborted || info?.name === "AbortError") throw error;
+        const notSubmitted = info?.notSubmitted === true;
         // ACT: 兼容旧 SoloDrama 供应商的普通错误；仅明确任务终态补标，查询异常仍保留复查。
         const taskFailed = id === "solodrama" && !overlappingRequests && failure?.taskFailed === true && info?.code === undefined;
         let message = mediaErrorMessage(error, provider.config) || (taskFailed ? "媒体生成失败" : "");
@@ -706,6 +707,7 @@ export async function loadMediaProviderSource(source: string, config: Record<str
         const status = typeof info?.status === "number" ? info.status : failure?.status;
         throw Object.assign(normalized, {
           message, cause: error,
+          ...(notSubmitted ? { notSubmitted: true } : {}),
           ...(taskFailed ? { code: "MEDIA_TASK_FAILED" } : typeof info?.code === "string" ? { code: info.code } : {}),
           ...(typeof status === "number" ? { status } : {}),
         });

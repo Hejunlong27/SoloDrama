@@ -178,7 +178,16 @@ function mediaBytes(input: MediaInput, context: Context): Promise<{ data: Uint8A
 
 async function upload(context: Context, input: MediaInput): Promise<string> {
   const media = await mediaBytes(input, context);
-  const extension = media.mimeType.split("/")[1]?.replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "") || "bin";
+  const mimeType = media.mimeType.split(";")[0].trim().toLowerCase();
+  const mimeExtensions: Record<string, string> = {
+    "image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp",
+    "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/wav": "wav", "audio/x-wav": "wav",
+    "audio/flac": "flac", "audio/x-flac": "flac", "audio/mp4": "m4a", "audio/aac": "aac", "audio/ogg": "ogg",
+    "video/mp4": "mp4", "video/x-msvideo": "avi", "video/quicktime": "mov", "video/x-matroska": "mkv",
+  };
+  const allowedExtensions = new Set(Object.values(mimeExtensions));
+  const originalExtension = media.name.split(".").at(-1)?.trim().toLowerCase() ?? "";
+  const extension = mimeExtensions[mimeType] ?? (allowedExtensions.has(originalExtension) ? originalExtension : "bin");
   const name = (media.name || "reference").replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "reference";
   const form = new FormData();
   form.append("file", new Blob([media.data.slice().buffer as ArrayBuffer], { type: media.mimeType }), name + "." + extension);
@@ -186,7 +195,7 @@ async function upload(context: Context, input: MediaInput): Promise<string> {
     method: "POST", headers: headersOf(context, false), body: form, signal: context.signal, redirect: "error",
   });
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
-  if (!response.ok) throw new Error("真真 AI 参考素材上传失败：HTTP " + response.status);
+  if (!response.ok) throw new Error("真真 AI 参考素材上传失败：HTTP " + response.status + (context.tool.errorMessage(payload) ? "\n" + context.tool.errorMessage(payload) : ""));
   const url = typeof payload.url === "string" ? payload.url : "";
   if (!/^https?:\/\//i.test(url)) throw new Error("真真 AI 上传响应缺少 url");
   return url;
@@ -298,7 +307,7 @@ function amountOf(payload: Record<string, unknown>): Estimate {
 }
 
 async function estimate(context: Context, mediaType: "image" | "video", payload: Record<string, unknown>): Promise<Estimate> {
-  return amountOf(await requestJson(context, "POST", "/v1/" + mediaType + "/generations/estimate", { ...payload, images: [] }));
+  return amountOf(await requestJson(context, "POST", "/v1/" + mediaType + "/generations/estimate", payload));
 }
 
 function statusText(payload: Record<string, unknown>): string {
