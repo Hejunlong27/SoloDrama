@@ -32,6 +32,7 @@ jobs:
       version: ${{ inputs.version || github.ref_name }}
       generatePatch: true
       androidRelease: true
+      includeMacArm: false
     secrets:
       MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
       MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}

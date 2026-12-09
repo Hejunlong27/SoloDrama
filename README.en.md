@@ -164,27 +164,29 @@ Provider registration links:
 
 ![SoloDrama infinite canvas](./docs/images/solodrama/canvas.png)
 
-### Script Authoring and Analysis
+### Workspace Documents and Scripts
 
-![SoloDrama script authoring and analysis](./docs/images/solodrama/scriptStudio.png)
+![SoloDrama workspace documents and scripts](./docs/images/solodrama/scriptStudio.png)
 
 ### Workbench
 
 ![SoloDrama workbench](./docs/images/solodrama/workbench.png)
 
-### Characters, Locations, and Voice
+### Asset Creation Records
 
-![SoloDrama character and location designer](./docs/images/solodrama/assetStudio.png)
+![SoloDrama asset creation records](./docs/images/solodrama/assetStudio.png)
 
-![SoloDrama intelligent voice design](./docs/images/solodrama/voiceDesigner.png)
+### Storyboard, First Frame, and Long-Video Continuity
 
-### Storyboard and Takes
+![SoloDrama storyboard and continuity modules](./docs/images/solodrama/shotStudio.png)
 
-![SoloDrama storyboard and Takes](./docs/images/solodrama/shotStudio.png)
+### Timeline and Final Export
 
-### Timeline and Final Video
+![SoloDrama timeline and final export](./docs/images/solodrama/timelineStudio.png)
 
-![SoloDrama timeline and final video](./docs/images/solodrama/timelineStudio.png)
+### Project Cost Ledger
+
+![SoloDrama project cost ledger](./docs/images/solodrama/costLedger.png)
 
 ## Quick Start
 

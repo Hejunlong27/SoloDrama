@@ -164,27 +164,29 @@ Provider 注册入口：
 
 ![SoloDrama 无限画布](./docs/images/solodrama/canvas.png)
 
-### 剧本编制与解析
+### 工作区文档与剧本
 
-![SoloDrama 剧本编制与解析](./docs/images/solodrama/scriptStudio.png)
+![SoloDrama 工作区文档与剧本](./docs/images/solodrama/scriptStudio.png)
 
 ### 工作台
 
 ![SoloDrama 工作台](./docs/images/solodrama/workbench.png)
 
-### 角色、场景与音色
+### 资产创作记录
 
-![SoloDrama 角色与场景](./docs/images/solodrama/assetStudio.png)
+![SoloDrama 资产创作记录](./docs/images/solodrama/assetStudio.png)
 
-![SoloDrama 智能音色设计](./docs/images/solodrama/voiceDesigner.png)
+### 分镜、首帧与长视频接缝
 
-### 分镜与 Take
+![SoloDrama 分镜、首帧与长视频接缝](./docs/images/solodrama/shotStudio.png)
 
-![SoloDrama 分镜与 Take](./docs/images/solodrama/shotStudio.png)
+### 时间轴与成片导出
 
-### 时间轴与成片
+![SoloDrama 时间轴与成片导出](./docs/images/solodrama/timelineStudio.png)
 
-![SoloDrama 时间轴与成片](./docs/images/solodrama/timelineStudio.png)
+### 项目成本台账
+
+![SoloDrama 项目成本台账](./docs/images/solodrama/costLedger.png)
 
 ## 快速开始
 

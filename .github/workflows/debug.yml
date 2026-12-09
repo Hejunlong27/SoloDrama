@@ -22,6 +22,10 @@ on:
         description: Android 发布模式（R8 与资源裁剪，关闭调试，使用默认签名）
         type: boolean
         default: false
+      includeMacArm:
+        description: 同时构建 macOS ARM64；GitHub 托管 ARM64 运行器不可用时可关闭
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       target:
@@ -37,6 +41,9 @@ on:
         type: boolean
         default: false
       androidRelease:
+        type: boolean
+        default: false
+      includeMacArm:
         type: boolean
         default: false
     secrets:
@@ -93,6 +100,7 @@ jobs:
           buildTarget: ${{ inputs.target }}
           buildRef: ${{ inputs.ref || github.ref_name }}
           buildVersion: ${{ inputs.version }}
+          includeMacArm: ${{ inputs.includeMacArm }}
         run: |
           bun -e '
           import { appendFileSync } from "node:fs";
@@ -100,14 +108,16 @@ jobs:
           const targets = [
             { target: "windowsX64", os: "windows-2025", platform: "win32", arch: "x64", releaseFolder: "build/desktop/releases" },
             { target: "windowsArm64", os: "windows-11-arm", platform: "win32", arch: "arm64", releaseFolder: "build/desktop/releases/windowsArm64" },
-            { target: "macArm64", os: "macos-14", platform: "darwin", arch: "arm64", releaseFolder: "build/desktop/releases/macArm64" },
+            { target: "macArm64", os: "macos-15", platform: "darwin", arch: "arm64", releaseFolder: "build/desktop/releases/macArm64" },
             { target: "macX64", os: "macos-15-intel", platform: "darwin", arch: "x64", releaseFolder: "build/desktop/releases/macX64" },
             { target: "linuxX64", os: "ubuntu-24.04", platform: "linux", arch: "x64", releaseFolder: "build/desktop/releases/linuxX64" },
             { target: "linuxArm64", os: "ubuntu-24.04-arm", platform: "linux", arch: "arm64", releaseFolder: "build/desktop/releases/linuxArm64" },
             { target: "androidArm64", os: "windows-2025", platform: "win32", arch: "x64", releaseFolder: "build/mobile/releases" },
           ];
           const selected = process.env.buildTarget || "all";
-          const include = targets.filter(item => selected === "all" || item.target === selected);
+          const includeMacArm = process.env.includeMacArm === "true";
+          const include = targets.filter(item => (selected === "all" || item.target === selected)
+            && (item.target !== "macArm64" || includeMacArm || selected === "macArm64"));
           if (!include.length) throw new Error(`不支持的构建平台：${selected}`);
           const refVersion = /^v\d+\.\d+\.\d+$/.test(process.env.buildRef ?? "") ? process.env.buildRef : "";
           const version = (process.env.buildVersion?.trim() || refVersion || config.app.version).replace(/^v/, "");
