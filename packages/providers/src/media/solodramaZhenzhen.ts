@@ -407,17 +407,24 @@ function confirmedMaxCost(request: ImageRequest | VideoRequest, mediaType: "imag
 }
 
 async function generate(context: Context, request: ImageRequest | VideoRequest, mediaType: "image" | "video"): Promise<MediaAsset[]> {
-  const maxCost = confirmedMaxCost(request, mediaType);
-  const images = await imageUrls(context, request);
-  const videos = mediaType === "video" && "videos" in request ? await inputUrls(context, request.videos) : [];
-  const audios = mediaType === "video" && "audios" in request ? await inputUrls(context, request.audios) : [];
-  const payload = payloadFor(context, request, mediaType, images, videos, audios);
-  const quote = await estimate(context, mediaType, payload);
-  if (quote.amount === null) throw new Error("真真 AI 未返回可核验的预估金额；费用未知，禁止提交");
-  if (quote.amount > maxCost) throw new Error("预估 " + quote.currency + " " + quote.amount.toFixed(4) + " 超过本次上限 " + maxCost.toFixed(4) + "，未提交");
-  const data: ZhenzhenTaskData = { kind: "solodramaZhenzhen", mediaType, taskId: await submitOnce(context, mediaType, payload, maxCost), deadline: deadlineOf(context) };
-  await context.saveTaskData?.(data);
-  return awaitResult(context, data);
+  let submissionAttempted = false;
+  try {
+    const maxCost = confirmedMaxCost(request, mediaType);
+    const images = await imageUrls(context, request);
+    const videos = mediaType === "video" && "videos" in request ? await inputUrls(context, request.videos) : [];
+    const audios = mediaType === "video" && "audios" in request ? await inputUrls(context, request.audios) : [];
+    const payload = payloadFor(context, request, mediaType, images, videos, audios);
+    const quote = await estimate(context, mediaType, payload);
+    if (quote.amount === null) throw new Error("真真 AI 未返回可核验的预估金额；费用未知，禁止提交");
+    if (quote.amount > maxCost) throw new Error("预估 " + quote.currency + " " + quote.amount.toFixed(4) + " 超过本次上限 " + maxCost.toFixed(4) + "，未提交");
+    submissionAttempted = true;
+    const data: ZhenzhenTaskData = { kind: "solodramaZhenzhen", mediaType, taskId: await submitOnce(context, mediaType, payload, maxCost), deadline: deadlineOf(context) };
+    await context.saveTaskData?.(data);
+    return awaitResult(context, data);
+  } catch (error) {
+    if (!submissionAttempted && error && typeof error === "object") Object.assign(error, { notSubmitted: true });
+    throw error;
+  }
 }
 
 export default {
