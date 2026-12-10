@@ -29,6 +29,19 @@
           <el-option v-for="item in resolutionOptions" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
       </label>
+      <div v-if="selectedMode === 'topaz'" class="interpolationOptions">
+        <label class="switchField">
+          <span>Topaz 补帧</span>
+          <el-switch v-model="selectedInterpolation" :disabled="processing" aria-label="Topaz 补帧" />
+        </label>
+        <label v-if="selectedInterpolation" class="field">
+          <span>补帧倍率</span>
+          <el-select v-model="selectedInterpolationMultiplier" :disabled="processing" aria-label="补帧倍率">
+            <el-option label="2x" :value="2" />
+            <el-option label="4x" :value="4" />
+          </el-select>
+        </label>
+      </div>
       <label class="field">
         <span>输出节点名称</span>
         <el-input v-model="outputLabel" maxlength="120" :disabled="processing" aria-label="输出节点名称" />
@@ -47,7 +60,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { ElButton, ElDialog, ElInput, ElMessage, ElOption, ElSelect } from "element-plus";
+import { ElButton, ElDialog, ElInput, ElMessage, ElOption, ElSelect, ElSwitch } from "element-plus";
 import type { NodeMediaValue } from "@solodrama/nodes-scaffold/runtime";
 import { getUpscaleModeOptions, type MediaUpscaleMode, type MediaUpscaleRequest } from "../upscaleMedia";
 import { showNodeError } from "../showNodeError";
@@ -56,12 +69,16 @@ const props = defineProps<{
   mediaType: "image" | "video";
   source?: NodeMediaValue;
   aspectRatio?: number;
+  sourceWidth?: number;
+  sourceHeight?: number;
   disabled?: boolean;
   create: (request: MediaUpscaleRequest, signal?: AbortSignal) => Promise<unknown>;
 }>();
 const visible = ref(false);
 const selectedMode = ref<MediaUpscaleMode>("rtx");
 const selectedResolution = ref("");
+const selectedInterpolation = ref(false);
+const selectedInterpolationMultiplier = ref(2);
 const outputLabel = ref("");
 const processing = ref(false);
 const modeOptions = computed(() => getUpscaleModeOptions(props.mediaType));
@@ -73,6 +90,7 @@ let controller: AbortController | undefined;
 
 watch(selectedMode, () => {
   selectedResolution.value = resolutionOptions.value[0]?.value ?? "";
+  selectedInterpolation.value = false;
 }, { flush: "sync" });
 watch(modeOptions, () => {
   if (!modeOptions.value.some(item => item.value === selectedMode.value)) selectedMode.value = modeOptions.value[0]?.value ?? "rtx";
@@ -88,6 +106,8 @@ function open() {
   if (props.disabled || !props.source || processing.value) return;
   selectedMode.value = "rtx";
   selectedResolution.value = resolutionOptions.value[0]?.value ?? "";
+  selectedInterpolation.value = false;
+  selectedInterpolationMultiplier.value = 2;
   outputLabel.value = defaultLabel();
   visible.value = true;
 }
@@ -102,6 +122,10 @@ async function submit() {
       resolution: selectedResolution.value,
       label: outputLabel.value.trim(),
       aspectRatio: props.aspectRatio,
+      sourceWidth: props.sourceWidth,
+      sourceHeight: props.sourceHeight,
+      interpolation: selectedMode.value === "topaz" && selectedInterpolation.value,
+      interpolationMultiplier: selectedInterpolationMultiplier.value,
     }, current.signal);
     ElMessage.success("已创建放大节点并提交任务");
     visible.value = false;
@@ -142,6 +166,8 @@ defineExpose({ open });
     span { color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.45; }
   }
   .field { display: grid; gap: 8px; color: var(--el-text-color-regular); font-size: 13px; }
+  .interpolationOptions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+  .switchField { display: flex; align-items: center; justify-content: space-between; min-height: 32px; color: var(--el-text-color-regular); font-size: 13px; }
   .modeHint { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
   .processingStatus { color: var(--el-text-color-secondary); font-size: 12px; }
 }

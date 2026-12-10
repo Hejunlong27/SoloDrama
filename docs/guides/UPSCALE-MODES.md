@@ -10,7 +10,7 @@
 | 图片 | SeedVR | `SeedVR2LoadDiTModel`、`SeedVR2LoadVAEModel`、`SeedVR2VideoUpscaler` | 1080 / 1440 / 2160 / 3840 短边 |
 | 视频 | RTX | `SolodramaRtxVsr` + `nvidia-vfx` + CUDA GPU | 1080P / 1440P / 2160P |
 | 视频 | SeedVR | 镜像已有 SeedVR2 7B Q8 与 FP16 VAE | 1080P / 1440P / 2160P |
-| 视频 | Topaz | 社区 `TopazVideoAI` + 已授权并登录的 Topaz Video + `prob-4` | 2x / 4x |
+| 视频 | Topaz | 社区 `TopazVideoAI` + 已授权并登录的 Topaz Video + `prob-4` | 1080P / 1440P / 2160P，可选 2x / 4x 补帧 |
 
 SeedVR2 默认模型文件：
 
@@ -48,6 +48,8 @@ Topaz 模式使用社区 `ComfyUI-TopazVideoAI` 本地节点，必须满足：
 1. 已安装并登录授权的 Topaz Video（旧名 Topaz Video AI）。
 2. ComfyUI 已安装 `sh570655308/ComfyUI-TopazVideoAI`。
 3. 模型的真实目录中至少有 `prob-4.json` 和它引用的 `.tz3` / `.tz` 权重。
+
+Topaz 工作流会优先根据源视频短边计算合适的初始放大倍数，再校正到用户选择的目标分辨率。开启补帧后，输出帧率会按补帧倍率同步修正，避免帧数增加后播放速度变慢。
 
 从夸克网盘：
 

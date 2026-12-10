@@ -59,7 +59,7 @@
     </div>
   </nodeSkeleton>
   <videoActions ref="actions" :file="outputFile" :src="previewUrl" :disabled="uploading || exporting" />
-  <upscaleDialog ref="upscaleDialogRef" mediaType="video" :source="outputFile" :aspectRatio="videoAspectRatio" :disabled="uploading || exporting" :create="upscale.create" />
+  <upscaleDialog ref="upscaleDialogRef" mediaType="video" :source="outputFile" :aspectRatio="videoAspectRatio" :sourceWidth="videoPixelWidth" :sourceHeight="videoPixelHeight" :disabled="uploading || exporting" :create="upscale.create" />
 </template>
 
 <script setup lang="ts">
@@ -88,6 +88,8 @@ const actions = ref<InstanceType<typeof videoActions>>();
 const exportProgress = computed(() => (node.data as typeof node.data & { exportProgress?: number }).exportProgress);
 const exporting = computed(() => typeof exportProgress.value === "number");
 const videoWidth = ref(0);
+const videoPixelWidth = ref(0);
+const videoPixelHeight = ref(0);
 
 const outputFile = computed(() => outputs.value.video?.dataType === "VIDEO" ? outputs.value.video.value : undefined);
 const previewUrl = files.useFileUrl(
@@ -135,21 +137,32 @@ nodeTools.register({
 
 nodeTools.register({
   name: "upscaleVideo",
-  description: "创建下游视频放大节点并启动任务；mode 可选 rtx、seedvr、topaz，resolution 按当前模式填写 1080/1440/2160，Topaz 填写 2/4；原视频节点保持不变",
+  description: "创建下游视频放大节点并启动任务；mode 可选 rtx、seedvr、topaz，resolution 填写 1080/1440/2160 目标短边；Topaz 可设置 interpolation 和 interpolationMultiplier（2/4）；原视频节点保持不变",
   parameters: z.strictObject({
     mode: z.enum(["rtx", "seedvr", "topaz"]),
     resolution: z.union([z.string().min(1), z.number().finite().positive()]),
     label: z.string().trim().min(1).max(120).optional(),
     aspectRatio: z.number().finite().positive().max(16).optional(),
+    sourceWidth: z.number().finite().positive().optional(),
+    sourceHeight: z.number().finite().positive().optional(),
+    interpolation: z.boolean().optional(),
+    interpolationMultiplier: z.union([z.literal(2), z.literal(4)]).optional(),
   }),
   execute(args, { signal }) {
-    return upscale.create(args, signal);
+    return upscale.create({
+      ...args,
+      aspectRatio: args.aspectRatio ?? videoAspectRatio.value,
+      sourceWidth: args.sourceWidth ?? (videoPixelWidth.value || undefined),
+      sourceHeight: args.sourceHeight ?? (videoPixelHeight.value || undefined),
+    }, signal);
   },
 });
 
 async function resizeVideo(event: Event) {
   const video = event.currentTarget as HTMLVideoElement;
   if (!video.videoWidth || !video.videoHeight) return;
+  videoPixelWidth.value = video.videoWidth;
+  videoPixelHeight.value = video.videoHeight;
   videoWidth.value = Math.max(180, (240 * video.videoWidth) / video.videoHeight);
   await nextTick();
   updateNodeInternals();

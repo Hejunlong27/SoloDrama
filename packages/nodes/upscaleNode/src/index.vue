@@ -52,7 +52,7 @@
         </div>
         <div class="settingsRow">
           <label>
-            <span>{{ sourceMediaType === 'video' && data.mode === 'topaz' ? '放大倍数' : '目标分辨率' }}</span>
+            <span>目标分辨率</span>
             <el-select v-model="data.resolution" :disabled="generating || !sourceMediaType" aria-label="放大分辨率">
               <el-option v-for="item in resolutionOptions" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
@@ -62,7 +62,20 @@
             <strong>{{ selectedResolutionLabel }}</strong>
           </div>
         </div>
-        <p v-if="sourceMediaType === 'video' && data.mode === 'topaz'" class="modeHint">Topaz 需要目标 ComfyUI 安装社区 TopazVideoAI 节点，并使用已授权的 Topaz Video。</p>
+        <div v-if="sourceMediaType === 'video' && data.mode === 'topaz'" class="topazOptions">
+          <label class="switchRow">
+            <span>Topaz 补帧</span>
+            <el-switch v-model="data.interpolation" :disabled="generating" aria-label="Topaz 补帧" />
+          </label>
+          <label v-if="data.interpolation">
+            <span>补帧倍率</span>
+            <el-select v-model="data.interpolationMultiplier" :disabled="generating" aria-label="补帧倍率">
+              <el-option label="2x" :value="2" />
+              <el-option label="4x" :value="4" />
+            </el-select>
+          </label>
+        </div>
+        <p v-if="sourceMediaType === 'video' && data.mode === 'topaz'" class="modeHint">Topaz 需要目标 ComfyUI 安装社区 TopazVideoAI 节点，并使用已授权的 Topaz Video；补帧会同步修正输出帧率。</p>
         <p v-if="!sourceMediaType" class="modeHint">当前节点还没有可放大的输入素材。</p>
       </el-card>
     </template>
@@ -71,7 +84,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue";
-import { ElButton, ElCard, ElMessage, ElOption, ElSelect, ElTag } from "element-plus";
+import { ElButton, ElCard, ElMessage, ElOption, ElSelect, ElSwitch, ElTag } from "element-plus";
 import { IconArrowUp, IconPlayerStop, IconZoomIn } from "@tabler/icons-vue";
 import {
   findUpscaleWorkflowModel,
@@ -99,6 +112,10 @@ defineOptions({
 type UpscaleData = {
   mode: MediaUpscaleMode;
   resolution: string;
+  interpolation?: boolean;
+  interpolationMultiplier?: number;
+  sourcePixelWidth?: number;
+  sourcePixelHeight?: number;
   outputMediaType?: "image" | "video";
   mediaTask?: Record<string, unknown>;
 };
@@ -109,12 +126,16 @@ const { id, node, nodeProps, outputs, nodeEvent, files, ai, updateNodeInternals 
 const data = computed(() => node.data as UpscaleData);
 data.value.mode ??= "rtx";
 data.value.resolution ??= "1080";
+data.value.interpolation ??= false;
+data.value.interpolationMultiplier ??= 2;
 const { refList } = useNodeReferences("in");
 const models = shallowRef<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
 const generating = ref(false);
 const cancelling = ref(false);
 const aspectRatio = ref(9 / 16);
+const sourceWidth = ref(Number(data.value.sourcePixelWidth) || 0);
+const sourceHeight = ref(Number(data.value.sourcePixelHeight) || 0);
 const mediaWidth = ref(320);
 let controller: AbortController | undefined;
 let generation: Promise<void> | undefined;
@@ -155,6 +176,8 @@ watch(() => sourceValue.value?.url, () => {
     delete outputs.value.video;
     data.value.outputMediaType = undefined;
   }
+  sourceWidth.value = Number(data.value.sourcePixelWidth) || 0;
+  sourceHeight.value = Number(data.value.sourcePixelHeight) || 0;
 });
 onMounted(() => { void loadModels(); });
 onScopeDispose(() => { disposed = true; controller?.abort(); });
@@ -177,6 +200,7 @@ async function loadModels() {
 function chooseMode(mode: MediaUpscaleMode) {
   if (generating.value || !sourceMediaType.value) return;
   data.value.mode = mode;
+  if (mode !== "topaz") data.value.interpolation = false;
   const resolutions = getUpscaleResolutionOptions(sourceMediaType.value, mode);
   if (!resolutions.some(item => item.value === data.value.resolution)) data.value.resolution = resolutions[0]?.value ?? "";
 }
@@ -187,6 +211,10 @@ function readAspectRatio(event: Event) {
   const height = element instanceof HTMLVideoElement ? element.videoHeight : element.naturalHeight;
   if (!width || !height) return;
   aspectRatio.value = width / height;
+  sourceWidth.value = width;
+  sourceHeight.value = height;
+  data.value.sourcePixelWidth = width;
+  data.value.sourcePixelHeight = height;
   mediaWidth.value = Math.max(240, 240 * width / height + 18);
   void nextTick().then(() => updateNodeInternals());
 }
@@ -200,7 +228,13 @@ async function startGeneration() {
   const choice = findUpscaleWorkflowModel(models.value, mediaType, definition);
   if (!choice) throw new Error(`未找到「${definition.label}」ComfyUI 工作流，请先启用对应实例并同步默认工作流`);
   const current = controller = new AbortController();
-  const other = getUpscaleRequestConfig(mediaType, data.value.mode, data.value.resolution, aspectRatio.value);
+  const other = getUpscaleRequestConfig(mediaType, data.value.mode, data.value.resolution, {
+    aspectRatio: aspectRatio.value,
+    sourceWidth: sourceWidth.value,
+    sourceHeight: sourceHeight.value,
+    interpolation: data.value.interpolation,
+    interpolationMultiplier: data.value.interpolationMultiplier,
+  });
   const requestBase = { providerId: choice.providerId, modelId: choice.modelId, prompt: "高清放大", outputDirectory: `assets/${id}`, other };
   generating.value = true;
   generation = generationState.run(async () => {
@@ -253,7 +287,12 @@ nodeTools.register({
     await loadModels();
     return {
       sourceMediaType: sourceMediaType.value,
-      config: { mode: data.value.mode, resolution: data.value.resolution },
+      config: {
+        mode: data.value.mode,
+        resolution: data.value.resolution,
+        interpolation: data.value.interpolation === true,
+        interpolationMultiplier: data.value.interpolationMultiplier ?? 2,
+      },
       modes: modeOptions.value,
       resolutions: resolutionOptions.value,
       workflow: selectedWorkflow.value ? { providerId: selectedWorkflow.value.providerId, modelId: selectedWorkflow.value.modelId, label: selectedWorkflow.value.label } : null,
@@ -264,15 +303,25 @@ nodeTools.register({
 });
 nodeTools.register({
   name: "setConfig",
-  description: "修改高清放大模式和分辨率；mode 为 rtx、seedvr 或 topaz，resolution 使用 getConfig 返回的可选值；不启动任务",
-  parameters: z.strictObject({ mode: z.enum(["rtx", "seedvr", "topaz"]), resolution: z.string().min(1) }),
-  execute({ mode, resolution }) {
+  description: "修改高清放大模式、目标分辨率及 Topaz 补帧；mode 为 rtx、seedvr 或 topaz，resolution 使用 getConfig 返回的可选值；不启动任务",
+  parameters: z.strictObject({
+    mode: z.enum(["rtx", "seedvr", "topaz"]).optional(),
+    resolution: z.string().min(1).optional(),
+    interpolation: z.boolean().optional(),
+    interpolationMultiplier: z.union([z.literal(2), z.literal(4)]).optional(),
+  }),
+  execute(args) {
     if (!sourceMediaType.value) throw new Error("当前节点没有可放大的输入");
+    const mode = args.mode ?? data.value.mode;
+    const resolution = args.resolution ?? data.value.resolution;
     if (!getUpscaleModeOptions(sourceMediaType.value).some(item => item.value === mode)) throw new Error(`当前输入类型不支持 ${mode}`);
     if (!getUpscaleResolutionOptions(sourceMediaType.value, mode).some(item => item.value === resolution)) throw new Error(`当前模式不支持 ${resolution}`);
     data.value.mode = mode;
     data.value.resolution = resolution;
-    return { mode, resolution };
+    if (args.interpolation !== undefined) data.value.interpolation = args.interpolation;
+    if (args.interpolationMultiplier !== undefined) data.value.interpolationMultiplier = args.interpolationMultiplier;
+    if (mode !== "topaz") data.value.interpolation = false;
+    return { mode, resolution, interpolation: data.value.interpolation === true, interpolationMultiplier: data.value.interpolationMultiplier ?? 2 };
   },
 });
 nodeTools.register({
@@ -318,6 +367,9 @@ nodeTools.register({
   }
   .settingsRow { display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: end; gap: 14px; margin-top: 14px; }
   .settingsRow label { display: grid; gap: 7px; color: var(--el-text-color-regular); font-size: 12px; }
+  .topazOptions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 14px; margin-top: 14px; }
+  .topazOptions label { display: grid; gap: 7px; color: var(--el-text-color-regular); font-size: 12px; }
+  .topazOptions .switchRow { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
   .summary { display: grid; gap: 5px; padding: 9px 10px; border-radius: 8px; background: var(--el-fill-color-lighter); }
   .summary span { color: var(--el-text-color-secondary); font-size: 10px; }
   .summary strong { font-size: 13px; }
