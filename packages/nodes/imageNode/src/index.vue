@@ -62,7 +62,7 @@
   <imageMultiAngle v-if="multiAngleVisible" ref="multiAngle" :src="imagePreviewUrl" :source="outputFile" :target="multiAngleTarget" :disabled="uploading || gridSplit?.splitting" @close="multiAngleVisible = false" />
   <imagePanorama ref="panorama" :src="imagePreviewUrl" :source="outputFile" :disabled="uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting || inpaintPrompt?.creating" @open="openPanorama" />
   <imageGridSplit ref="gridSplit" :src="imagePreviewUrl" :disabled="uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" :active="node.selected" />
-  <upscaleDialog ref="upscaleDialogRef" mediaType="image" :source="outputFile" :aspectRatio="imageAspectRatio" :disabled="uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" :create="upscale.create" />
+  <upscaleDialog ref="upscaleDialogRef" mediaType="image" :source="outputFile" :aspectRatio="imageAspectRatio" :sourceWidth="imagePixelWidth" :sourceHeight="imagePixelHeight" :disabled="uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" :create="upscale.create" />
   <el-image-viewer
     v-if="previewVisible && previewUrl"
     :urlList="[imagePreviewUrl]"
@@ -113,6 +113,8 @@ const panorama = ref<InstanceType<typeof imagePanorama>>();
 const uploading = ref(false);
 const previewVisible = ref(false);
 const imageWidth = ref(0);
+const imagePixelWidth = ref(0);
+const imagePixelHeight = ref(0);
 
 const outputFile = computed(() => outputs.value.image?.dataType === "IMAGE" ? outputs.value.image.value : undefined);
 const previewUrl = files.useFileUrl(
@@ -168,15 +170,24 @@ nodeTools.register({
     resolution: z.union([z.string().min(1), z.number().finite().positive()]),
     label: z.string().trim().min(1).max(120).optional(),
     aspectRatio: z.number().finite().positive().max(16).optional(),
+    sourceWidth: z.number().finite().positive().optional(),
+    sourceHeight: z.number().finite().positive().optional(),
   }),
   execute(args, { signal }) {
-    return upscale.create(args, signal);
+    return upscale.create({
+      ...args,
+      aspectRatio: args.aspectRatio ?? imageAspectRatio.value,
+      sourceWidth: args.sourceWidth ?? (imagePixelWidth.value || undefined),
+      sourceHeight: args.sourceHeight ?? (imagePixelHeight.value || undefined),
+    }, signal);
   },
 });
 
 async function resizeImage(event: Event) {
   const image = event.currentTarget as HTMLImageElement;
   if (!image.naturalWidth || !image.naturalHeight) return;
+  imagePixelWidth.value = image.naturalWidth;
+  imagePixelHeight.value = image.naturalHeight;
   imageWidth.value = 240 * image.naturalWidth / image.naturalHeight;
   await nextTick();
   updateNodeInternals();

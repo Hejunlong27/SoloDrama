@@ -115,7 +115,7 @@
   <imageMultiAngle v-if="multiAngleVisible" ref="multiAngle" :src="imagePreviewUrl" :source="outputFile" :target="multiAngleTarget" :disabled="generating || deleting || uploading || gridSplit?.splitting" @close="multiAngleVisible = false" />
   <imagePanorama ref="panorama" :src="imagePreviewUrl" :source="outputFile" :disabled="generating || deleting || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting" @open="openPanorama" />
   <imageGridSplit ref="gridSplit" :src="imagePreviewUrl" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" :active="node.selected" />
-  <upscaleDialog ref="upscaleDialogRef" mediaType="image" :source="outputFile" :aspectRatio="imageAspectRatio" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" :create="upscale.create" />
+  <upscaleDialog ref="upscaleDialogRef" mediaType="image" :source="outputFile" :aspectRatio="imageAspectRatio" :sourceWidth="imagePixelWidth" :sourceHeight="imagePixelHeight" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" :create="upscale.create" />
   <el-image-viewer v-if="inpaintPreviewVisible && inpaintGuideUrl" :urlList="[inpaintGuideUrl]" teleported @close="inpaintPreviewVisible = false" />
   <el-image-viewer
     v-if="previewVisible && previewUrl"
@@ -201,6 +201,8 @@ const deleting = ref(false);
 const previewVisible = ref(false);
 const inpaintPreviewVisible = ref(false);
 const imageWidth = ref(0);
+const imagePixelWidth = ref(0);
+const imagePixelHeight = ref(0);
 let generationController: AbortController | undefined;
 const generationState = useNodeGeneration(outputs, () => generationController?.abort(), {
   ai,
@@ -432,6 +434,8 @@ nodeEvent.on("delete", async () => {
 async function resizeImage(event: Event) {
   const image = event.currentTarget as HTMLImageElement;
   if (!image.naturalWidth || !image.naturalHeight) return;
+  imagePixelWidth.value = image.naturalWidth;
+  imagePixelHeight.value = image.naturalHeight;
   imageWidth.value = (240 * image.naturalWidth) / image.naturalHeight;
   await nextTick();
   updateNodeInternals();
@@ -546,9 +550,16 @@ nodeTools.register({
     resolution: z.union([z.string().min(1), z.number().finite().positive()]),
     label: z.string().trim().min(1).max(120).optional(),
     aspectRatio: z.number().finite().positive().max(16).optional(),
+    sourceWidth: z.number().finite().positive().optional(),
+    sourceHeight: z.number().finite().positive().optional(),
   }),
   execute(args, { signal }) {
-    return upscale.create(args, signal);
+    return upscale.create({
+      ...args,
+      aspectRatio: args.aspectRatio ?? imageAspectRatio.value,
+      sourceWidth: args.sourceWidth ?? (imagePixelWidth.value || undefined),
+      sourceHeight: args.sourceHeight ?? (imagePixelHeight.value || undefined),
+    }, signal);
   },
 });
 
