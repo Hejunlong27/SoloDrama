@@ -16,6 +16,7 @@
       <el-button :icon="IconSun" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="打光" aria-label="打光" @click.stop="openLighting">打光</el-button>
       <el-button :icon="IconCameraRotate" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="多角度" aria-label="多角度" @click.stop="openMultiAngle">多角度</el-button>
       <el-button :icon="IconLayoutGrid" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl" :loading="gridSplit?.splitting" text title="宫格切分" aria-label="宫格切分" @click.stop="gridSplit?.open($event)">宫格切分</el-button>
+      <el-button :icon="IconZoomIn" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting || !previewUrl" text title="高清放大" aria-label="高清放大" @click.stop="upscaleDialogRef?.open()">高清放大</el-button>
       <mediaHistory mediaType="image" :current="outputFile" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" @select="outputs.image = { dataType: 'IMAGE', value: $event }" />
       <el-button :icon="IconTransfer" :loading="uploading" :disabled="generating || deleting || lighting?.generating || multiAngle?.generating || panorama?.busy" text title="替换图片" aria-label="替换图片" @click.stop="fileInput?.click()">替换图片</el-button>
       <input ref="fileInput" type="file" accept="image/*" hidden aria-label="选择替换图片" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" @change="replaceOutput" />
@@ -54,18 +55,9 @@
         <promptInput v-if="editor?.mode === 'inpaint'" v-model="data.inpaintPromptModel" v-model:text="data.inpaintPrompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" expandable />
         <promptInput v-else v-model="data.promptModel" v-model:text="data.prompt" :references="referenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" expandable />
         <div v-if="editor?.mode !== 'inpaint'" class="promptTools">
-          <promptEnhancer
-            mediaType="image"
-            :prompt="data.prompt"
-            :stylePrompt="getStylePrompt(data.styleKey)"
-            :ratio="data.ratio"
-            :mode="refList.some(item => item.dataType === 'IMAGE') ? 'imageEdit' : 'textToImage'"
-            :references="promptReferences"
-            :defaultModelKey="data.promptEnhanceModel"
-            :defaultDirectorSkill="data.directorSkill"
-            :disabled="generating || deleting || uploading"
-            @apply="applyEnhancedPrompt" />
+          <imagePromptPreset :projectName="projectSettings?.name || ''" :disabled="generating || deleting || uploading" @apply="applyPresetPrompt" />
         </div>
+        <budgetControl v-model:other="data.other" :model="selectedModel" :disabled="generating || deleting || uploading || editor?.busy" />
         <div class="promptFooter">
           <el-select
             v-if="editor?.mode !== 'inpaint'"
@@ -101,6 +93,7 @@
             :model="selectedModel"
             :sizes="sizeOptions"
             :ratios="ratioOptions"
+            :excludeFields="['confirmedMaxCost']"
             :disabled="generating || deleting || !selectedModel" />
           <el-button v-if="editor?.mode === 'inpaint'" class="confirmButton" type="primary" :icon="IconCheck" :loading="editor.busy" :disabled="deleting || uploading || !generationPrompt" @click="confirmInpaint().catch(error => showNodeError(error, '重绘节点创建失败'))">确认</el-button>
           <div v-else class="generationActions">
@@ -109,9 +102,9 @@
             <el-button
               class="sendButton"
               :icon="generating ? IconPlayerStop : IconArrowUp"
-              :disabled="cancelling || deleting || uploading || (!generating && (editor?.busy || (!pendingRecovery && (!generationPrompt || !selectedModel))))"
-              :title="generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成图片'"
-              :aria-label="generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成图片'"
+              :disabled="cancelling || deleting || uploading || (!generating && (editor?.busy || (!pendingRecovery && (costLimitMissing || !generationPrompt || !selectedModel))))"
+              :title="costLimitMissing ? '请先在上方预算栏填写单任务费用上限' : generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成图片'"
+              :aria-label="costLimitMissing ? '请先设置单任务费用上限' : generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成图片'"
               @click="generating ? generationState.cancel().catch(error => showNodeError(error, '停止生成失败')) : startGeneration().catch((error) => showNodeError(error, '图片生成失败'))" />
           </div>
         </div>
@@ -122,6 +115,7 @@
   <imageMultiAngle v-if="multiAngleVisible" ref="multiAngle" :src="imagePreviewUrl" :source="outputFile" :target="multiAngleTarget" :disabled="generating || deleting || uploading || gridSplit?.splitting" @close="multiAngleVisible = false" />
   <imagePanorama ref="panorama" :src="imagePreviewUrl" :source="outputFile" :disabled="generating || deleting || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting" @open="openPanorama" />
   <imageGridSplit ref="gridSplit" :src="imagePreviewUrl" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" :active="node.selected" />
+  <upscaleDialog ref="upscaleDialogRef" mediaType="image" :source="outputFile" :aspectRatio="imageAspectRatio" :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" :create="upscale.create" />
   <el-image-viewer v-if="inpaintPreviewVisible && inpaintGuideUrl" :urlList="[inpaintGuideUrl]" teleported @close="inpaintPreviewVisible = false" />
   <el-image-viewer
     v-if="previewVisible && previewUrl"
@@ -133,7 +127,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { ElButton, ElCard, ElSelect, ElOption, ElOptionGroup, ElLoading, ElImageViewer } from "element-plus";
-import { IconCheck, IconPhotoAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown } from "@tabler/icons-vue";
+import { IconCheck, IconPhotoAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown, IconZoomIn } from "@tabler/icons-vue";
 import { findNodeModel, getNodeModelIdentity, getNodeModelKey, nodeSkeleton, nodeTools, useNode, useNodeModelSelection, z, type NodeMediaModel, type NodeImageRequest, type NodeHandle } from "@solodrama/nodes-scaffold/runtime";
 import { groupNodeModels } from "@solodrama/node-shared/groupNodeModels";
 import { getMediaMimeType } from "@solodrama/node-shared/mediaTypes";
@@ -149,8 +143,7 @@ import mediaPrice from "@solodrama/node-shared/mediaPrice";
 import styleSelect from "@solodrama/node-shared/styleSelect";
 import { appendStylePrompt, getStylePrompt, styleByKey } from "@solodrama/node-shared/styleLibrary";
 import { readSoloDramaProject, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
-import promptEnhancer from "@solodrama/node-shared/promptEnhancer";
-import { fourViewComposition } from "@solodrama/production";
+import imagePromptPreset from "@solodrama/node-shared/imagePromptPreset";
 import imageGridSplit from "@solodrama/node-image/imageGridSplit";
 import imageEditor from "@solodrama/node-image/imageEditor";
 import { buildInpaintRequest, useImageInpaint, type ImageInpaint } from "@solodrama/node-image/imageInpaint";
@@ -158,6 +151,9 @@ import imageLighting from "@solodrama/node-image/imageLighting";
 import imagePanorama from "@solodrama/node-image/imagePanorama";
 import imageMultiAngle from "@solodrama/node-image/imageMultiAngle";
 import imageGenerationSettings from "@solodrama/node-shared/imageGenerationSettings";
+import upscaleDialog from "@solodrama/node-shared/upscaleDialog";
+import { useMediaUpscale } from "@solodrama/node-shared/upscaleMedia";
+import budgetControl from "@solodrama/node-shared/budgetControl";
 
 defineOptions({
   inheritAttrs: false,
@@ -173,7 +169,7 @@ const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals 
   onModelsChanged: () => void refreshProviderModels(),
 });
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
-const data = computed(() => node.data as { prompt: string; promptModel: PromptModel; inpaintPrompt: string; inpaintPromptModel: PromptModel; model: string; size: string; ratio: string; styleKey?: string; promptEnhanceModel?: string; directorSkill?: string; other: Record<string, unknown>; inpaint?: ImageInpaint });
+const data = computed(() => node.data as { prompt: string; promptModel: PromptModel; inpaintPrompt: string; inpaintPromptModel: PromptModel; model: string; size: string; ratio: string; styleKey?: string; other: Record<string, unknown>; inpaint?: ImageInpaint });
 data.value.prompt ??= "";
 data.value.promptModel ??= [];
 data.value.inpaintPrompt ??= "";
@@ -182,8 +178,6 @@ data.value.model ??= "";
 data.value.size ??= "";
   data.value.ratio ??= "";
   data.value.styleKey ??= "";
-  data.value.promptEnhanceModel ??= "";
-  data.value.directorSkill ??= "";
 data.value.other ??= {};
 const { refList, referenceMentions, materialMentions, selectMaterialReference, selectAssetReference, setReferencePreview, removeReference } = useNodeReferences();
 const models = shallowRef<NodeMediaModel[]>([]);
@@ -223,20 +217,27 @@ let modelsRequest: Promise<void> | undefined;
 watch(generating, value => { if (!value && !disposed && !deleting.value && !models.value.length) void loadModels().catch(error => showNodeError(error, "模型读取失败")); });
 const selectedModel = useNodeModelSelection(models, computed({ get: () => data.value.model, set: value => { data.value.model = value; } }));
 const { sizeOptions, ratioOptions } = useImageModelForm(data, selectedModel);
+const costLimitRule = computed(() => (selectedModel.value?.rules ?? []).find(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "confirmedMaxCost"));
+const costLimitMissing = computed(() => !!costLimitRule.value && !(Number(data.value.other.confirmedMaxCost) > 0));
+watch(selectedModel, choice => {
+  const rule = (choice?.rules ?? []).find(item => item && typeof item === "object" && (item as Record<string, unknown>).field === "confirmedMaxCost") as Record<string, unknown> | undefined;
+  if (!rule) return;
+  const current = Number(data.value.other.confirmedMaxCost);
+  if (Number.isFinite(current) && current > 0) return;
+  const configured = Number(rule.value);
+  data.value.other = { ...data.value.other, confirmedMaxCost: Number.isFinite(configured) && configured > 0 ? configured : 1 };
+}, { immediate: true, flush: "sync" });
 const modelGroups = computed(() => groupNodeModels(models.value));
 const generationPrompt = computed(() => {
   const inpaint = editor.value?.mode === "inpaint";
   const prompt = (inpaint ? data.value.inpaintPrompt : data.value.prompt).trim();
   return appendStylePrompt([
-    inpaint || !prompt || prompt.includes(fourViewComposition) ? prompt : `${prompt}\n\n${fourViewComposition}`,
+    prompt,
     ...refList.value.flatMap((item, index) => (item.dataType === "STRING" && item.value?.trim() ? [`参考 ${index + 1}：\n${item.value.trim()}`] : [])),
   ]
     .filter(Boolean)
     .join("\n\n"), data.value.styleKey);
 });
-const promptReferences = computed(() => refList.value.map((item, index) => item.dataType === "STRING" && item.value?.trim()
-  ? `参考 ${index + 1}（文本）：${item.value.trim()}`
-  : `参考 ${index + 1}（${item.dataType}）`));
 const generationInput = computed<Omit<NodeImageRequest, "directory"> | undefined>(() => {
   const choice = selectedModel.value;
   if (!choice) return;
@@ -274,6 +275,9 @@ const previewUrl = files.useFileUrl(
   outputFile,
   (error) => showNodeError(error, "图片读取失败")
 );
+const upscale = useMediaUpscale("image", outputFile);
+const upscaleDialogRef = ref<InstanceType<typeof upscaleDialog>>();
+const imageAspectRatio = computed(() => imageWidth.value > 0 ? imageWidth.value / 240 : 1);
 const imagePreviewUrl = computed(() => editor.value?.previewSrc || previewUrl.value);
 
 onMounted(() => {
@@ -303,19 +307,12 @@ async function applyProjectDefaults() {
   if (disposed) return;
   projectSettings.value = project;
   if (!data.value.styleKey && project?.styleKey) data.value.styleKey = project.styleKey;
-  if (!data.value.directorSkill && project?.directorSkill) data.value.directorSkill = project.directorSkill;
   if (!data.value.ratio) data.value.ratio = project?.aspectRatio || "16:9";
 }
 
 function applyPresetPrompt(prompt: string) {
   data.value.prompt = prompt;
   data.value.promptModel = prompt.split("\n").map(text => [{ type: "Write", text }]);
-}
-
-function applyEnhancedPrompt(prompt: string, meta: { modelKey: string; directorSkill: string }) {
-  applyPresetPrompt(prompt);
-  data.value.promptEnhanceModel = meta.modelKey;
-  data.value.directorSkill = meta.directorSkill;
 }
 
 async function replaceOutput(event: Event) {
@@ -542,6 +539,20 @@ nodeTools.register({
 });
 
 nodeTools.register({
+  name: "upscaleImage",
+  description: "创建下游图片放大节点并启动任务；mode 可选 rtx、seedvr，resolution 填写 1080/1440/2160/3840 目标短边；原图片节点保持不变",
+  parameters: z.strictObject({
+    mode: z.enum(["rtx", "seedvr"]),
+    resolution: z.union([z.string().min(1), z.number().finite().positive()]),
+    label: z.string().trim().min(1).max(120).optional(),
+    aspectRatio: z.number().finite().positive().max(16).optional(),
+  }),
+  execute(args, { signal }) {
+    return upscale.create(args, signal);
+  },
+});
+
+nodeTools.register({
   name: "generateImage",
   description: "启动此节点的后台普通图片生成，使用普通生成提示词、模型、分辨率、比例和参考图片；局部重绘模式下须先退出；立即返回已开始，用 getGenerationStatus 查询完成结果，cancelGeneration 停止生成",
   parameters: z.strictObject({}),
@@ -602,6 +613,7 @@ nodeTools.register({
 .promptCard {
   .inpaintInfo { margin-bottom: 8px; }
   .promptTools { display: flex; align-items: center; gap: 4px; margin: 4px 0 8px; }
+  :deep(.budgetControl) { margin: 10px 0 12px; }
   .promptFooter {
     display: flex;
     align-items: center;

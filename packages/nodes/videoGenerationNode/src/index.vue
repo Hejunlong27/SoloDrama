@@ -14,6 +14,7 @@
       <el-button :icon="IconLayersSubtract" text :disabled="!outputFile || generating || deleting || uploading || actions?.processing" @click.stop="actions?.open('separate')">分离音视频</el-button>
       <el-button :icon="IconScissors" text :disabled="!outputFile || generating || deleting || uploading || actions?.processing" @click.stop="actions?.open('trim')">截取片段</el-button>
       <el-button :icon="IconEraser" text :disabled="!outputFile || generating || deleting || uploading || actions?.processing" @click.stop="actions?.open('removeSubtitles')">去除字幕</el-button>
+      <el-button :icon="IconZoomIn" text :disabled="!outputFile || generating || deleting || uploading || actions?.processing" @click.stop="upscaleDialogRef?.open()">高清放大</el-button>
       <el-button :icon="IconMovie" text :loading="actions?.creatingAnalysis" :disabled="!outputFile || generating || deleting || uploading || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createFrameAnalysis()">逐帧拉片</el-button>
       <mediaHistory mediaType="video" :current="outputFile" :disabled="generating || deleting || uploading" @select="outputs.video = { dataType: 'VIDEO', value: $event }" />
       <el-button :icon="IconTransfer" :loading="uploading" :disabled="generating || deleting" text title="替换视频" aria-label="替换视频" @click.stop="fileInput?.click()">替换视频</el-button>
@@ -68,6 +69,7 @@
             :disabled="generating || deleting || uploading"
             @apply="applyEnhancedPrompt" />
         </div>
+        <budgetControl v-model:other="data.other" :model="selectedModel" :disabled="generating || deleting || uploading" />
         <div class="promptFooter">
           <el-select
             :modelValue="selectedModel ? data.model : ''"
@@ -111,8 +113,8 @@
               class="sendButton"
               :icon="generating ? IconPlayerStop : IconArrowUp"
               :disabled="cancelling || deleting || uploading || (!generating && !pendingRecovery && (costLimitMissing || !generationPrompt || !selectedModel))"
-              :title="costLimitMissing ? '请先在视频设置中填写本次任务费用上限' : generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成视频'"
-              :aria-label="generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成视频'"
+              :title="costLimitMissing ? '请先在上方预算栏填写单任务费用上限' : generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成视频'"
+              :aria-label="costLimitMissing ? '请先设置单任务费用上限' : generating ? '停止生成' : pendingRecovery ? '复查任务' : '生成视频'"
               @click="generating ? generationState.cancel().catch(error => showNodeError(error, '停止生成失败')) : startGeneration().catch((error) => showNodeError(error, '视频生成失败'))" />
           </div>
         </div>
@@ -120,12 +122,13 @@
     </template>
   </nodeSkeleton>
   <videoActions ref="actions" :file="outputFile" :src="previewUrl" :disabled="generating || deleting || uploading" />
+  <upscaleDialog ref="upscaleDialogRef" mediaType="video" :source="outputFile" :aspectRatio="videoAspectRatio" :disabled="generating || deleting || uploading" :create="upscale.create" />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { ElButton, ElCard, ElSelect, ElOption, ElOptionGroup, ElLoading, ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
-import { IconCameraAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconEraser, IconMovie, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward } from "@tabler/icons-vue";
+import { IconCameraAi, IconSparkles, IconArrowUp, IconPlayerStop, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconEraser, IconMovie, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward, IconZoomIn } from "@tabler/icons-vue";
 import { findNodeModel, getNodeModelIdentity, getNodeModelKey, nodeSkeleton, nodeTools, useNode, useNodeModelSelection, z, type NodeMediaModel, type NodeVideoRequest, type NodeHandle } from "@solodrama/nodes-scaffold/runtime";
 import { groupNodeModels } from "@solodrama/node-shared/groupNodeModels";
 import modelLabel from "@solodrama/node-shared/modelLabel";
@@ -141,11 +144,14 @@ import videoActions from "@solodrama/node-video/videoActions";
 import referenceItem from "@solodrama/node-shared/referenceItem";
 import mediaHistory from "@solodrama/node-shared/mediaHistory";
 import mediaPrice from "@solodrama/node-shared/mediaPrice";
+import budgetControl from "@solodrama/node-shared/budgetControl";
 import styleSelect from "@solodrama/node-shared/styleSelect";
 import { appendStylePrompt, getStylePrompt, styleByKey } from "@solodrama/node-shared/styleLibrary";
 import { readSoloDramaProject, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import promptEnhancer from "@solodrama/node-shared/promptEnhancer";
 import generationSettings from "./components/generationSettings.vue";
+import upscaleDialog from "@solodrama/node-shared/upscaleDialog";
+import { useMediaUpscale } from "@solodrama/node-shared/upscaleMedia";
 
 defineOptions({
   inheritAttrs: false,
@@ -318,6 +324,9 @@ const previewUrl = files.useFileUrl(
   outputFile,
   (error) => showNodeError(error, "视频读取失败")
 );
+const upscale = useMediaUpscale("video", outputFile);
+const upscaleDialogRef = ref<InstanceType<typeof upscaleDialog>>();
+const videoAspectRatio = computed(() => videoWidth.value > 0 ? videoWidth.value / 240 : 9 / 16);
 
 onMounted(() => {
   window.addEventListener("solodrama:plugin-installed", refreshProviderModels);
@@ -545,7 +554,19 @@ nodeTools.register({
     if (args.mode !== undefined) data.value.mode = JSON.stringify(args.mode);
     if (args.generateAudio !== undefined) data.value.generateAudio = args.generateAudio;
     data.value.other = other;
-    return getConfig();
+    return {
+      config: {
+        providerId: choice.providerId,
+        modelId: getNodeModelIdentity(choice).modelId,
+        duration,
+        resolution,
+        ratio: data.value.ratio,
+        styleKey: data.value.styleKey,
+        mode: data.value.mode,
+        generateAudio: data.value.generateAudio,
+        other: data.value.other,
+      },
+    };
   },
 });
 
@@ -558,6 +579,20 @@ nodeTools.register({
     data.value.prompt = value;
     data.value.promptModel = value.split("\n").map((text) => [{ type: "Write", text }]);
     return { prompt: value };
+  },
+});
+
+nodeTools.register({
+  name: "upscaleVideo",
+  description: "创建下游视频放大节点并启动任务；mode 可选 rtx、seedvr、topaz，resolution 按当前模式填写 1080/1440/2160，Topaz 填写 2/4；原视频节点保持不变",
+  parameters: z.strictObject({
+    mode: z.enum(["rtx", "seedvr", "topaz"]),
+    resolution: z.union([z.string().min(1), z.number().finite().positive()]),
+    label: z.string().trim().min(1).max(120).optional(),
+    aspectRatio: z.number().finite().positive().max(16).optional(),
+  }),
+  execute(args, { signal }) {
+    return upscale.create(args, signal);
   },
 });
 
@@ -605,6 +640,7 @@ nodeTools.register({
 
 .promptCard {
   .promptTools { display: flex; align-items: center; gap: 4px; margin: 4px 0 8px; }
+  :deep(.budgetControl) { margin: 10px 0 12px; }
   .referenceHint {
     margin: 8px 0;
     color: var(--el-text-color-secondary);

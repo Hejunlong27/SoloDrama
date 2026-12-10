@@ -497,8 +497,9 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
       const nextPlan = applyPlanStyle(dramaPlanSchema.parse({ ...plan, episodes }), state.config);
       await writePlanFile(context, job.directory, nextPlan);
       await writeDramaDocuments(context, job.directory, nextPlan, state.config);
+      const workbench = await syncDramaToWorkbench(context, job, nextPlan, state.config, await loadProgress(context, job.directory), { syncCanvas: false }).catch(error => ({ revision: 0, warnings: [error instanceof Error ? error.message : String(error)] }));
       const remainingEpisodes = Math.max(0, state.config.episodesPerDrama - episodes.length);
-      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, updatedEpisodes: [...incoming.keys()], totalEpisodes: episodes.length, totalShots: episodes.reduce((sum, episode) => sum + episode.shots.length, 0), complete: remainingEpisodes === 0, remainingEpisodes }, null, 2) }], details: { job, updatedEpisodes: [...incoming.keys()], complete: remainingEpisodes === 0, remainingEpisodes } };
+      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: job.index, updatedEpisodes: [...incoming.keys()], totalEpisodes: episodes.length, totalShots: episodes.reduce((sum, episode) => sum + episode.shots.length, 0), complete: remainingEpisodes === 0, remainingEpisodes, workbenchRevision: workbench.revision, workbenchWarnings: workbench.warnings }, null, 2) }], details: { job, updatedEpisodes: [...incoming.keys()], complete: remainingEpisodes === 0, remainingEpisodes, workbenchRevision: workbench.revision, workbenchWarnings: workbench.warnings } };
     },
   }, {
     name: "splitTikTokDramaShots",
@@ -558,8 +559,9 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
         next.currentIndex = job.index - 1;
       });
       const saved = updated.dramas.find(item => item.index === job.index)!;
+      const workbench = await syncDramaToWorkbench(context, saved, styledPlan, state.config, await loadProgress(context, saved.directory), { syncCanvas: false }).catch(error => ({ revision: 0, warnings: [error instanceof Error ? error.message : String(error)] }));
       const remainingEpisodes = Math.max(0, state.config.episodesPerDrama - styledPlan.episodes.length);
-      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: saved.index, title: saved.title, directory: saved.directory, planPath: saved.planPath, complete: remainingEpisodes === 0, remainingEpisodes }, null, 2) }], details: { job: saved, planPath, complete: remainingEpisodes === 0, remainingEpisodes } };
+      return { content: [{ type: "text", text: JSON.stringify({ dramaIndex: saved.index, title: saved.title, directory: saved.directory, planPath: saved.planPath, complete: remainingEpisodes === 0, remainingEpisodes, workbenchRevision: workbench.revision, workbenchWarnings: workbench.warnings }, null, 2) }], details: { job: saved, planPath, complete: remainingEpisodes === 0, remainingEpisodes, workbenchRevision: workbench.revision, workbenchWarnings: workbench.warnings } };
     },
   }, {
     name: "syncTikTokDramaWorkbench",

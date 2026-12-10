@@ -80,6 +80,10 @@ const seedvrMapping = {
     temporalOverlap: ["5", "temporal_overlap"],
     prependFrames: ["5", "prepend_frames"],
   },
+  configRules: [
+    { type: "select", field: "resolution", title: "目标短边", value: 2160, options: [{ label: "1080P", value: 1080 }, { label: "1440P", value: 1440 }, { label: "2160P", value: 2160 }, { label: "3840P", value: 3840 }] },
+    { type: "inputNumber", field: "maxResolution", title: "最大输出边", value: 6000, props: { min: 1080, max: 12000, step: 64 } },
+  ],
 };
 
 export default { seedvrApiWorkflow, seedvrMapping };

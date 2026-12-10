@@ -18,6 +18,7 @@
       <div class="headerActions">
         <el-button v-if="activeTab !== 'overview'" size="small" @click="activeTab = 'overview'">总览</el-button>
         <el-button size="small" :loading="syncDocumentLoading" @click="syncProjectDocuments">同步项目文档</el-button>
+        <el-button size="small" :loading="canvasSyncLoading" @click="syncToCanvas">同步到画布</el-button>
         <el-button size="small" :icon="IconCpu" @click="modelSettingsVisible = true">通用生成模型</el-button>
         <el-button size="small" :icon="IconPalette" @click="globalStyleVisible = true">全局画风</el-button>
         <el-button size="small" :loading="loading" @click="load">刷新</el-button>
@@ -251,6 +252,7 @@ const props = defineProps<{
   focusNode?: (canvasPath: string, nodeId: string) => Promise<void>;
   createNode?: (type: string, label: string) => Promise<void>;
   publishAssetToCanvas?: (asset: ProductionAsset) => Promise<void>;
+  syncToCanvas?: (document: ProductionDocument) => Promise<{ created: number; remaining: number; groups: number }>;
 }>();
 const emit = defineEmits<{ openCanvas: [] }>();
 const router = useRouter();
@@ -263,6 +265,9 @@ const modelSettingsVisible = ref(false);
 const scriptAnalysisVisible = ref(false);
 const scriptAnalysisTitle = ref("");
 const syncDocumentLoading = ref(false);
+const canvasSyncLoading = ref(false);
+const documentVersion = ref("");
+let pollBusy = false;
 const assetDesignerOpen = ref(false);
 const designerKind = ref<"character" | "location" | "prop">("character");
 const designerId = ref("");
@@ -522,13 +527,15 @@ async function load() {
   error.value = "";
   try {
     const workspaceFiles = useWorkspaceFiles(props.directory);
-    const [production, language, media, project] = await Promise.all([
+    const [production, language, media, project, head] = await Promise.all([
       http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } }),
       http<LanguageModel[]>({ method: "GET", url: "/api/ai/models" }),
       http<MediaModel[]>({ method: "GET", url: "/api/ai/media/models" }),
       workspaceFiles.readJson<SoloDramaProjectSettings>(projectSettingsPath).catch(() => undefined),
+      readProductionHead(),
     ]);
     document.value = production;
+    documentVersion.value = head.version;
     languageModels.value = language;
     mediaModels.value = media;
     projectSettings.value = project;
@@ -545,6 +552,36 @@ async function load() {
     error.value = cause instanceof Error ? cause.message : "制作数据加载失败";
   } finally {
     loading.value = false;
+  }
+}
+
+async function readProductionHead() {
+  return http<{ version: string; modifiedAt: number; size: number }>({
+    method: "GET", url: "/api/production/head", params: { directory: props.directory },
+  });
+}
+
+async function checkProductionUpdates() {
+  if (pollBusy || loading.value || saving.value || dirty.value || !document.value || !props.directory) return;
+  pollBusy = true;
+  try {
+    const head = await readProductionHead();
+    if (!head.version || head.version === documentVersion.value) return;
+    const production = await http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } });
+    if (dirty.value || !document.value || production.revision <= document.value.revision) {
+      documentVersion.value = head.version;
+      return;
+    }
+    const shot = selectedShotId.value;
+    document.value = production;
+    documentVersion.value = head.version;
+    if (!shotRows.value.some(item => item.shot.id === shot)) selectedShotId.value = shotRows.value[0]?.shot.id ?? "";
+    selectedEntityId.value = entityItems.value.some(item => item.id === selectedEntityId.value) ? selectedEntityId.value : entityItems.value[0]?.id ?? "";
+    dirty.value = false;
+  } catch {
+    // ACT: 轮询只负责发现外部 Agent 的静默更新；短暂读写冲突留给手动刷新和保存时的 409 处理。
+  } finally {
+    pollBusy = false;
   }
 }
 
@@ -594,6 +631,21 @@ async function createCanvasNode(type: string, label: string) {
   if (!props.createNode) return;
   try { await props.createNode(type, label); }
   catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "无法创建画布节点"); }
+}
+
+async function syncToCanvas() {
+  if (!props.syncToCanvas || !document.value) return;
+  if (!await save(true)) return;
+  canvasSyncLoading.value = true;
+  try {
+    const result = await props.syncToCanvas(document.value);
+    ElMessage.success(`已同步 ${result.created} 个画布节点${result.remaining ? `，还有 ${result.remaining} 个将在下次同步` : ""}`);
+    await loadCanvasSources();
+  } catch (cause) {
+    ElMessage.error(cause instanceof Error ? cause.message : "工作台同步到画布失败");
+  } finally {
+    canvasSyncLoading.value = false;
+  }
 }
 
 async function save(quiet = false) {
@@ -1014,7 +1066,12 @@ async function exportMovie() {
   finally { exporting.value = false; }
 }
 
-const pollTimer = setInterval(() => { void syncGeneration(true); }, 5000);
+const pollTimer = setInterval(() => {
+  const pending = document.value?.generationJobs.some(job => job.status === "generating")
+    || allShots.value.some(item => item.shot.takes.some(take => take.status === "generating"));
+  if (pending) void syncGeneration(true);
+  else void checkProductionUpdates();
+}, 5000);
 onScopeDispose(() => clearInterval(pollTimer));
 onMounted(load);
 watch(() => props.directory, load);

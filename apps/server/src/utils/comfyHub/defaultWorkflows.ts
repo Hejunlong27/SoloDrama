@@ -3,8 +3,10 @@ import type { RuntimeComfyWorkflow } from "./store";
 import pikaSourceWorkflow from "./defaultPikaWorkflow";
 import minimaxImageSourceWorkflow from "./defaultMiniMaxImageWorkflow";
 import minimaxSourceWorkflow from "./defaultMiniMaxVideoWorkflow";
+import minimaxSecondPassSourceWorkflow from "./defaultMiniMaxSecondPassWorkflow";
 import rtxVsrSourceWorkflow from "./defaultRtxVsrWorkflow";
 import seedvrSourceWorkflow from "./defaultSeedvrWorkflow";
+import upscaleWorkflows from "./defaultUpscaleWorkflows";
 
 const mossSourceWorkflow: Record<string, unknown> = {
   "id": "87ca06ba-464b-4ce1-9f8b-1c0344ca7cfa",
@@ -1141,6 +1143,7 @@ const qwenApiWorkflow: Record<string, unknown> = {
 };
 const minimaxParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSourceWorkflow));
 const pikaParsed = parseComfyJsonWithReport(JSON.stringify(pikaSourceWorkflow));
+const minimaxSecondPassParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSecondPassSourceWorkflow));
 const minimaxImageParsed = parseComfyJsonWithReport(JSON.stringify(minimaxImageSourceWorkflow));
 
 const mossParsed = parseComfyJsonWithReport(JSON.stringify(mossSourceWorkflow));
@@ -1209,7 +1212,7 @@ const minimaxMapping = {
   seed: ["129", "noise_seed"],
   prefix: ["156", "filename_prefix"],
   durationOptions: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-  resolutionOptions: ["480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"],
+  resolutionOptions: ["0.8MP", "480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"],
   ratios: ["16:9", "9:16"],
 };
 
@@ -1223,9 +1226,9 @@ const minimaxImageMapping = {
   ratios: ["1:1", "4:3", "3:4", "16:9", "9:16"],
   ratioValues: {
     "1:1": "1:1 (Square)",
-    "4:3": "4:3 (Landscape Standard)",
+    "4:3": "4:3 (Standard)",
     "3:4": "3:4 (Portrait Standard)",
-    "16:9": "16:9 (Landscape Widescreen)",
+    "16:9": "16:9 (Widescreen)",
     "9:16": "9:16 (Portrait Widescreen)",
   },
 };
@@ -1239,6 +1242,30 @@ const pikaMapping = {
   steps: ["163", "value"],
   seed: ["129", "noise_seed"],
   prefix: ["156", "filename_prefix"],
+};
+
+const minimaxSecondPassMapping = {
+  prompt: ["138", "value"],
+  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"], ["291", "image"], ["290", "image"], ["289", "image"]],
+  audios: [["305", "audio"], ["306", "audio"], ["307", "audio"]],
+  width: ["136", "width"],
+  height: ["136", "height"],
+  duration: ["132", "value"],
+  ratio: ["115", "aspect_ratio"],
+  steps: ["124", "steps"],
+  seed: ["293", "seed"],
+  prefix: ["156", "filename_prefix"],
+  durationOptions: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  resolutionOptions: ["0.8MP", "480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"],
+  ratios: ["16:9", "9:16"],
+  ratioValues: {
+    "16:9": "16:9 (Widescreen)",
+    "9:16": "9:16 (Portrait Widescreen)",
+  },
+  configRules: [
+    { type: "inputNumber", field: "seed", title: "固定 Seed", value: 652861069307469, props: { min: 0, max: 1125899906842624, step: 1 } },
+    { type: "inputNumber", field: "steps", title: "采样步数", value: 12, props: { min: 1, max: 100, step: 1 } },
+  ],
 };
 
 const { rtxVsrApiWorkflow, rtxVsrMapping } = rtxVsrSourceWorkflow;
@@ -1274,7 +1301,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: [],
     sourceType: "local",
     sourceRef: "用户提供：Minimax+H3+Image+文生图高质量（Kook+尘星）",
-    version: 2,
+    version: 3,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1328,10 +1355,10 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     sourceWorkflow: JSON.stringify(minimaxSourceWorkflow, null, 2),
     mapping: JSON.stringify(minimaxMapping, null, 2),
     requiredNodes: nodeTypes(minimaxParsed.workflow),
-    requiredModels: [],
+    requiredModels: ["minimax_h3_ref2va_int8_convrot.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors", "minimax_h3_turbo_4步加速_comfyui.safetensors"],
     sourceType: "local",
     sourceRef: "SoloDrama 默认工作流",
-    version: 2,
+    version: 4,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1368,7 +1395,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: ["seedvr2_ema_7b-Q8_0.gguf", "ema_vae_fp16.safetensors"],
     sourceType: "local",
     sourceRef: "用户提供：SeedVR高清放大.json",
-    version: 2,
+    version: 3,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1392,6 +1419,38 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     createdAt: seededAt,
     updatedAt: seededAt,
   },
+  {
+    id: "f2a8c1d4-7e6b-4a09-9c35-1d8f2b7e6a40",
+    name: "MiniMax H3 短剧视频（二采）",
+    description: "MiniMax H3 二采短剧视频工作流，支持最多 9 张参考图、最多 3 路音频参考、提示词、比例、分辨率、3–15 秒时长和固定 Seed；通过 SelfLift H3 Sampler 完成二次采样与高分辨率放大，包含动作、战斗和运动修复 LoRA。",
+    category: "默认工作流",
+    type: "video",
+    format: "ui",
+    apiWorkflow: JSON.stringify(minimaxSecondPassParsed.workflow, null, 2),
+    sourceWorkflow: JSON.stringify(minimaxSecondPassSourceWorkflow, null, 2),
+    mapping: JSON.stringify(minimaxSecondPassMapping, null, 2),
+    requiredNodes: nodeTypes(minimaxSecondPassParsed.workflow),
+    requiredModels: [
+      "minimax_h3_ref2va_int8_convrot.safetensors",
+      "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "minimax_h3_video_vae_fp16.safetensors",
+      "minimax_h3_audio_vae_fp32.safetensors",
+      "minimax_h3_turbo_4步加速_comfyui.safetensors",
+      "H3_Combat_V2.safetensors",
+      "H3_Fight_Flow_V1.safetensors",
+      "Motion_Repair_V2.safetensors",
+      "motion_speed_slider_mmh3_v1.1.safetensors",
+      "h3_upscaler_lms_v0.1.safetensors",
+      "taeh3.safetensors",
+    ],
+    sourceType: "local",
+    sourceRef: "用户提供：【MiniMax H3】短剧工作流（二采）",
+    version: 2,
+    versions: [],
+    createdAt: seededAt,
+    updatedAt: seededAt,
+  },
+  ...upscaleWorkflows,
 ];
 
 export default defaultComfyWorkflows;

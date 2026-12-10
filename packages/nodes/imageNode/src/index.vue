@@ -16,6 +16,7 @@
       <el-button :icon="IconSun" :disabled="uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="打光" aria-label="打光" @click.stop="openLighting">打光</el-button>
       <el-button :icon="IconCameraRotate" :disabled="uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="多角度" aria-label="多角度" @click.stop="openMultiAngle">多角度</el-button>
       <el-button :icon="IconLayoutGrid" :disabled="uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl" :loading="gridSplit?.splitting" text title="宫格切分" aria-label="宫格切分" @click.stop="gridSplit?.open($event)">宫格切分</el-button>
+      <el-button :icon="IconZoomIn" :disabled="uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting || !previewUrl" text title="高清放大" aria-label="高清放大" @click.stop="upscaleDialogRef?.open()">高清放大</el-button>
       <el-button
         :icon="IconTransfer"
         :loading="uploading"
@@ -61,6 +62,7 @@
   <imageMultiAngle v-if="multiAngleVisible" ref="multiAngle" :src="imagePreviewUrl" :source="outputFile" :target="multiAngleTarget" :disabled="uploading || gridSplit?.splitting" @close="multiAngleVisible = false" />
   <imagePanorama ref="panorama" :src="imagePreviewUrl" :source="outputFile" :disabled="uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting || inpaintPrompt?.creating" @open="openPanorama" />
   <imageGridSplit ref="gridSplit" :src="imagePreviewUrl" :disabled="uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" :active="node.selected" />
+  <upscaleDialog ref="upscaleDialogRef" mediaType="image" :source="outputFile" :aspectRatio="imageAspectRatio" :disabled="uploading || lighting?.generating || multiAngle?.generating || panorama?.busy" :create="upscale.create" />
   <el-image-viewer
     v-if="previewVisible && previewUrl"
     :urlList="[imagePreviewUrl]"
@@ -70,7 +72,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
-import { IconPhoto, IconUpload, IconTransfer, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown } from "@tabler/icons-vue";
+import { IconPhoto, IconUpload, IconTransfer, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown, IconZoomIn } from "@tabler/icons-vue";
 import { ElButton, ElImageViewer, ElMessage } from "element-plus";
 import { nodeSkeleton, nodeTools, useNode, z, type NodeHandle } from "@solodrama/nodes-scaffold/runtime";
 import { getMediaMimeType } from "@solodrama/node-shared/mediaTypes";
@@ -81,6 +83,8 @@ import imageLighting from "./components/imageLighting.vue";
 import imagePanorama from "./components/imagePanorama.vue";
 import imageMultiAngle from "./components/imageMultiAngle.vue";
 import type { InpaintDraftInput } from "./imageInpaint";
+import upscaleDialog from "@solodrama/node-shared/upscaleDialog";
+import { useMediaUpscale } from "@solodrama/node-shared/upscaleMedia";
 
 defineOptions({
   inheritAttrs: false,
@@ -115,6 +119,9 @@ const previewUrl = files.useFileUrl(
   outputFile,
   (error) => showError(error, "图片读取失败")
 );
+const upscale = useMediaUpscale("image", outputFile);
+const upscaleDialogRef = ref<InstanceType<typeof upscaleDialog>>();
+const imageAspectRatio = computed(() => imageWidth.value > 0 ? imageWidth.value / 240 : 1);
 const imagePreviewUrl = computed(() => editor.value?.previewSrc || previewUrl.value);
 
 nodeEvent.on("save", reason => {
@@ -150,6 +157,20 @@ nodeTools.register({
     } finally {
       uploading.value = false;
     }
+  },
+});
+
+nodeTools.register({
+  name: "upscaleImage",
+  description: "创建下游图片放大节点并启动任务；mode 可选 rtx、seedvr，resolution 填写 1080/1440/2160/3840 目标短边；原图片节点保持不变",
+  parameters: z.strictObject({
+    mode: z.enum(["rtx", "seedvr"]),
+    resolution: z.union([z.string().min(1), z.number().finite().positive()]),
+    label: z.string().trim().min(1).max(120).optional(),
+    aspectRatio: z.number().finite().positive().max(16).optional(),
+  }),
+  execute(args, { signal }) {
+    return upscale.create(args, signal);
   },
 });
 

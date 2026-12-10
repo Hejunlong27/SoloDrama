@@ -207,9 +207,30 @@ export function useCanvasTools(options: {
           preferred: args.position,
           anchorNodeId: args.anchorNodeId,
           placement: args.placement,
+          type: type.type,
+          label: args.label ?? type.label,
         });
         flow.addNodes({ id, type: type.type, position: nodePosition(position), data: { label: args.label ?? type.label } });
         await nextTick();
+        signal.throwIfAborted();
+        const createdNode = flow.findNode(id);
+        if (createdNode) {
+          // ACT: 初次放置使用保守尺寸；节点完成测量后再避让一次，防止工具栏、预览或长标题把实际尺寸撑大后覆盖邻居。
+          const measuredPosition = placeCanvasNode(flow, {
+            preferred: position,
+            anchorNodeId: args.anchorNodeId,
+            placement: args.placement,
+            type: type.type,
+            label: args.label ?? type.label,
+            excludeNodeId: id,
+            size: {
+              width: createdNode.dimensions.width || 360,
+              height: createdNode.dimensions.height || 260,
+            },
+          });
+          flow.updateNode(id, { position: nodePosition(measuredPosition) });
+          await nextTick();
+        }
         signal.throwIfAborted();
         return nodeInfo(id);
       }
