@@ -1,6 +1,7 @@
 import type { RuntimeComfyWorkflow } from "./store";
 
 const createdAt = 1;
+const topazDefaultInstallPath = "C:\\Program Files\\Topaz Labs LLC\\Topaz Video";
 const rtxImageApiWorkflow = {
   "1": { class_type: "LoadImage", inputs: { image: "" }, _meta: { title: "加载原图" } },
   "2": { class_type: "SolodramaRtxImageUpscale", inputs: { image: ["1", 0], resolution: 1080, quality: "ULTRA" }, _meta: { title: "RTX 图像超分" } },
@@ -48,21 +49,22 @@ const seedvrVideoMapping = {
 const topazVideoApiWorkflow = {
   "1": { class_type: "LoadVideo", inputs: { file: "" }, _meta: { title: "加载原视频" } },
   "2": { class_type: "GetVideoComponents", inputs: { video: ["1", 0] }, _meta: { title: "拆分视频组件" } },
-  "3": { class_type: "TopazVideoAI", inputs: { images: ["2", 0], audio: ["2", 1], enable_upscale: true, upscale_factor: 2, upscale_model: "prob-4", compression: 1, noise: 0, details: 0, halo: 0, blur: 0, preblur: 0, enable_interpolation: false, input_fps: 30, interpolation_multiplier: 2, interpolation_model: "apo-8", use_gpu: true, topaz_ffmpeg_path: "", force_topaz_ffmpeg: true, save_video: false, filename_prefix: "solodrama_topaz_upscale" }, _meta: { title: "Topaz Video AI 本地放大" } },
+  "3": { class_type: "TopazVideoAI", inputs: { images: ["2", 0], audio: ["2", 1], enable_upscale: true, upscale_factor: 2, upscale_model: "prob-4", compression: 1, noise: 0, details: 0, halo: 0, blur: 0, preblur: 0, enable_interpolation: false, input_fps: 30, interpolation_multiplier: 2, interpolation_model: "apo-8", use_gpu: true, topaz_ffmpeg_path: topazDefaultInstallPath, force_topaz_ffmpeg: true, save_video: false, filename_prefix: "solodrama_topaz_upscale" }, _meta: { title: "Topaz Video AI 本地放大" } },
   "4": { class_type: "VHS_VideoCombine", inputs: { images: ["3", 0], audio: ["2", 1], frame_rate: ["2", 2], loop_count: 0, filename_prefix: "solodrama_topaz_upscale", format: "video/h265-mp4", pingpong: false, save_output: true, pix_fmt: "yuv420p10le", crf: 18, save_metadata: true }, _meta: { title: "保存 Topaz 放大视频" } },
 };
 const topazVideoMapping = {
   videos: [["1", "file"]],
   prefix: ["4", "filename_prefix"],
-  extra: { upscaleFactor: ["3", "upscale_factor"], upscaleModel: ["3", "upscale_model"], compression: ["3", "compression"], noise: ["3", "noise"], details: ["3", "details"], halo: ["3", "halo"], blur: ["3", "blur"], preblur: ["3", "preblur"] },
+  extra: { upscaleFactor: ["3", "upscale_factor"], upscaleModel: ["3", "upscale_model"], compression: ["3", "compression"], noise: ["3", "noise"], details: ["3", "details"], halo: ["3", "halo"], blur: ["3", "blur"], preblur: ["3", "preblur"], topazInstallPath: ["3", "topaz_ffmpeg_path"] },
   configRules: [
     { type: "select", field: "upscaleFactor", title: "Topaz 放大倍数", value: 2, options: [{ label: "2x", value: 2 }, { label: "4x", value: 4 }] },
     { type: "select", field: "upscaleModel", title: "Topaz 模型", value: "prob-4", options: [{ label: "Proteus（prob-4）", value: "prob-4" }] },
+    { type: "input", field: "topazInstallPath", title: "Topaz 安装目录", value: topazDefaultInstallPath, info: "目录中需包含 ffmpeg.exe；标准安装位置通常无需修改。", props: { placeholder: topazDefaultInstallPath } },
   ],
 };const upscaleWorkflows: RuntimeComfyWorkflow[] = [
   { id: "9f5c2f10-3d4b-4f8a-b7c1-2e6a8d0f4a31", name: "SoloDrama RTX 图像高清放大", description: "使用 NVIDIA RTX Video Super Resolution 处理单张图片，保留原构图和色彩，可按目标短边放大。", category: "高清放大", type: "image", format: "api", apiWorkflow: JSON.stringify(rtxImageApiWorkflow, null, 2), sourceWorkflow: JSON.stringify(rtxImageApiWorkflow, null, 2), mapping: JSON.stringify(rtxImageMapping, null, 2), requiredNodes: ["LoadImage", "SolodramaRtxImageUpscale", "SaveImage"], requiredModels: [], sourceType: "local", sourceRef: "SoloDrama 高清放大工作流", version: 1, versions: [], createdAt, updatedAt: createdAt },
   { id: "e5c7a1b3-9f4d-4c28-8a61-3b2e7d0f5c94", name: "SoloDrama RTX VSR 视频高清放大", description: "使用 NVIDIA RTX Video Super Resolution 流式放大视频，保留原音轨，支持 1080P、1440P 和 2160P 输出。", category: "高清放大", type: "video", format: "api", apiWorkflow: JSON.stringify(rtxVideoApiWorkflow, null, 2), sourceWorkflow: JSON.stringify(rtxVideoApiWorkflow, null, 2), mapping: JSON.stringify(rtxVideoMapping, null, 2), requiredNodes: ["SolodramaRtxVsr"], requiredModels: [], sourceType: "local", sourceRef: "SoloDrama RTX VSR 工作流", version: 1, versions: [], createdAt, updatedAt: createdAt },
   { id: "b6f1a7d2-8c4e-4a19-9e3b-7d5c0a2f6b84", name: "SoloDrama SeedVR2 视频高清放大", description: "使用 SeedVR2 7B Q8 与 FP16 VAE 放大视频，保留音轨并输出 H.265 视频，支持 1080P、1440P 和 2160P。", category: "高清放大", type: "video", format: "api", apiWorkflow: JSON.stringify(seedvrVideoApiWorkflow, null, 2), sourceWorkflow: JSON.stringify(seedvrVideoApiWorkflow, null, 2), mapping: JSON.stringify(seedvrVideoMapping, null, 2), requiredNodes: ["LoadVideo", "GetVideoComponents", "SeedVR2LoadDiTModel", "SeedVR2LoadVAEModel", "SeedVR2VideoUpscaler", "VHS_VideoCombine"], requiredModels: ["seedvr2_ema_7b-Q8_0.gguf", "ema_vae_fp16.safetensors"], sourceType: "local", sourceRef: "SoloDrama SeedVR2 视频放大工作流", version: 1, versions: [], createdAt, updatedAt: createdAt },
-  { id: "d8a4e2c6-1f7b-4c39-8a52-6e0d3b9f7c15", name: "SoloDrama Topaz 视频高清放大", description: "使用社区 ComfyUI-TopazVideoAI 节点调用本机已授权的 Topaz Video，默认通用 Proteus prob-4，支持 2x 和 4x。", category: "高清放大", type: "video", format: "api", apiWorkflow: JSON.stringify(topazVideoApiWorkflow, null, 2), sourceWorkflow: JSON.stringify(topazVideoApiWorkflow, null, 2), mapping: JSON.stringify(topazVideoMapping, null, 2), requiredNodes: ["LoadVideo", "GetVideoComponents", "TopazVideoAI", "VHS_VideoCombine"], requiredModels: [], sourceType: "local", sourceRef: "https://github.com/sh570655308/ComfyUI-TopazVideoAI", version: 4, versions: [], createdAt, updatedAt: createdAt },
+  { id: "d8a4e2c6-1f7b-4c39-8a52-6e0d3b9f7c15", name: "SoloDrama Topaz 视频高清放大", description: "使用社区 ComfyUI-TopazVideoAI 节点调用本机已授权的 Topaz Video，默认通用 Proteus prob-4，支持 2x 和 4x。", category: "高清放大", type: "video", format: "api", apiWorkflow: JSON.stringify(topazVideoApiWorkflow, null, 2), sourceWorkflow: JSON.stringify(topazVideoApiWorkflow, null, 2), mapping: JSON.stringify(topazVideoMapping, null, 2), requiredNodes: ["LoadVideo", "GetVideoComponents", "TopazVideoAI", "VHS_VideoCombine"], requiredModels: [], sourceType: "local", sourceRef: "https://github.com/sh570655308/ComfyUI-TopazVideoAI", version: 5, versions: [], createdAt, updatedAt: createdAt },
 ];
 export default upscaleWorkflows;
