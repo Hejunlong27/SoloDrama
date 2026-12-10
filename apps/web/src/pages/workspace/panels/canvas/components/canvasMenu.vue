@@ -39,8 +39,15 @@
     </el-card>
     <div class="menuExtension"><slot /></div>
   </panel>
-  <panel v-if="providerBalances.length" class="balanceMenuPanel" position="top-right">
-    <div class="balanceList" tabindex="0" aria-label="供应商余额">
+  <panel v-if="comfyHubChannel || providerBalances.length" class="balanceMenuPanel" position="top-right">
+    <div class="balanceList" tabindex="0" aria-label="ComfyUI 通道与供应商余额">
+      <el-card v-if="comfyHubChannel" class="balanceCard channelCard" shadow="never" :bodyStyle="{ padding: '2px 4px' }">
+        <div class="channelTrigger" role="status" :title="`当前 ComfyUI 通道：${comfyHubChannel.name}`" :aria-label="`当前 ComfyUI 通道 ${comfyHubChannel.name}`">
+          <span class="providerLabel">ComfyUI</span>
+          <span class="channelName">{{ comfyHubChannel.name }}</span>
+          <i class="healthDot" :data-status="comfyHubChannel.health?.status || 'unknown'" aria-hidden="true" />
+        </div>
+      </el-card>
       <el-card v-for="item in providerBalances" :key="item.id" class="balanceCard" shadow="never" :bodyStyle="{ padding: '2px 4px' }">
         <el-button class="balanceTrigger" text :loading="item.loading" :title="item.error || `点击刷新 ${item.label} 余额`" :aria-label="`刷新 ${item.label} 余额`" @click="refreshProviderBalance(item.id)">
           <span class="providerLabel">{{ item.label }}</span>
@@ -73,7 +80,7 @@
 <script setup lang="ts">
 import axios from "axios";
 import { locale, translate } from "@solodrama/i18n/vue";
-import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ShallowRef } from "vue";
 import { Panel, useVueFlow, type FlowExportObject } from "@vue-flow/core";
 import { ElMessage, ElMessageBox, type DropdownInstance, type FilterNodeMethodFunction, type InputInstance, type LoadFunction, type TreeInstance } from "element-plus";
 import { IconVector, IconCheck, IconChevronDown, IconChevronUp, IconChevronRight, IconDots, IconFolder, IconFolderOpen, IconFolderPlus, IconPlus, IconSearch } from "@tabler/icons-vue";
@@ -91,6 +98,28 @@ const props = defineProps<{
 }>();
 const workspaceStore = useWorkspaceStore();
 const balanceFormat = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 6 }));
+type ComfyHubChannel = { id: string; name: string; health?: { status?: string } };
+const comfyHubChannel = ref<ComfyHubChannel>();
+let comfyHubChannelLoading = false;
+let comfyHubChannelTimer: number | undefined;
+
+async function loadComfyHubChannel() {
+  if (comfyHubChannelLoading) return;
+  comfyHubChannelLoading = true;
+  try {
+    const { data } = await axios.get<{ code: number; data: { items?: ComfyHubChannel[] } }>("/api/comfyHub/instances/list", {
+      timeout: 15000,
+      headers: { "x-solodrama-workspace": "1" },
+    });
+    const items = data.code === 200 && Array.isArray(data.data?.items) ? data.data.items : [];
+    comfyHubChannel.value = items.find(item => (item as ComfyHubChannel & { enabled?: boolean }).enabled) ?? items[0];
+  } catch {
+    comfyHubChannel.value = undefined;
+  } finally {
+    comfyHubChannelLoading = false;
+  }
+}
+
 const workspaceName = computed(() => workspaceStore.project?.name || translate("未命名工作区"));
 const projectNameDraft = ref("");
 watch([() => workspaceStore.project?.directory, workspaceName], () => {
@@ -170,7 +199,16 @@ watch([searchQuery, treeEntries], async () => { await nextTick(); canvasTree.val
 watch(canvasListVisible, opened => {
   if (!opened) { treeRequest++; loadingTree.value = false; itemMenu.value?.handleClose(); cancelFolder(); }
 });
-onBeforeUnmount(() => treeController.abort());
+onMounted(() => {
+  void loadComfyHubChannel();
+  comfyHubChannelTimer = window.setInterval(() => void loadComfyHubChannel(), 30000);
+  window.addEventListener("focus", loadComfyHubChannel);
+});
+onBeforeUnmount(() => {
+  treeController.abort();
+  if (comfyHubChannelTimer !== undefined) window.clearInterval(comfyHubChannelTimer);
+  window.removeEventListener("focus", loadComfyHubChannel);
+});
 
 function treeChildren(path: string): CanvasEntry[] {
   let entries = treeEntries.value;
@@ -833,6 +871,20 @@ defineExpose({ getCanvases, peekCanvases, initialized, addCanvas, switchCanvas, 
       flex-shrink: 0;
       font-variant-numeric: tabular-nums;
       .providerLabel { color: var(--el-text-color-secondary); font-size: 12px; }
+      .channelTrigger {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        height: 28px;
+        padding: 0 4px;
+        color: var(--el-text-color-primary);
+        font-size: 13px;
+        .channelName { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .healthDot { width: 6px; height: 6px; border-radius: 50%; background: var(--el-text-color-placeholder); }
+        .healthDot[data-status="online"] { background: var(--el-color-success); }
+        .healthDot[data-status="degraded"] { background: var(--el-color-warning); }
+        .healthDot[data-status="offline"] { background: var(--el-color-danger); }
+      }
       .balanceTrigger {
         height: 28px;
         padding: 0 3px;
