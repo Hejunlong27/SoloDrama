@@ -33,6 +33,7 @@
       :focusNode="focusWorkbenchNode"
       :createNode="createWorkbenchNode"
       :publishAssetToCanvas="publishProductionAssetToCanvas"
+      :syncToCanvas="syncProductionToCanvas"
       @openCanvas="switchPanel('canvas')" />
     <workspaceMenu class="workspaceMenu" @openSettings="settingsVisible = true" @openLauncher="router.push('/launcher')" />
     <div class="workspaceTools">
@@ -87,7 +88,7 @@ import { IconVector, IconFileText, IconPointer, IconHandStop, IconPlus, IconSear
 import { ElMessage, ElMessageBox } from "element-plus";
 import settings from "@/components/settings/index.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
-import type { ProductionAsset } from "@solodrama/production";
+import type { ProductionAsset, ProductionDocument } from "@solodrama/production";
 import { registerWorkspaceControl, waitForControlValue } from "@/lib/mcpControl";
 import { useProviderBalances } from "@/lib/providerBilling";
 import canvasPanel from "./panels/canvas/canvasHost.vue";
@@ -300,6 +301,153 @@ async function publishProductionAssetToCanvas(asset: ProductionAsset) {
   await context.call({ name: "nodeTools", args: { nodeId, name: toolName, args: { path: asset.path, mimeType: asset.mimeType } } }, controlLifetime.signal);
   await canvasPanelRef.value.focusDocumentNode(directory, canvasPanelRef.value.canvasId, nodeId);
 }
+async function syncProductionToCanvas(document: ProductionDocument) {
+  const directory = workspaceStore.project?.directory;
+  if (!directory) throw new Error("请先打开项目");
+  if (!await switchPanel("canvas")) throw new Error("画布面板无法打开");
+  const context = await waitForControlValue(
+    () => canvasPanelRef.value?.canvasReady ? canvasPanelRef.value.getCanvasContext() : undefined,
+    controlLifetime.signal
+  );
+  const existing = new Map<string, string>();
+  let cursor: string | undefined;
+  do {
+    const page = await context.call({ name: "findCanvasNodes", args: { limit: 100, ...(cursor ? { cursor } : {}) } }, controlLifetime.signal) as {
+      nodes?: { id?: string; label?: string }[];
+      hasMore?: boolean;
+      nextCursor?: string | null;
+    };
+    for (const node of page.nodes ?? []) {
+      if (node.id && node.label) existing.set(node.label, node.id);
+    }
+    cursor = page.hasMore && page.nextCursor ? page.nextCursor : undefined;
+  } while (cursor);
+
+  const created: { id: string; label: string; category: string }[] = [];
+  const groups = new Map<string, string[]>();
+  const assetsById = new Map(document.assets.map(asset => [asset.id, asset]));
+  const assetNodes = new Map<string, { id: string; sourceHandle: "image" | "text" }>();
+  let remaining = 0;
+  const maxNewNodes = 80;
+
+  const addNode = async (type: string, label: string, category: string) => {
+    const found = existing.get(label);
+    if (found) return found;
+    if (created.length >= maxNewNodes) {
+      remaining += 1;
+      return undefined;
+    }
+    const result = await context.call({ name: "addNode", args: { type, label } }, controlLifetime.signal) as { node?: { id?: string } };
+    const id = result?.node?.id;
+    if (!id) throw new Error(`画布节点创建失败：${label}`);
+    existing.set(label, id);
+    created.push({ id, label, category });
+    const members = groups.get(category) ?? [];
+    members.push(id);
+    groups.set(category, members);
+    return id;
+  };
+  const callNodeTool = (nodeId: string, name: string, args: Record<string, unknown>) =>
+    context.call({ name: "nodeTools", args: { nodeId, name, args } }, controlLifetime.signal);
+  const connectCanvasEdges = async (connections: { source: string; sourceHandle: string; target: string; targetHandle: string }[]) => {
+    for (let offset = 0; offset < connections.length; offset += 64) {
+      const chunk = connections.slice(offset, offset + 64);
+      try {
+        await context.call({ name: "connectNodes", args: { connections: chunk } }, controlLifetime.signal);
+      } catch {
+        // ACT: 单条兼容性异常不阻塞整批工作台同步；有效连接继续建立，无效连接由画布自身规则拒绝。
+        for (const connection of chunk) {
+          await context.call({ name: "connectNodes", args: { connections: [connection] } }, controlLifetime.signal).catch(() => undefined);
+        }
+      }
+    }
+  };
+  const setNodeText = async (nodeId: string, text: string) => {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      try { return await callNodeTool(nodeId, "node:setText", { text }); }
+      catch (error) {
+        if (!(error instanceof Error) || !/尚未加载/.test(error.message) || attempt === 7) throw error;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
+  };
+
+  const syncAsset = async (kind: "character" | "location" | "prop", entity: {
+    id: string; name: string; description?: string; masterImageAssetId?: string;
+    referenceImages?: { assetId: string }[]; appearance?: string; visualDescription?: string;
+  }) => {
+    const asset = assetsById.get(entity.masterImageAssetId ?? entity.referenceImages?.[0]?.assetId ?? "");
+    const category = kind === "character" ? "角色资产" : kind === "location" ? "场景资产" : "道具资产";
+    const prefix = kind === "character" ? "角色" : kind === "location" ? "场景" : "道具";
+    const label = `[工作台] ${prefix} · ${entity.name}`;
+    if (asset?.type === "image") {
+      const id = await addNode("remote-imageNode", label, category);
+      if (id) {
+        await callNodeTool(id, "node:setImage", { path: asset.path, mimeType: asset.mimeType });
+        assetNodes.set(entity.id, { id, sourceHandle: "image" });
+      }
+      return;
+    }
+    const id = await addNode("remote-textNode", `${label} · 设定`, category);
+    if (id) {
+      await setNodeText(id, [entity.description, entity.appearance, entity.visualDescription].filter(Boolean).join("\n\n").slice(0, 12000));
+      assetNodes.set(entity.id, { id, sourceHandle: "text" });
+    }
+  };
+
+  for (const entity of document.characters) await syncAsset("character", entity);
+  for (const entity of document.locations) await syncAsset("location", entity);
+  for (const entity of document.props) await syncAsset("prop", entity);
+
+  const connections: { source: string; sourceHandle: string; target: string; targetHandle: string }[] = [];
+  for (const episode of document.episodes) {
+    const scriptNode = await addNode("remote-textNode", `[工作台] 第${episode.number}集 · 剧本`, "剧本");
+    if (scriptNode) {
+      await setNodeText(scriptNode, (episode.script || episode.synopsis || "").slice(0, 50000));
+    }
+    const prompt = episode.scenes.flatMap(scene => scene.shots.map(shot =>
+      `镜头 ${shot.number}｜${shot.duration}s｜${shot.shotSize}｜${shot.cameraMovement}\n${shot.description}\n${shot.action}\n${shot.videoPrompt}`
+    )).join("\n\n").slice(0, 30000) || episode.synopsis;
+    const storyboardNode = await addNode("remote-imageGenerationNode", `[工作台] 第${episode.number}集 · 分镜参考板`, "分镜");
+    if (storyboardNode) {
+      await callNodeTool(storyboardNode, "node:setPrompt", { prompt });
+      if (scriptNode) connections.push({ source: scriptNode, sourceHandle: "text", target: storyboardNode, targetHandle: "in" });
+      const entityIds = new Set<string>();
+      for (const scene of episode.scenes) {
+        if (scene.locationId) entityIds.add(scene.locationId);
+        for (const shot of scene.shots) {
+          for (const id of shot.characterIds) entityIds.add(id);
+          for (const id of shot.propIds) entityIds.add(id);
+        }
+      }
+      for (const entityId of entityIds) {
+        const source = assetNodes.get(entityId);
+        if (source) connections.push({ source: source.id, sourceHandle: source.sourceHandle, target: storyboardNode, targetHandle: "in" });
+      }
+    }
+  }
+
+  const videoAssetIds = new Set(document.episodes.flatMap(episode =>
+    episode.scenes.flatMap(scene => scene.shots).flatMap(shot => {
+      const take = shot.takes.find(item => item.id === shot.selectedTakeId) ?? shot.takes.find(item => item.selected);
+      return take?.outputAssetId ? [take.outputAssetId] : [];
+    })
+  ));
+  for (const assetId of videoAssetIds) {
+    const asset = assetsById.get(assetId);
+    if (!asset || asset.type !== "video") continue;
+    const id = await addNode("remote-videoNode", `[工作台] 成片 · ${asset.name || asset.path.split(/[\\/]/).at(-1) || "视频"}`, "成片");
+    if (id) await callNodeTool(id, "node:setVideo", { path: asset.path, mimeType: asset.mimeType });
+  }
+
+  await connectCanvasEdges(connections);
+  for (const [label, nodeIds] of groups) {
+    if (nodeIds.length >= 2) await context.call({ name: "groupNodes", args: { nodeIds, label, layout: "grid" } }, controlLifetime.signal);
+  }
+  if (created.length) await context.call({ name: "fitCanvas", args: { nodeIds: created.map(item => item.id).slice(0, 100) } }, controlLifetime.signal);
+  return { created: created.length, remaining, groups: groups.size };
+}
+
 async function readCanvasNodePositions(context: { call: (request: { name: string; args: Record<string, unknown> }, signal?: AbortSignal) => Promise<unknown> }) {
   const overview = await context.call({ name: "getCanvas", args: {} }, controlLifetime.signal) as { nodeCount?: number };
   if (!overview.nodeCount) return [];

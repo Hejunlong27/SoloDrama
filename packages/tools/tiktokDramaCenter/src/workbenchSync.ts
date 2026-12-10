@@ -150,7 +150,7 @@ function parseGroupKey(key: string) {
 function findDocumentShot(document: ProductionDocument, episodeNumber: number, shotNumber: number) {
   return document.episodes.find(item => item.number === episodeNumber)?.scenes.flatMap(item => item.shots).find(item => item.number === shotNumber);
 }
-export async function syncDramaToWorkbench(context: ToolContext, job: DramaJob, plan: DramaPlan, config: BatchConfig, progress: DramaProgress) {
+export async function syncDramaToWorkbench(context: ToolContext, job: DramaJob, plan: DramaPlan, config: BatchConfig, progress: DramaProgress, options: { syncCanvas?: boolean } = {}) {
   if (!context.production) throw new Error("当前宿主未连接工作台 Production 上下文");
   const current = await context.production.get();
   const promptMaps = new Map<number, Map<number, { text: string; group: string }>>();

@@ -79,6 +79,13 @@
 - 场景构图统一保留前景纵深画框、中景开阔平坦站位区、背景空间层次、对称三分法、汇聚引导线和柔和明亮主光。
 - 道具构图统一为纯色米白背景，左侧50%-55%为3/4英雄视角，右侧45%-50%为正面、侧面、背面正交三视图。
 
+## 画布高清放大
+
+- 图片节点和图片生成节点提供「高清放大」：RTX 图像放大需要 ComfyUI 安装 `SolodramaRtxImageUpscale` 自定义节点与 `nvidia-vfx`；SeedVR2 图像放大复用镜像已有 SeedVR2 模型。
+- 视频节点和视频生成节点提供「高清放大」：RTX VSR 使用 `SolodramaRtxVsr`，SeedVR2 使用镜像已有 7B Q8 + FP16 VAE，Topaz 使用社区 `TopazVideoAI` 节点，要求本机已安装并登录授权的 Topaz Video，默认 Proteus `prob-4`（2x/4x）。
+- 所有模式都创建下游节点并保留原节点；Agent 可对图片或视频节点调用 `node:upscaleImage` / `node:upscaleVideo`。
+- 只有在使用社区 `ComfyUI-TopazVideoAI` 本地节点时，才需要已授权的 Topaz Video 和 `prob-4` 模型文件；从 `资源整合包/topaz1.6.1/models/topaz-models` 只复制 `prob-4.json` 及其引用的 `.tz3/.tz` 权重，不要复制整套模型。
+
 ## 规则
 
 - 一次只生产英语、西语或中文中的一种，不做双语版本。

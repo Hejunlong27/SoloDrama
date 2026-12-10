@@ -12,6 +12,7 @@
       <el-button :icon="IconLayersSubtract" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('separate')">分离音视频</el-button>
       <el-button :icon="IconScissors" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('trim')">截取片段</el-button>
       <el-button :icon="IconEraser" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('removeSubtitles')">去除字幕</el-button>
+      <el-button :icon="IconZoomIn" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="upscaleDialogRef?.open()">高清放大</el-button>
       <el-button :icon="IconMovie" text :loading="actions?.creatingAnalysis" :disabled="!outputFile || uploading || exporting || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createFrameAnalysis()">逐帧拉片</el-button>
       <el-button
         :icon="IconTransfer"
@@ -58,16 +59,19 @@
     </div>
   </nodeSkeleton>
   <videoActions ref="actions" :file="outputFile" :src="previewUrl" :disabled="uploading || exporting" />
+  <upscaleDialog ref="upscaleDialogRef" mediaType="video" :source="outputFile" :aspectRatio="videoAspectRatio" :disabled="uploading || exporting" :create="upscale.create" />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
-import { IconVideo, IconUpload, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconEraser, IconMovie, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward } from "@tabler/icons-vue";
+import { IconVideo, IconUpload, IconTransfer, IconMusic, IconLayersSubtract, IconScissors, IconEraser, IconMovie, IconPhotoScan, IconPlayerSkipBack, IconPlayerSkipForward, IconZoomIn } from "@tabler/icons-vue";
 import { ElButton, ElMessage, ElProgress, ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
 import { nodeSkeleton, nodeTools, useNode, z, type NodeHandle } from "@solodrama/nodes-scaffold/runtime";
 import videoPlayer from "./components/videoPlayer.vue";
 import videoActions from "./components/videoActions.vue";
 import { getMediaMimeType } from "@solodrama/node-shared/mediaTypes";
+import upscaleDialog from "@solodrama/node-shared/upscaleDialog";
+import { useMediaUpscale } from "@solodrama/node-shared/upscaleMedia";
 
 defineOptions({
   inheritAttrs: false,
@@ -90,6 +94,9 @@ const previewUrl = files.useFileUrl(
   outputFile,
   (error) => showError(error, "视频读取失败")
 );
+const upscale = useMediaUpscale("video", outputFile);
+const upscaleDialogRef = ref<InstanceType<typeof upscaleDialog>>();
+const videoAspectRatio = computed(() => videoWidth.value > 0 ? videoWidth.value / 240 : 9 / 16);
 
 nodeEvent.on("save", (reason) => {
   if (uploading.value) throw new Error("视频处理中，请完成后再切换或刷新节点");
@@ -123,6 +130,20 @@ nodeTools.register({
     } finally {
       uploading.value = false;
     }
+  },
+});
+
+nodeTools.register({
+  name: "upscaleVideo",
+  description: "创建下游视频放大节点并启动任务；mode 可选 rtx、seedvr、topaz，resolution 按当前模式填写 1080/1440/2160，Topaz 填写 2/4；原视频节点保持不变",
+  parameters: z.strictObject({
+    mode: z.enum(["rtx", "seedvr", "topaz"]),
+    resolution: z.union([z.string().min(1), z.number().finite().positive()]),
+    label: z.string().trim().min(1).max(120).optional(),
+    aspectRatio: z.number().finite().positive().max(16).optional(),
+  }),
+  execute(args, { signal }) {
+    return upscale.create(args, signal);
   },
 });
 

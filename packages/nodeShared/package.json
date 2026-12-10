@@ -12,6 +12,7 @@
     "./referenceItem": "./src/components/referenceItem.vue",
     "./mediaHistory": "./src/components/mediaHistory.vue",
     "./mediaPrice": "./src/components/mediaPrice.vue",
+    "./budgetControl": "./src/components/budgetControl.vue",
     "./modelForm": "./src/components/modelForm.vue",
     "./imageGenerationSettings": "./src/components/imageGenerationSettings.vue",
     "./modelLabel": "./src/components/modelLabel.vue",
@@ -26,7 +27,9 @@
     "./styleSelect": "./src/components/styleSelect.vue",
     "./promptEnhancer": "./src/components/promptEnhancer.vue",
     "./interactiveDrama": "./src/interactiveDrama.ts",
-    "./imagePromptPreset": "./src/components/imagePromptPreset.vue"
+    "./imagePromptPreset": "./src/components/imagePromptPreset.vue",
+    "./upscaleDialog": "./src/components/upscaleDialog.vue",
+    "./upscaleMedia": "./src/upscaleMedia.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"
