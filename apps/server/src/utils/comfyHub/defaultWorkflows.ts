@@ -4,6 +4,8 @@ import pikaSourceWorkflow from "./defaultPikaWorkflow";
 import minimaxImageSourceWorkflow from "./defaultMiniMaxImageWorkflow";
 import minimaxSourceWorkflow from "./defaultMiniMaxVideoWorkflow";
 import minimaxSecondPassSourceWorkflow from "./defaultMiniMaxSecondPassWorkflow";
+import minimaxBalancedSourceWorkflow from "./defaultMiniMaxBalancedWorkflow";
+import minimaxCombatSourceWorkflow from "./defaultMiniMaxCombatWorkflow";
 import rtxVsrSourceWorkflow from "./defaultRtxVsrWorkflow";
 import seedvrSourceWorkflow from "./defaultSeedvrWorkflow";
 import upscaleWorkflows from "./defaultUpscaleWorkflows";
@@ -1144,9 +1146,26 @@ const qwenApiWorkflow: Record<string, unknown> = {
 const minimaxParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSourceWorkflow));
 const pikaParsed = parseComfyJsonWithReport(JSON.stringify(pikaSourceWorkflow));
 const minimaxSecondPassParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSecondPassSourceWorkflow));
+const minimaxBalancedParsed = parseComfyJsonWithReport(JSON.stringify(minimaxBalancedSourceWorkflow));
+const minimaxCombatParsed = parseComfyJsonWithReport(JSON.stringify(minimaxCombatSourceWorkflow));
 const minimaxImageParsed = parseComfyJsonWithReport(JSON.stringify(minimaxImageSourceWorkflow));
 
 const mossParsed = parseComfyJsonWithReport(JSON.stringify(mossSourceWorkflow));
+
+function normalizeMinimaxTaskTypes(workflow: Record<string, unknown>) {
+  const taskTypes = new Set(["auto", "T2VA", "I2VA", "FL2VA", "L2VA", "Ref2VA", "Hybrid"]);
+  for (const node of Object.values(workflow)) {
+    if (!node || typeof node !== "object" || Array.isArray(node)) continue;
+    const inputs = (node as Record<string, unknown>).inputs;
+    if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) continue;
+    const taskType = (inputs as Record<string, unknown>).task_type;
+    if (typeof taskType !== "string") continue;
+    const normalized = taskType.trim().split(/\s+/)[0];
+    if (taskTypes.has(normalized)) (inputs as Record<string, unknown>).task_type = normalized;
+  }
+}
+
+for (const parsed of [minimaxParsed, minimaxSecondPassParsed, minimaxBalancedParsed, minimaxCombatParsed]) normalizeMinimaxTaskTypes(parsed.workflow);
 
 function nodeTypes(workflow: Record<string, unknown>) {
   const types = new Set<string>();
@@ -1204,7 +1223,7 @@ const qwenMapping = {
 
 const minimaxMapping = {
   prompt: ["138", "value"],
-  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"], ["291", "image"], ["290", "image"], ["289", "image"]],
+  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"]],
   audios: [["293", "audio"], ["294", "audio"], ["295", "audio"]],
   width: ["136", "width"],
   height: ["136", "height"],
@@ -1214,6 +1233,32 @@ const minimaxMapping = {
   durationOptions: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
   resolutionOptions: ["0.8MP", "480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"],
   ratios: ["16:9", "9:16"],
+  configRules: [
+    { type: "inputNumber", field: "seed", title: "固定 Seed", value: 430302128465101, props: { min: 0, max: 1125899906842624, step: 1 } },
+    { type: "inputNumber", field: "steps", title: "采样步数", value: 15, props: { min: 1, max: 100, step: 1 } },
+  ],
+};
+
+const minimaxBalancedMapping = {
+  prompt: ["28", "prompt"],
+  images: [["6", "image"], ["35", "image"], ["36", "image"]],
+  size: ["29", "megapixels"],
+  ratio: ["29", "aspect_ratio"],
+  duration: ["27", "value"],
+  steps: ["8", "steps"],
+  seed: ["11", "noise_seed"],
+  prefix: ["21", "filename_prefix"],
+  durationOptions: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  resolutionOptions: ["0.4MP", "0.5MP", "0.8MP", "1MP", "1.5MP", "2MP"],
+  ratios: ["16:9", "9:16"],
+  ratioValues: {
+    "16:9": "16:9 (Widescreen)",
+    "9:16": "9:16 (Portrait Widescreen)",
+  },
+  configRules: [
+    { type: "inputNumber", field: "seed", title: "固定 Seed", value: 19960422, props: { min: 0, max: 1125899906842624, step: 1 } },
+    { type: "inputNumber", field: "steps", title: "两段采样步数", value: 8, props: { min: 1, max: 50, step: 1 } },
+  ],
 };
 
 const minimaxImageMapping = {
@@ -1264,6 +1309,30 @@ const minimaxSecondPassMapping = {
   },
   configRules: [
     { type: "inputNumber", field: "seed", title: "固定 Seed", value: 652861069307469, props: { min: 0, max: 1125899906842624, step: 1 } },
+    { type: "inputNumber", field: "steps", title: "采样步数", value: 12, props: { min: 1, max: 100, step: 1 } },
+  ],
+};
+
+const minimaxCombatMapping = {
+  prompt: ["138", "value"],
+  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"], ["291", "image"], ["290", "image"], ["289", "image"]],
+  audios: [["305", "audio"], ["306", "audio"], ["307", "audio"]],
+  width: ["136", "width"],
+  height: ["136", "height"],
+  duration: ["132", "value"],
+  ratio: ["115", "aspect_ratio"],
+  steps: ["124", "steps"],
+  seed: ["293", "seed"],
+  prefix: ["156", "filename_prefix"],
+  durationOptions: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  resolutionOptions: ["0.8MP", "480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"],
+  ratios: ["16:9", "9:16"],
+  ratioValues: {
+    "16:9": "16:9 (Widescreen)",
+    "9:16": "9:16 (Portrait Widescreen)",
+  },
+  configRules: [
+    { type: "inputNumber", field: "seed", title: "固定 Seed", value: 1092067616954390, props: { min: 0, max: 1125899906842624, step: 1 } },
     { type: "inputNumber", field: "steps", title: "采样步数", value: 12, props: { min: 1, max: 100, step: 1 } },
   ],
 };
@@ -1345,9 +1414,43 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     updatedAt: seededAt,
   },
   {
+    id: "48a45365-af1d-46d8-b0fd-98d35fdc3de0",
+    name: "MiniMax H3 短剧视频（均衡版）",
+    description: "MiniMax H3 双采均衡版视频工作流，使用 Hybrid FL2VA/REF2VA、两段 Dual Clock 采样、Semantic Bridge、动作与运动修复 LoRA，以及 H3 Learned Latent Upscale。支持提示词、3 张参考图、0.4–2MP、16:9/9:16、3–15 秒、Seed 和采样步数。",
+    category: "默认工作流",
+    type: "video",
+    format: "ui",
+    apiWorkflow: JSON.stringify(minimaxBalancedParsed.workflow, null, 2),
+    sourceWorkflow: JSON.stringify(minimaxBalancedSourceWorkflow, null, 2),
+    mapping: JSON.stringify(minimaxBalancedMapping, null, 2),
+    requiredNodes: nodeTypes(minimaxBalancedParsed.workflow),
+    requiredModels: [
+      "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+      "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "minimax_h3_video_vae_fp16.safetensors",
+      "minimax_h3_audio_vae_fp32.safetensors",
+      "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
+      "minimax_h3_turbo_4step_10ErosMax_test4_pruned_curveproj1025_exp_v001-T8.safetensors",
+      "minimax_h3_turbo_v4_step600_ema_DasiwaREF2VAHybridV1_0_curveproj1025_compat_v001.safetensors",
+      "H3_Combat_V2.safetensors",
+      "Motion_Repair_V2.safetensors",
+      "motion_speed_slider_mmh3_v1.1.safetensors",
+      "h3_upscaler_lms_v0.1.safetensors",
+      "minimax_h3_lms_v1.0_r64_r.safetensors",
+      "t8_compat/MiniMaxH3_SemanticBridge_v1_T8_Compat.safetensors",
+      "VBVR_H3_attn_only.safetensors",
+    ],
+    sourceType: "local",
+    sourceRef: "用户提供：(Hybird均衡版)MiniMax H3双采生视频",
+    version: 1,
+    versions: [],
+    createdAt: seededAt,
+    updatedAt: seededAt,
+  },
+  {
     id: "f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081",
     name: "MiniMax H3 短剧视频（稳定版）",
-    description: "MiniMax H3 参考图生视频稳定版，含音频参考节点。模型：minimax_h3_ref2va_int8_convrot、qwen3vl_32b_minimax_h3_nvfp4_awq、minimax_h3_video_vae_fp16、minimax_h3_audio_vae_fp32。支持提示词、最多 9 张参考图、最多 3 路音频参考、比例、分辨率、3–15 秒时长、Seed 和输出前缀。",
+    description: "MiniMax H3 参考图生视频稳定版，含音频参考节点。使用 Hybrid FL2VA/REF2VA、FL2V Turbo LoRA、Qwen3VL CLIP、视频 VAE 和音频 VAE。支持提示词、最多 6 张参考图、最多 3 路音频参考、比例、分辨率、3–15 秒时长、Seed、采样步数和输出前缀。",
     category: "默认工作流",
     type: "video",
     format: "ui",
@@ -1355,10 +1458,10 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     sourceWorkflow: JSON.stringify(minimaxSourceWorkflow, null, 2),
     mapping: JSON.stringify(minimaxMapping, null, 2),
     requiredNodes: nodeTypes(minimaxParsed.workflow),
-    requiredModels: ["minimax_h3_ref2va_int8_convrot.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors", "minimax_h3_turbo_4步加速_comfyui.safetensors"],
+    requiredModels: ["minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors", "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors"],
     sourceType: "local",
-    sourceRef: "SoloDrama 默认工作流",
-    version: 4,
+    sourceRef: "用户提供：MiniMax_H3_drama (1)",
+    version: 5,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1446,6 +1549,37 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     sourceType: "local",
     sourceRef: "用户提供：【MiniMax H3】短剧工作流（二采）",
     version: 2,
+    versions: [],
+    createdAt: seededAt,
+    updatedAt: seededAt,
+  },
+  {
+    id: "f10b79e7-2b9a-482f-8928-fa98d0a83baa",
+    name: "MiniMax H3 短剧视频（二采武戏）",
+    description: "MiniMax H3 二采武戏专用工作流，支持最多 9 张参考图、3 路音频参考、提示词、比例、分辨率、3–15 秒时长、Seed 和采样步数；使用 SelfLift H3 二采、H3 Combat、Fight Flow、Motion Repair 与运动速度 LoRA。",
+    category: "默认工作流",
+    type: "video",
+    format: "ui",
+    apiWorkflow: JSON.stringify(minimaxCombatParsed.workflow, null, 2),
+    sourceWorkflow: JSON.stringify(minimaxCombatSourceWorkflow, null, 2),
+    mapping: JSON.stringify(minimaxCombatMapping, null, 2),
+    requiredNodes: nodeTypes(minimaxCombatParsed.workflow),
+    requiredModels: [
+      "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+      "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "minimax_h3_video_vae_fp16.safetensors",
+      "minimax_h3_audio_vae_fp32.safetensors",
+      "minimax_h3_turbo_4步加速_comfyui.safetensors",
+      "H3_Combat_V2.safetensors",
+      "H3_Fight_Flow_V1.safetensors",
+      "Motion_Repair_V2.safetensors",
+      "motion_speed_slider_mmh3_v1.1.safetensors",
+      "h3_upscaler_lms_v0.1.safetensors",
+      "taeh3.safetensors",
+    ],
+    sourceType: "local",
+    sourceRef: "用户提供：【MiniMax H3】短剧工作流（二采武戏）",
+    version: 1,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
