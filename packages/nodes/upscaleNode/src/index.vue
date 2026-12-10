@@ -94,7 +94,7 @@ import {
   getUpscaleWorkflowDefinition,
   type MediaUpscaleMode,
 } from "@solodrama/node-shared/upscaleMedia";
-import { nodeSkeleton, nodeTools, useNode, z, type NodeHandle, type NodeMediaModel, type NodeMediaValue } from "@solodrama/nodes-scaffold/runtime";
+import { nodeSkeleton, nodeTools, useNode, useNodeFfmpeg, z, type BrowserFfmpegCommand, type NodeHandle, type NodeMediaModel, type NodeMediaValue } from "@solodrama/nodes-scaffold/runtime";
 import { showNodeError } from "@solodrama/node-shared/showNodeError";
 import { useNodeGeneration } from "@solodrama/node-shared/useNodeGeneration";
 import { useNodeReferences } from "@solodrama/node-shared/useNodeReferences";
@@ -142,6 +142,7 @@ let generation: Promise<void> | undefined;
 let disposed = false;
 const generationState = useNodeGeneration(outputs, () => controller?.abort(), { ai });
 const { pendingRecovery } = generationState;
+const createFfmpeg = useNodeFfmpeg();
 const source = computed(() => refList.value.find(item => (item.dataType === "IMAGE" || item.dataType === "VIDEO") && item.value && typeof item.value !== "string"));
 const sourceMediaType = computed<"image" | "video" | undefined>(() => source.value?.dataType === "VIDEO" ? "video" : source.value?.dataType === "IMAGE" ? "image" : undefined);
 const sourceValue = computed<NodeMediaValue | undefined>(() => {
@@ -249,9 +250,16 @@ async function startGeneration() {
       : await generationState.generate("video", { ...request, directory }, current.signal);
     current.signal.throwIfAborted();
     if (!result) throw new Error("放大工作流没有返回媒体结果");
+    let resultPath = result.path;
+    if (mediaType === "video" && data.value.mode === "rtx" && "targetWidth" in other && "targetHeight" in other) {
+      const targetWidth = Number(other.targetWidth);
+      const targetHeight = Number(other.targetHeight);
+      if (!Number.isFinite(targetWidth) || !Number.isFinite(targetHeight)) throw new Error("RTX 放大目标尺寸无效");
+      resultPath = await resizeRtxOutput(result.path, targetWidth, targetHeight, current.signal);
+    }
     data.value.outputMediaType = mediaType;
     if (mediaType === "image") outputs.value.image = { dataType: "IMAGE", value: { url: result.path, mimeType: result.mimeType } };
-    else outputs.value.video = { dataType: "VIDEO", value: { url: result.path, mimeType: result.mimeType } };
+    else outputs.value.video = { dataType: "VIDEO", value: { url: resultPath, mimeType: result.mimeType } };
     await nextTick();
     updateNodeInternals();
     ElMessage.success("高清放大完成");
@@ -277,6 +285,30 @@ function ratioLabel(value: number) {
   const target = Number.isFinite(value) && value > 0 ? value : 9 / 16;
   const ratios = [{ ratio: 9 / 16, label: "9:16" }, { ratio: 16 / 9, label: "16:9" }, { ratio: 1, label: "1:1" }, { ratio: 4 / 3, label: "4:3" }, { ratio: 3 / 4, label: "3:4" }];
   return ratios.toSorted((left, right) => Math.abs(Math.log(left.ratio / target)) - Math.abs(Math.log(right.ratio / target)))[0]!.label;
+}
+
+function runFfmpegCommand(command: BrowserFfmpegCommand, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const cancel = () => command.kill();
+  signal.addEventListener("abort", cancel, { once: true });
+  return new Promise<void>((resolve, reject) => {
+    command.on("start", () => { if (signal.aborted) command.kill(); });
+    command.on("error", error => reject(signal.aborted ? signal.reason : error));
+    command.on("end", () => signal.aborted ? reject(signal.reason) : resolve());
+    command.run();
+  }).finally(() => signal.removeEventListener("abort", cancel));
+}
+
+async function resizeRtxOutput(source: string, width: number, height: number, signal: AbortSignal) {
+  const extension = /\.[a-z0-9]+$/i.exec(source)?.[0] ?? ".mp4";
+  const output = `${source.slice(0, -extension.length)}-${width}x${height}-${Date.now()}${extension}`;
+  const ffmpeg = await createFfmpeg(signal);
+  const command = ffmpeg(source);
+  command.videoFilters(`scale=${width}:${height}:flags=lanczos`)
+    .outputOptions("-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx265", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p10le", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart")
+    .output(output);
+  await runFfmpegCommand(command, signal);
+  return output;
 }
 
 nodeTools.register({

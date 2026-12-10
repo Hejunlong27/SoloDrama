@@ -125,8 +125,23 @@ export function getUpscaleRequestConfig(mediaType: "image" | "video", mode: Medi
     return { resolution: numericResolution, ...(mode === "seedvr" ? { maxResolution: Math.max(6000, numericResolution * 2) } : {}) };
   }
   if (mode === "rtx") {
-    const dimensions = targetDimensions(numericResolution, options.aspectRatio);
-    return { outputWidth: dimensions.width, outputHeight: dimensions.height, quality: "ULTRA", crf: 18 };
+    const target = targetDimensions(numericResolution, options.aspectRatio);
+    const sourceWidth = Number(options.sourceWidth);
+    const sourceHeight = Number(options.sourceHeight);
+    if (!Number.isFinite(sourceWidth) || sourceWidth <= 0 || !Number.isFinite(sourceHeight) || sourceHeight <= 0) {
+      throw new Error("无法读取源视频分辨率，请等待视频预览加载完成后再开始 RTX 放大");
+    }
+    // ACT: NVIDIA VFX 只稳定支持 2x/3x/4x；先按原生整数倍放大，完成后在本地精确缩放到目标尺寸。
+    const factor = Math.max(2, Math.min(4, Math.ceil(Math.max(target.width / sourceWidth, target.height / sourceHeight))));
+    const align = (value: number) => Math.max(8, Math.round(value / 8) * 8);
+    return {
+      outputWidth: align(sourceWidth * factor),
+      outputHeight: align(sourceHeight * factor),
+      targetWidth: target.width,
+      targetHeight: target.height,
+      quality: "ULTRA",
+      crf: 18,
+    };
   }
   if (mode === "seedvr") return { resolution: numericResolution, maxResolution: Math.max(6000, numericResolution * 2) };
   const dimensions = targetDimensions(numericResolution, options.aspectRatio);
