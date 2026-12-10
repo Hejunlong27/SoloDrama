@@ -23,6 +23,7 @@ async function getProviderBalance(providerId: string, signal?: AbortSignal) {
 
 type BalanceProvider = { id: string; label: string; supportsBalance?: boolean };
 type BalanceEntry = BalanceSnapshot & { id: string; label: string; configKey: string; loading: boolean; error: string };
+const hiddenBalanceProviderIds = new Set(["solodrama", "solodramaRunningHub", "solodramaRunningHubClosed"]);
 export const providerBalances = ref<BalanceEntry[]>([]);
 const balanceRequests = new Map<string, { entry: BalanceEntry; controller: AbortController; signal: AbortSignal; pending: Promise<void> }>();
 
@@ -79,7 +80,7 @@ export function useProviderBalances() {
     if (multiTenantEnabled.value) { providerBalances.value = []; return; }
     const configs = settings.value.mediaProviderConfigs as Record<string, Record<string, unknown>> | undefined;
     const previousEntries = new Map(providerBalances.value.map(entry => [entry.id, entry]));
-    providerBalances.value = providers.filter(item => item.supportsBalance && item.id !== "solodrama").map(provider => {
+    providerBalances.value = providers.filter(item => item.supportsBalance && !hiddenBalanceProviderIds.has(item.id)).map(provider => {
       const configKey = JSON.stringify(configs?.[provider.id] ?? {});
       const previous = previousEntries.get(provider.id);
       if (previous?.configKey === configKey) {
