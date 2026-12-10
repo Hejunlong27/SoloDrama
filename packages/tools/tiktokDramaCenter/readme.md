@@ -72,7 +72,7 @@
 ## 参考图 2K 前置放大
 
 - 默认工作流：`SeedVR2 参考图 2K 前置放大`（`solodramaComfyHub::3c5f8f42-9d37-4f2c-8b1a-7e6d5c4b3a21`）。
-- 模型：`seedvr2_ema_7b-Q8_0.gguf`、`ema_vae_fp16.safetensors`。
+- 模型：`seedvr2_ema_3b_fp8_e4m3fn.safetensors`、`ema_vae_fp16.safetensors`。
 - 自定义节点：`SeedVR2 Video Upscaler`，固定提交 `912ab4a5da8bb3590c4659f8f19160a7bd88a656`。
 - 角色只生成一张标准四视图：左侧40%脸部特写，右侧60%三等分为正面、侧面、背面全身；不再生成定妆照或基础图。
 - 角色四视图、场景图和道具图都必须经过一次 SeedVR2 放大；不再使用 FFmpeg 普通缩放作为 2K 兜底。
@@ -82,7 +82,7 @@
 ## 画布高清放大
 
 - 图片节点和图片生成节点提供「高清放大」：RTX 图像放大需要 ComfyUI 安装 `SolodramaRtxImageUpscale` 自定义节点与 `nvidia-vfx`；SeedVR2 图像放大复用镜像已有 SeedVR2 模型。
-- 视频节点和视频生成节点提供「高清放大」：RTX VSR 使用 `SolodramaRtxVsr`，SeedVR2 使用镜像已有 7B Q8 + FP16 VAE，Topaz 使用社区 `TopazVideoAI` 节点，要求已安装并登录授权的 Topaz Video，默认 Proteus `prob-4`，支持 1080P/1440P/2160P 目标分辨率和可选 30fps/45fps 补帧。
+- 视频节点和视频生成节点提供「高清放大」：RTX VSR 使用 `SolodramaRtxVsr`，SeedVR2 使用镜像已有 3B FP8 + FP16 VAE，Topaz 使用社区 `TopazVideoAI` 节点，要求已安装并登录授权的 Topaz Video，默认 Proteus `prob-4`，支持 1080P/1440P/2160P 目标分辨率和可选 30fps/45fps 补帧。
 - 所有模式都创建下游节点并保留原节点；Agent 可对图片或视频节点调用 `node:upscaleImage` / `node:upscaleVideo`。
 - 只有在使用社区 `ComfyUI-TopazVideoAI` 本地节点时，才需要已授权的 Topaz Video 和 `prob-4` 模型文件；从 `资源整合包/topaz1.6.1/models/topaz-models` 只复制 `prob-4.json` 及其引用的 `.tz3/.tz` 权重，不要复制整套模型。
 

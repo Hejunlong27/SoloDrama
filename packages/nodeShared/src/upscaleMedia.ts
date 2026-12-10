@@ -37,7 +37,7 @@ const workflowDefinitions: WorkflowDefinitions = {
     seedvr: {
       id: "3c5f8f42-9d37-4f2c-8b1a-7e6d5c4b3a21",
       label: "SeedVR2 图像高清放大",
-      description: "SeedVR2 7B 图像超分，适合角色、场景和道具参考图。",
+      description: "SeedVR2 3B FP8 图像超分，适合角色、场景和道具参考图。",
       namePattern: /seedvr/i,
       resolutions: [{ value: "1080", label: "1080P" }, { value: "1440", label: "1440P" }, { value: "2160", label: "2160P" }, { value: "3840", label: "3840P" }],
     },
@@ -53,7 +53,7 @@ const workflowDefinitions: WorkflowDefinitions = {
     seedvr: {
       id: "b6f1a7d2-8c4e-4a19-9e3b-7d5c0a2f6b84",
       label: "SeedVR2 视频高清放大",
-      description: "SeedVR2 7B 视频超分，适合短剧片段和成片。",
+      description: "SeedVR2 3B FP8 视频超分，适合短剧片段和成片。",
       namePattern: /seedvr.*视频.*放大/i,
       resolutions: [{ value: "1080", label: "1080P" }, { value: "1440", label: "1440P" }, { value: "2160", label: "2160P" }],
     },
