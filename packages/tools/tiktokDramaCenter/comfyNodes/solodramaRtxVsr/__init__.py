@@ -1,4 +1,5 @@
 import hashlib
+import math
 import os
 import shutil
 import subprocess
@@ -75,12 +76,20 @@ class SolodramaRtxVsr:
         capture = cv2.VideoCapture(source)
         if not capture.isOpened():
             raise RuntimeError(f"Cannot decode source video: {source}")
+        source_width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+        source_height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        if source_width <= 0 or source_height <= 0:
+            raise RuntimeError("Cannot read source video dimensions")
+        # ACT: NVIDIA VFX only supports stable 2x/3x/4x scaling; scale the VSR result back to the requested size.
+        scale_factor = max(2, min(4, math.ceil(max(width / source_width, height / source_height))))
+        vsr_width = max(8, int(round(source_width * scale_factor / 8)) * 8)
+        vsr_height = max(8, int(round(source_height * scale_factor / 8)) * 8)
         source_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         progress = ProgressBar(max(1, source_frames))
 
         output_dir = folder_paths.get_output_directory()
         full_output_folder, filename, counter, subfolder, _ = folder_paths.get_save_image_path(filename_prefix, output_dir)
-        output_name = f"{filename}_{counter:05}-rtxvsr-1080p.mp4"
+        output_name = f"{filename}_{counter:05}-rtxvsr-{min(width, height)}p.mp4"
         output_path = os.path.join(full_output_folder, output_name)
         video_only_path = os.path.join(full_output_folder, f".{filename}_{counter:05}-rtxvsr-video.mp4")
 
@@ -88,7 +97,8 @@ class SolodramaRtxVsr:
         encoder = subprocess.Popen(
             [
                 ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-                "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(fps), "-i", "pipe:0",
+                "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{vsr_width}x{vsr_height}", "-r", str(fps), "-i", "pipe:0",
+                "-vf", f"scale={width}:{height}:flags=lanczos",
                 "-an", "-c:v", "libx265", "-preset", "medium", "-crf", str(crf), "-pix_fmt", "yuv420p10le",
                 "-movflags", "+faststart", video_only_path,
             ],
@@ -98,8 +108,8 @@ class SolodramaRtxVsr:
 
         quality_level = getattr(nvvfx.VideoSuperRes.QualityLevel, quality, nvvfx.VideoSuperRes.QualityLevel.ULTRA)
         vsr = nvvfx.VideoSuperRes(quality_level)
-        vsr.output_width = width
-        vsr.output_height = height
+        vsr.output_width = vsr_width
+        vsr.output_height = vsr_height
         vsr.load()
 
         try:
