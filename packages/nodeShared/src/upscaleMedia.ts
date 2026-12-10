@@ -12,6 +12,7 @@ export type MediaUpscaleRequest = {
   sourceHeight?: number;
   interpolation?: boolean;
   interpolationFps?: number;
+  fps?: number;
 };
 export type UpscaleRequestOptions = {
   aspectRatio?: number;
@@ -19,6 +20,7 @@ export type UpscaleRequestOptions = {
   sourceHeight?: number;
   interpolation?: boolean;
   interpolationFps?: number;
+  fps?: number;
 };
 export type UpscaleResolutionOption = { value: string; label: string };
 export type UpscaleModeOption = { value: MediaUpscaleMode; label: string; description: string; resolutions: UpscaleResolutionOption[] };
@@ -139,6 +141,7 @@ export function getUpscaleRequestConfig(mediaType: "image" | "video", mode: Medi
       outputHeight: align(sourceHeight * factor),
       targetWidth: target.width,
       targetHeight: target.height,
+      ...(Number.isFinite(Number(options.fps)) && Number(options.fps) > 0 ? { fps: Number(options.fps) } : {}),
       quality: "ULTRA",
       crf: 18,
     };

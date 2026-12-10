@@ -229,12 +229,16 @@ async function startGeneration() {
   const choice = findUpscaleWorkflowModel(models.value, mediaType, definition);
   if (!choice) throw new Error(`未找到「${definition.label}」ComfyUI 工作流，请先启用对应实例并同步默认工作流`);
   const current = controller = new AbortController();
+  const sourceFps = mediaType === "video" && data.value.mode === "rtx"
+    ? await probeVideoFps(sourceValue.value.url, current.signal)
+    : undefined;
   const other = getUpscaleRequestConfig(mediaType, data.value.mode, data.value.resolution, {
     aspectRatio: aspectRatio.value,
     sourceWidth: sourceWidth.value,
     sourceHeight: sourceHeight.value,
     interpolation: data.value.interpolation,
     interpolationFps: data.value.interpolationFps,
+    fps: sourceFps,
   });
   const requestBase = { providerId: choice.providerId, modelId: choice.modelId, prompt: "高清放大", outputDirectory: `assets/${id}`, other };
   generating.value = true;
@@ -309,6 +313,24 @@ async function resizeRtxOutput(source: string, width: number, height: number, si
     .output(output);
   await runFfmpegCommand(command, signal);
   return output;
+}
+
+async function probeVideoFps(source: string, signal: AbortSignal) {
+  const ffmpeg = await createFfmpeg(signal);
+  const command = ffmpeg(source);
+  const cancel = () => command.kill();
+  signal.addEventListener("abort", cancel, { once: true });
+  return new Promise<number>((resolve, reject) => {
+    command.ffprobe((error, data) => {
+      if (error) return reject(error);
+      const stream = data.streams.find(item => item.codec_type === "video" && !item.disposition?.attached_pic);
+      const rate = stream?.avg_frame_rate || stream?.r_frame_rate || "";
+      const [numerator, denominator] = rate.split("/").map(Number);
+      const fps = denominator ? numerator / denominator : Number(rate);
+      if (!Number.isFinite(fps) || fps <= 0) return reject(new Error("无法读取源视频帧率"));
+      resolve(fps);
+    });
+  }).finally(() => signal.removeEventListener("abort", cancel));
 }
 
 nodeTools.register({
