@@ -588,7 +588,7 @@ nodeTools.register({
 
 nodeTools.register({
   name: "upscaleVideo",
-  description: "创建下游视频放大节点并启动任务；mode 可选 rtx、seedvr、topaz，resolution 填写 1080/1440/2160 目标短边；Topaz 可设置 interpolation 和 interpolationMultiplier（2/4）；原视频节点保持不变",
+  description: "创建下游视频放大节点并启动任务；mode 可选 rtx、seedvr、topaz，resolution 填写 1080/1440/2160 目标短边；Topaz 可设置 interpolation 和 interpolationFps（30/45）；原视频节点保持不变",
   parameters: z.strictObject({
     mode: z.enum(["rtx", "seedvr", "topaz"]),
     resolution: z.union([z.string().min(1), z.number().finite().positive()]),
@@ -597,7 +597,7 @@ nodeTools.register({
     sourceWidth: z.number().finite().positive().optional(),
     sourceHeight: z.number().finite().positive().optional(),
     interpolation: z.boolean().optional(),
-    interpolationMultiplier: z.union([z.literal(2), z.literal(4)]).optional(),
+    interpolationFps: z.union([z.literal(30), z.literal(45)]).optional(),
   }),
   execute(args, { signal }) {
     return upscale.create({

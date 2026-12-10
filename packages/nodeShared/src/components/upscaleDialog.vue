@@ -35,10 +35,10 @@
           <el-switch v-model="selectedInterpolation" :disabled="processing" aria-label="Topaz 补帧" />
         </label>
         <label v-if="selectedInterpolation" class="field">
-          <span>补帧倍率</span>
-          <el-select v-model="selectedInterpolationMultiplier" :disabled="processing" aria-label="补帧倍率">
-            <el-option label="2x" :value="2" />
-            <el-option label="4x" :value="4" />
+          <span>目标帧率</span>
+          <el-select v-model="selectedInterpolationFps" :disabled="processing" aria-label="目标帧率">
+            <el-option label="30 fps" :value="30" />
+            <el-option label="45 fps" :value="45" />
           </el-select>
         </label>
       </div>
@@ -78,7 +78,7 @@ const visible = ref(false);
 const selectedMode = ref<MediaUpscaleMode>("rtx");
 const selectedResolution = ref("");
 const selectedInterpolation = ref(false);
-const selectedInterpolationMultiplier = ref(2);
+const selectedInterpolationFps = ref(30);
 const outputLabel = ref("");
 const processing = ref(false);
 const modeOptions = computed(() => getUpscaleModeOptions(props.mediaType));
@@ -107,7 +107,7 @@ function open() {
   selectedMode.value = "rtx";
   selectedResolution.value = resolutionOptions.value[0]?.value ?? "";
   selectedInterpolation.value = false;
-  selectedInterpolationMultiplier.value = 2;
+  selectedInterpolationFps.value = 30;
   outputLabel.value = defaultLabel();
   visible.value = true;
 }
@@ -125,7 +125,7 @@ async function submit() {
       sourceWidth: props.sourceWidth,
       sourceHeight: props.sourceHeight,
       interpolation: selectedMode.value === "topaz" && selectedInterpolation.value,
-      interpolationMultiplier: selectedInterpolationMultiplier.value,
+      interpolationFps: selectedInterpolationFps.value,
     }, current.signal);
     ElMessage.success("已创建放大节点并提交任务");
     visible.value = false;
