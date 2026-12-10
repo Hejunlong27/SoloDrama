@@ -11,14 +11,14 @@ export type MediaUpscaleRequest = {
   sourceWidth?: number;
   sourceHeight?: number;
   interpolation?: boolean;
-  interpolationMultiplier?: number;
+  interpolationFps?: number;
 };
 export type UpscaleRequestOptions = {
   aspectRatio?: number;
   sourceWidth?: number;
   sourceHeight?: number;
   interpolation?: boolean;
-  interpolationMultiplier?: number;
+  interpolationFps?: number;
 };
 export type UpscaleResolutionOption = { value: string; label: string };
 export type UpscaleModeOption = { value: MediaUpscaleMode; label: string; description: string; resolutions: UpscaleResolutionOption[] };
@@ -131,15 +131,15 @@ export function getUpscaleRequestConfig(mediaType: "image" | "video", mode: Medi
   if (mode === "seedvr") return { resolution: numericResolution, maxResolution: Math.max(6000, numericResolution * 2) };
   const dimensions = targetDimensions(numericResolution, options.aspectRatio);
   const interpolation = options.interpolation === true;
-  const interpolationMultiplier = Number.isFinite(Number(options.interpolationMultiplier)) && Number(options.interpolationMultiplier) > 0 ? Number(options.interpolationMultiplier) : 2;
+  const interpolationFps = Number(options.interpolationFps) === 45 ? 45 : 30;
   return {
     upscaleFactor: topazUpscaleFactor(numericResolution, options.sourceWidth, options.sourceHeight),
     upscaleModel: "prob-4",
     outputWidth: dimensions.width,
     outputHeight: dimensions.height,
     enableInterpolation: interpolation,
-    interpolationMultiplier,
-    frameRateMultiplier: interpolation ? interpolationMultiplier : 1,
+    interpolationFps,
+    targetFrameRate: interpolation ? interpolationFps : 0,
     interpolationModel: "apo-8",
   };
 }
@@ -167,7 +167,7 @@ export function useMediaUpscale(mediaType: "image" | "video", source: Readonly<R
     const sourceLabel = String(node.data.label || (mediaType === "video" ? "视频" : "图片"));
     const label = request.label?.trim() || `${sourceLabel} · ${definition.label} ${resolutionLabel}`;
     const interpolation = request.mode === "topaz" && request.interpolation === true;
-    const interpolationMultiplier = Number(request.interpolationMultiplier) === 4 ? 4 : 2;
+    const interpolationFps = Number(request.interpolationFps) === 45 ? 45 : 30;
     const width = 340;
     const height = 360;
     const x = node.computedPosition.x + (node.dimensions.width || 320) + 96;
@@ -193,7 +193,7 @@ export function useMediaUpscale(mediaType: "image" | "video", source: Readonly<R
           outputMediaType: mediaType,
           sourceMediaType: mediaType,
           interpolation,
-          interpolationMultiplier,
+          interpolationFps,
           sourcePixelWidth: request.sourceWidth,
           sourcePixelHeight: request.sourceHeight,
         },
@@ -203,10 +203,10 @@ export function useMediaUpscale(mediaType: "image" | "video", source: Readonly<R
     });
     signal?.throwIfAborted();
     const tools = getNodeTools();
-    await tools.call({ nodeId: targetId, name: "node:setConfig", args: { mode: request.mode, resolution, interpolation, interpolationMultiplier } }, signal);
+    await tools.call({ nodeId: targetId, name: "node:setConfig", args: { mode: request.mode, resolution, interpolation, interpolationFps } }, signal);
     const generation = await tools.call({ nodeId: targetId, name: "node:generateUpscale", args: {} }, signal);
     await flow.fitView({ nodes: [targetId], padding: 0.4, maxZoom: 1, duration: 200 }).catch(() => false);
-    return { nodeId: targetId, edgeId, mode: request.mode, resolution, interpolation, interpolationMultiplier, generation };
+    return { nodeId: targetId, edgeId, mode: request.mode, resolution, interpolation, interpolationFps, generation };
   }
 
   return { create, modes: getUpscaleModeOptions(mediaType) };

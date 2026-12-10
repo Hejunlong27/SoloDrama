@@ -68,14 +68,14 @@
             <el-switch v-model="data.interpolation" :disabled="generating" aria-label="Topaz 补帧" />
           </label>
           <label v-if="data.interpolation">
-            <span>补帧倍率</span>
-            <el-select v-model="data.interpolationMultiplier" :disabled="generating" aria-label="补帧倍率">
-              <el-option label="2x" :value="2" />
-              <el-option label="4x" :value="4" />
+            <span>目标帧率</span>
+            <el-select v-model="data.interpolationFps" :disabled="generating" aria-label="目标帧率">
+              <el-option label="30 fps" :value="30" />
+              <el-option label="45 fps" :value="45" />
             </el-select>
           </label>
         </div>
-        <p v-if="sourceMediaType === 'video' && data.mode === 'topaz'" class="modeHint">Topaz 需要目标 ComfyUI 安装社区 TopazVideoAI 节点，并使用已授权的 Topaz Video；补帧会同步修正输出帧率。</p>
+        <p v-if="sourceMediaType === 'video' && data.mode === 'topaz'" class="modeHint">Topaz 需要目标 ComfyUI 安装社区 TopazVideoAI 节点，并使用已授权的 Topaz Video；补帧会按源视频帧率自动计算，并输出到目标帧率。</p>
         <p v-if="!sourceMediaType" class="modeHint">当前节点还没有可放大的输入素材。</p>
       </el-card>
     </template>
@@ -113,7 +113,7 @@ type UpscaleData = {
   mode: MediaUpscaleMode;
   resolution: string;
   interpolation?: boolean;
-  interpolationMultiplier?: number;
+  interpolationFps?: number;
   sourcePixelWidth?: number;
   sourcePixelHeight?: number;
   outputMediaType?: "image" | "video";
@@ -127,7 +127,7 @@ const data = computed(() => node.data as UpscaleData);
 data.value.mode ??= "rtx";
 data.value.resolution ??= "1080";
 data.value.interpolation ??= false;
-data.value.interpolationMultiplier ??= 2;
+data.value.interpolationFps ??= 30;
 const { refList } = useNodeReferences("in");
 const models = shallowRef<NodeMediaModel[]>([]);
 const modelsLoading = ref(false);
@@ -233,7 +233,7 @@ async function startGeneration() {
     sourceWidth: sourceWidth.value,
     sourceHeight: sourceHeight.value,
     interpolation: data.value.interpolation,
-    interpolationMultiplier: data.value.interpolationMultiplier,
+    interpolationFps: data.value.interpolationFps,
   });
   const requestBase = { providerId: choice.providerId, modelId: choice.modelId, prompt: "高清放大", outputDirectory: `assets/${id}`, other };
   generating.value = true;
@@ -291,7 +291,7 @@ nodeTools.register({
         mode: data.value.mode,
         resolution: data.value.resolution,
         interpolation: data.value.interpolation === true,
-        interpolationMultiplier: data.value.interpolationMultiplier ?? 2,
+        interpolationFps: data.value.interpolationFps === 45 ? 45 : 30,
       },
       modes: modeOptions.value,
       resolutions: resolutionOptions.value,
@@ -308,7 +308,7 @@ nodeTools.register({
     mode: z.enum(["rtx", "seedvr", "topaz"]).optional(),
     resolution: z.string().min(1).optional(),
     interpolation: z.boolean().optional(),
-    interpolationMultiplier: z.union([z.literal(2), z.literal(4)]).optional(),
+    interpolationFps: z.union([z.literal(30), z.literal(45)]).optional(),
   }),
   execute(args) {
     if (!sourceMediaType.value) throw new Error("当前节点没有可放大的输入");
@@ -319,9 +319,9 @@ nodeTools.register({
     data.value.mode = mode;
     data.value.resolution = resolution;
     if (args.interpolation !== undefined) data.value.interpolation = args.interpolation;
-    if (args.interpolationMultiplier !== undefined) data.value.interpolationMultiplier = args.interpolationMultiplier;
+    if (args.interpolationFps !== undefined) data.value.interpolationFps = args.interpolationFps;
     if (mode !== "topaz") data.value.interpolation = false;
-    return { mode, resolution, interpolation: data.value.interpolation === true, interpolationMultiplier: data.value.interpolationMultiplier ?? 2 };
+    return { mode, resolution, interpolation: data.value.interpolation === true, interpolationFps: data.value.interpolationFps === 45 ? 45 : 30 };
   },
 });
 nodeTools.register({

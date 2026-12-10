@@ -140,7 +140,7 @@ metadata:
 当用户要求放大图片或视频时，不要新建一个空白普通节点再手工拼接。对图片节点或图片生成节点，先用 `getNodeTools` 查询并调用 `node:upscaleImage`；对视频节点或视频生成节点，查询并调用 `node:upscaleVideo`。这两个函数会创建带原素材连线的下游生成节点并立即启动任务，原节点不会被覆盖。
 
 - `node:upscaleImage`：`mode` 为 `rtx` 或 `seedvr`，`resolution` 为目标短边：`1080`、`1440`、`2160` 或 `3840`。
-- `node:upscaleVideo`：`mode` 为 `rtx`、`seedvr` 或 `topaz`；`resolution` 统一使用 `1080`、`1440` 或 `2160` 目标短边。Topaz 可额外传 `interpolation: true` 开启补帧，并通过 `interpolationMultiplier` 选择 `2` 或 `4` 倍。
+- `node:upscaleVideo`：`mode` 为 `rtx`、`seedvr` 或 `topaz`；`resolution` 统一使用 `1080`、`1440` 或 `2160` 目标短边。Topaz 可额外传 `interpolation: true` 开启补帧，并通过 `interpolationFps` 选择 `30` 或 `45` 目标帧率。
 - 新建后回读目标节点与入边，并用目标节点的 `getGenerationStatus` 查询任务；不要把创建成功误报为放大完成。
 - RTX 图像依赖 ComfyUI 的 `SolodramaRtxImageUpscale` 与 `nvidia-vfx`；Topaz 使用社区 `TopazVideoAI` 节点，要求本机已安装并登录授权的 Topaz Video。工作流兼容性不足时明确报告缺失节点，不要用普通缩放冒充硬件放大。
 
