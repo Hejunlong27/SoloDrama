@@ -1,4 +1,4 @@
-const minimaxVideoSourceWorkflow: Record<string, unknown> = {
+const minimaxSourceWorkflow = {
   "id": "e3f2b845-8f2c-4b5a-9caf-eac1029d3e7e",
   "revision": 0,
   "last_node_id": 295,
@@ -209,11 +209,11 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         }
       },
       "widgets_values": [
-        231729625627332,
+        430302128465101,
         "randomize"
       ],
       "widgets_values_named": {
-        "noise_seed": 231729625627332,
+        "noise_seed": 430302128465101,
         "control_after_generate": "randomize"
       },
       "color": "#2a363b",
@@ -857,7 +857,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
       ],
       "size": [
         410,
-        484
+        524
       ],
       "flags": {
         "disabled": false
@@ -916,6 +916,18 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         {
           "label": "ref_video_audios.ref_video_audio_0",
           "name": "ref_video_audios.ref_video_audio_0",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "ref_video_audios.ref_video_audio_1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "ref_video_audios.ref_video_audio_2",
           "shape": 7,
           "type": "AUDIO",
           "link": null
@@ -1012,21 +1024,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
           "name": "ref_images.ref_image_6",
           "shape": 7,
           "type": "IMAGE",
-          "link": 481
-        },
-        {
-          "label": "ref_image_7",
-          "name": "ref_images.ref_image_7",
-          "shape": 7,
-          "type": "IMAGE",
-          "link": 482
-        },
-        {
-          "label": "ref_image_8",
-          "name": "ref_images.ref_image_8",
-          "shape": 7,
-          "type": "IMAGE",
-          "link": 483
+          "link": null
         }
       ],
       "outputs": [
@@ -1629,11 +1627,11 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         }
       },
       "widgets_values": [
-        "minimax_h3_ref2va_int8_convrot.safetensors",
+        "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
         "default"
       ],
       "widgets_values_named": {
-        "unet_name": "minimax_h3_ref2va_int8_convrot.safetensors",
+        "unet_name": "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
         "weight_dtype": "default"
       },
       "color": "#233",
@@ -1654,7 +1652,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         "disabled": false
       },
       "order": 5,
-      "mode": 0,
+      "mode": 4,
       "inputs": [
         {
           "label": "图6",
@@ -1724,8 +1722,8 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         6006.46938644226
       ],
       "size": [
-        300,
-        512
+        270.0498225136391,
+        401.72889198203484
       ],
       "flags": {
         "disabled": false
@@ -1909,7 +1907,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         "disabled": false
       },
       "order": 7,
-      "mode": 0,
+      "mode": 4,
       "inputs": [
         {
           "label": "图5",
@@ -2035,14 +2033,14 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
           "widget_ue_connectable": {},
           "input_ue_unconnectable": {}
         },
-        "guhaiImageValue": "__chenyu_studio_input/asset_066fe6212ebe6e7d2897ced8b78a842b/CH-01b.jpg"
+        "guhaiImageValue": "jimeng-2026-11-27-7188-切换宫殿正面的拍摄视角。.png"
       },
       "widgets_values": [
-        "__chenyu_studio_input/asset_066fe6212ebe6e7d2897ced8b78a842b/CH-01b.jpg",
+        "jimeng-2026-11-27-7188-切换宫殿正面的拍摄视角。.png",
         "image"
       ],
       "widgets_values_named": {
-        "image": "__chenyu_studio_input/asset_066fe6212ebe6e7d2897ced8b78a842b/CH-01b.jpg",
+        "image": "jimeng-2026-11-27-7188-切换宫殿正面的拍摄视角。.png",
         "upload": "image"
       },
       "color": "#432",
@@ -2112,14 +2110,14 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
           "widget_ue_connectable": {},
           "input_ue_unconnectable": {}
         },
-        "guhaiImageValue": "__chenyu_studio_input/asset_d35aab0b0196ecd97193cce0a0eb397f/CH-01b.jpg"
+        "guhaiImageValue": "KOOKAIGC-MinimaxH3-_00001_zniph_1796045629.jpg"
       },
       "widgets_values": [
-        "__chenyu_studio_input/asset_d35aab0b0196ecd97193cce0a0eb397f/CH-01b.jpg",
+        "KOOKAIGC-MinimaxH3-_00001_zniph_1796045629.jpg",
         "image"
       ],
       "widgets_values_named": {
-        "image": "__chenyu_studio_input/asset_d35aab0b0196ecd97193cce0a0eb397f/CH-01b.jpg",
+        "image": "KOOKAIGC-MinimaxH3-_00001_zniph_1796045629.jpg",
         "upload": "image"
       },
       "color": "#432",
@@ -2140,7 +2138,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         "disabled": false
       },
       "order": 10,
-      "mode": 0,
+      "mode": 4,
       "inputs": [
         {
           "label": "图4",
@@ -2266,14 +2264,14 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
           "widget_ue_connectable": {},
           "input_ue_unconnectable": {}
         },
-        "guhaiImageValue": "__chenyu_studio_input/asset_267d324d817166eb94df04bd9d9ca346/CH-01b.jpg"
+        "guhaiImageValue": "jimeng-2026-10-31-6206-Cinematic full-body portrait photograph ....png"
       },
       "widgets_values": [
-        "__chenyu_studio_input/asset_267d324d817166eb94df04bd9d9ca346/CH-01b.jpg",
+        "jimeng-2026-10-31-6206-Cinematic full-body portrait photograph ....png",
         "image"
       ],
       "widgets_values_named": {
-        "image": "__chenyu_studio_input/asset_267d324d817166eb94df04bd9d9ca346/CH-01b.jpg",
+        "image": "jimeng-2026-10-31-6206-Cinematic full-body portrait photograph ....png",
         "upload": "image"
       },
       "color": "#432",
@@ -2330,10 +2328,10 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         }
       },
       "widgets_values": [
-        "subject_definitions:\n<Subject 1> is the industrial paper shredder in <Picture 1>: a matte dark-grey metal housing with chipped paint at the corners, a long narrow feed slot with interlocking steel teeth, and a half-open pull-out waste bin below.\n<Subject 2> is the black pebbled-leather jacket being destroyed, whose leather texture and stand collar come from <Picture 2>.\n<Picture 1> is the first frame of [Shot 1], a vertical 9:16 frame with the shredder filling the lower half and flying debris filling the upper half.\n\nsummary:\n[keyframe completion + reference generation] The target video is a single vertical shot of <Subject 2> being eaten by <Subject 1>, beginning exactly from <Picture 1>. The leather is chewed and torn into strips while black scraps and orange sparks spray upward into the empty upper half of the frame.\n\nretention_analysis:\n<Picture 1> ([Shot 1] first frame): fully_preserved - the shredder's position, the feed slot, the camera height and the vertical framing are kept; only the leather and debris are animated.\n<Subject 1> (appears in [Shot 1]): fully_preserved - same housing color, paint chips, teeth and bin as in <Picture 1>.\n<Subject 2> (appears in [Shot 1]): partially_preserved - the leather grain and collar are kept, but the garment is progressively shredded into strips.\n\ndetailed_description:\nThe target video is a 2D American weird-comedy cartoon: bold dark-brown outlines of even weight, large flat color fills with a single hard-edged shadow layer, a warm earthy palette of khaki, ochre and burnt sienna with toxic green as the only glow color, no gradients, no airbrush, no 3D render, no photoreal texture, no text or lettering anywhere in frame.\n[Shot 1] The vertical frame opens exactly on <Picture 1>: <Subject 1> sits low in the frame with its feed slot facing slightly upward toward the lens, and a crumpled mass of <Subject 2> is already jammed between the teeth. The camera pushes in slowly and slightly downward, tightening on the slot until the teeth fill the lower third. The steel teeth grind and rotate; the leather stretches, whitens at the fold, then tears into long ragged strips that curl back over the housing. Small black scraps and bright orange sparks fly up and out of the top of the frame, drifting and tumbling rather than streaking. The green under-glow that leaks from the slot pulses once, brighter, then stutters. On the last beat the teeth seize mid-turn, the leather stops moving, and everything in the frame goes still.\noverall_soundscape: A continuous mechanical roar with metal grinding and leather tearing, layered with small sharp spark crackles. At the end the roar cuts out abruptly into a low electrical hum and a single metallic creak.\nnon_diegetic_music: None. The shot carries only diegetic machine sound."
+        "subject_definitions:\n<Picture 1>: The first reference image establishing the grand traditional Chinese palace terrace above a golden sea of clouds at sunset, featuring carved white marble balustrades, stone stairs, and sweeping eaves.\n<Subject 1>: A cold, sharp-featured silver-white-haired swordsman wearing an intricate silver-white brocade high-collar robe with lace trim, wielding a double-edged Jian sword with an ornate hilt, defined by the second reference image.\n<Subject 2>: A poised black-haired East Asian woman wearing flowing pale lavender-grey silk hanfu with silver embroidery, a dark burgundy sash, silver hairpins, and dangling earrings, defined by the third reference image.\n\nsummary:\n[reference generation] A cinematic wuxia duel on the sunset cloud-sea terrace of <Picture 1>. <Subject 1> launches a rapid sword thrust across the marble courtyard, while <Subject 2> evades with flowing silk sleeves and counters in a graceful yet lethal close-quarters clash along the cliffside balustrade.\n\nretention_analysis:\n<Picture 1> (guides [Shot 1], [Shot 2], [Shot 3]): partially_preserved - Retain the grand palace architecture, white marble terrace, carved balustrades, and golden sunset cloud sea backdrop.\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - Maintain the silver-white windblown hair, piercing gaze, silver-embroidered white robe, and ornate sword design.\n<Subject 2> (appears in [Shot 1], [Shot 3]): fully_preserved - Preserve her long black hair, silver hair ornament, earrings, flowing lavender-grey hanfu, and dark burgundy waist sash.\n\ndetailed_description:\nCinematic Eastern wuxia film style, golden hour backlighting, natural cloth physics, and dynamic camera choreography.\n\n[Shot 1] Wide establishing tracking shot on the white marble terrace of <Picture 1> overlooking the golden sea of clouds. <Subject 1> stands near the palace steps on the left, while <Subject 2> stands beside the carved marble balustrade on the right. <Subject 1> suddenly dashes forward in a blur of white silk, lunging low with a straight sword thrust aimed at <Subject 2>.\n\n[Shot 2] At 00:03.500, fast medium close-up tracking <Subject 1>'s intense eyes and silver hair whipping in the wind as the gleaming blade slashes diagonally across the frame, sending golden dust motes and drifting cloud mist swirling in its wake.\n\n[Shot 3] At 00:06.500, dynamic low-angle arc shot near the cliffside balustrade. <Subject 2> pivots backward, whipping her long lavender-grey silk sleeve to deflect <Subject 1>'s blade with a sharp snap of fabric. She spins gracefully onto the marble railing, kicking off mid-air as <Subject 1> swings upward; her billowing sleeve wraps around the sword hilt, locking both fighters in a dramatic silhouette against the blazing sunset and parting clouds.\n\noverall_soundscape:\nHigh-altitude wind sweeping across the palace terrace, crisp footsteps on marble stone, the sharp metallic ring of a drawn sword slicing the air, explosive snaps of heavy silk sleeves, and muffled echoes through the cloud sea.\n\nnon_diegetic_music:\nDramatic traditional Chinese wuxia score featuring tense guzheng plucks and deep taiko percussion accelerating into soaring erhu and orchestral strings at the mid-air clash."
       ],
       "widgets_values_named": {
-        "value": "subject_definitions:\n<Subject 1> is the industrial paper shredder in <Picture 1>: a matte dark-grey metal housing with chipped paint at the corners, a long narrow feed slot with interlocking steel teeth, and a half-open pull-out waste bin below.\n<Subject 2> is the black pebbled-leather jacket being destroyed, whose leather texture and stand collar come from <Picture 2>.\n<Picture 1> is the first frame of [Shot 1], a vertical 9:16 frame with the shredder filling the lower half and flying debris filling the upper half.\n\nsummary:\n[keyframe completion + reference generation] The target video is a single vertical shot of <Subject 2> being eaten by <Subject 1>, beginning exactly from <Picture 1>. The leather is chewed and torn into strips while black scraps and orange sparks spray upward into the empty upper half of the frame.\n\nretention_analysis:\n<Picture 1> ([Shot 1] first frame): fully_preserved - the shredder's position, the feed slot, the camera height and the vertical framing are kept; only the leather and debris are animated.\n<Subject 1> (appears in [Shot 1]): fully_preserved - same housing color, paint chips, teeth and bin as in <Picture 1>.\n<Subject 2> (appears in [Shot 1]): partially_preserved - the leather grain and collar are kept, but the garment is progressively shredded into strips.\n\ndetailed_description:\nThe target video is a 2D American weird-comedy cartoon: bold dark-brown outlines of even weight, large flat color fills with a single hard-edged shadow layer, a warm earthy palette of khaki, ochre and burnt sienna with toxic green as the only glow color, no gradients, no airbrush, no 3D render, no photoreal texture, no text or lettering anywhere in frame.\n[Shot 1] The vertical frame opens exactly on <Picture 1>: <Subject 1> sits low in the frame with its feed slot facing slightly upward toward the lens, and a crumpled mass of <Subject 2> is already jammed between the teeth. The camera pushes in slowly and slightly downward, tightening on the slot until the teeth fill the lower third. The steel teeth grind and rotate; the leather stretches, whitens at the fold, then tears into long ragged strips that curl back over the housing. Small black scraps and bright orange sparks fly up and out of the top of the frame, drifting and tumbling rather than streaking. The green under-glow that leaks from the slot pulses once, brighter, then stutters. On the last beat the teeth seize mid-turn, the leather stops moving, and everything in the frame goes still.\noverall_soundscape: A continuous mechanical roar with metal grinding and leather tearing, layered with small sharp spark crackles. At the end the roar cuts out abruptly into a low electrical hum and a single metallic creak.\nnon_diegetic_music: None. The shot carries only diegetic machine sound."
+        "value": "subject_definitions:\n<Picture 1>: The first reference image establishing the grand traditional Chinese palace terrace above a golden sea of clouds at sunset, featuring carved white marble balustrades, stone stairs, and sweeping eaves.\n<Subject 1>: A cold, sharp-featured silver-white-haired swordsman wearing an intricate silver-white brocade high-collar robe with lace trim, wielding a double-edged Jian sword with an ornate hilt, defined by the second reference image.\n<Subject 2>: A poised black-haired East Asian woman wearing flowing pale lavender-grey silk hanfu with silver embroidery, a dark burgundy sash, silver hairpins, and dangling earrings, defined by the third reference image.\n\nsummary:\n[reference generation] A cinematic wuxia duel on the sunset cloud-sea terrace of <Picture 1>. <Subject 1> launches a rapid sword thrust across the marble courtyard, while <Subject 2> evades with flowing silk sleeves and counters in a graceful yet lethal close-quarters clash along the cliffside balustrade.\n\nretention_analysis:\n<Picture 1> (guides [Shot 1], [Shot 2], [Shot 3]): partially_preserved - Retain the grand palace architecture, white marble terrace, carved balustrades, and golden sunset cloud sea backdrop.\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - Maintain the silver-white windblown hair, piercing gaze, silver-embroidered white robe, and ornate sword design.\n<Subject 2> (appears in [Shot 1], [Shot 3]): fully_preserved - Preserve her long black hair, silver hair ornament, earrings, flowing lavender-grey hanfu, and dark burgundy waist sash.\n\ndetailed_description:\nCinematic Eastern wuxia film style, golden hour backlighting, natural cloth physics, and dynamic camera choreography.\n\n[Shot 1] Wide establishing tracking shot on the white marble terrace of <Picture 1> overlooking the golden sea of clouds. <Subject 1> stands near the palace steps on the left, while <Subject 2> stands beside the carved marble balustrade on the right. <Subject 1> suddenly dashes forward in a blur of white silk, lunging low with a straight sword thrust aimed at <Subject 2>.\n\n[Shot 2] At 00:03.500, fast medium close-up tracking <Subject 1>'s intense eyes and silver hair whipping in the wind as the gleaming blade slashes diagonally across the frame, sending golden dust motes and drifting cloud mist swirling in its wake.\n\n[Shot 3] At 00:06.500, dynamic low-angle arc shot near the cliffside balustrade. <Subject 2> pivots backward, whipping her long lavender-grey silk sleeve to deflect <Subject 1>'s blade with a sharp snap of fabric. She spins gracefully onto the marble railing, kicking off mid-air as <Subject 1> swings upward; her billowing sleeve wraps around the sword hilt, locking both fighters in a dramatic silhouette against the blazing sunset and parting clouds.\n\noverall_soundscape:\nHigh-altitude wind sweeping across the palace terrace, crisp footsteps on marble stone, the sharp metallic ring of a drawn sword slicing the air, explosive snaps of heavy silk sleeves, and muffled echoes through the cloud sea.\n\nnon_diegetic_music:\nDramatic traditional Chinese wuxia score featuring tense guzheng plucks and deep taiko percussion accelerating into soaring erhu and orchestral strings at the mid-air clash."
       },
       "color": "#232",
       "bgcolor": "#353"
@@ -2353,7 +2351,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         "disabled": false
       },
       "order": 13,
-      "mode": 0,
+      "mode": 4,
       "inputs": [
         {
           "label": "图9",
@@ -2428,7 +2426,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         "disabled": false
       },
       "order": 14,
-      "mode": 0,
+      "mode": 4,
       "inputs": [
         {
           "label": "图8",
@@ -2503,7 +2501,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         "disabled": false
       },
       "order": 15,
-      "mode": 0,
+      "mode": 4,
       "inputs": [
         {
           "label": "图7",
@@ -2614,10 +2612,10 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         }
       },
       "widgets_values": [
-        5
+        12
       ],
       "widgets_values_named": {
-        "value": 5
+        "value": 12
       },
       "color": "#232",
       "bgcolor": "#353"
@@ -2626,8 +2624,8 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
       "id": 163,
       "type": "INTConstant",
       "pos": [
-        -1766.5957078329511,
-        5872.231397784663
+        -1766.5957078329513,
+        5875.94422970446
       ],
       "size": [
         265.0000305175781,
@@ -2668,10 +2666,10 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         }
       },
       "widgets_values": [
-        15
+        8
       ],
       "widgets_values_named": {
-        "value": 15
+        "value": 8
       },
       "color": "#232",
       "bgcolor": "#353"
@@ -2824,13 +2822,13 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         }
       },
       "widgets_values": [
-        "9:16 (Portrait Widescreen)",
-        0.8,
+        "16:9 (Widescreen)",
+        1,
         32
       ],
       "widgets_values_named": {
-        "aspect_ratio": "9:16 (Portrait Widescreen)",
-        "megapixels": 0.8,
+        "aspect_ratio": "16:9 (Widescreen)",
+        "megapixels": 1,
         "multiple": 32
       },
       "color": "#232",
@@ -2901,11 +2899,11 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         }
       },
       "widgets_values": [
-        "minimax_h3_turbo_4步加速_comfyui.safetensors",
+        "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
         1.0000000000000002
       ],
       "widgets_values_named": {
-        "lora_name": "minimax_h3_turbo_4步加速_comfyui.safetensors",
+        "lora_name": "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
         "strength_model": 1.0000000000000002
       },
       "color": "#233",
@@ -2919,7 +2917,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
         4936.433261809069
       ],
       "size": [
-        1451.6314697265625,
+        948.7115096813595,
         310
       ],
       "flags": {
@@ -3053,17 +3051,17 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
             "bucket": "rh-comfyui01",
             "format": "video/h265-mp4",
             "cos_url": "https://rh-comfyui01.tos-cn-beijing.volces.com/caf3fe691d6d17b3f403d9179c594e58/output/LQ-_00001_p85-audio_nmppn_1792690218.mp4",
-            "filename": "LQ-_00001_p85-audio_nmppn_1792690218.mp4",
-            "fullpath": "/data/ComfyUI/personal/caf3fe691d6d17b3f403d9179c594e58/output/LQ-_00001_p85-audio.mp4",
+            "filename": "LQ-_00356-audio.mp4",
+            "fullpath": "/root/ComfyUI/output/LQ-_00356-audio.mp4",
             "metadata": {
-              "fps": 24,
               "kind": "video",
-              "width": 672,
-              "height": 1216,
-              "duration": 2.3333333333333335,
-              "frame_count": 56
+              "width": 1376,
+              "height": 768,
+              "duration": 12.25,
+              "fps": 24,
+              "frame_count": 294
             },
-            "workflow": "LQ-_00001_p85.png",
+            "workflow": "LQ-_00356.png",
             "objectKey": "caf3fe691d6d17b3f403d9179c594e58/output/LQ-_00001_p85-audio_nmppn_1792690218.mp4",
             "subfolder": "",
             "frame_rate": 24,
@@ -3091,17 +3089,17 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
             "bucket": "rh-comfyui01",
             "format": "video/h265-mp4",
             "cos_url": "https://rh-comfyui01.tos-cn-beijing.volces.com/caf3fe691d6d17b3f403d9179c594e58/output/LQ-_00001_p85-audio_nmppn_1792690218.mp4",
-            "filename": "LQ-_00001_p85-audio_nmppn_1792690218.mp4",
-            "fullpath": "/data/ComfyUI/personal/caf3fe691d6d17b3f403d9179c594e58/output/LQ-_00001_p85-audio.mp4",
+            "filename": "LQ-_00356-audio.mp4",
+            "fullpath": "/root/ComfyUI/output/LQ-_00356-audio.mp4",
             "metadata": {
-              "fps": 24,
               "kind": "video",
-              "width": 672,
-              "height": 1216,
-              "duration": 2.3333333333333335,
-              "frame_count": 56
+              "width": 1376,
+              "height": 768,
+              "duration": 12.25,
+              "fps": 24,
+              "frame_count": 294
             },
-            "workflow": "LQ-_00001_p85.png",
+            "workflow": "LQ-_00356.png",
             "objectKey": "caf3fe691d6d17b3f403d9179c594e58/output/LQ-_00001_p85-audio_nmppn_1792690218.mp4",
             "subfolder": "",
             "frame_rate": 24,
@@ -3126,7 +3124,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
       ],
       "flags": {},
       "order": 20,
-      "mode": 0,
+      "mode": 4,
       "inputs": [],
       "outputs": [
         {
@@ -3162,7 +3160,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
       ],
       "flags": {},
       "order": 21,
-      "mode": 0,
+      "mode": 4,
       "inputs": [],
       "outputs": [
         {
@@ -3198,7 +3196,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
       ],
       "flags": {},
       "order": 22,
-      "mode": 0,
+      "mode": 4,
       "inputs": [],
       "outputs": [
         {
@@ -3504,67 +3502,11 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
       "IMAGE"
     ],
     [
-      325,
-      173,
-      0,
-      136,
-      11,
-      "STRING"
-    ],
-    [
-      321,
-      171,
-      0,
-      136,
-      12,
-      "INT"
-    ],
-    [
-      323,
-      172,
-      0,
-      136,
-      13,
-      "INT"
-    ],
-    [
-      275,
-      131,
-      1,
-      136,
-      14,
-      "INT"
-    ],
-    [
-      473,
-      287,
-      0,
-      136,
-      16,
-      "IMAGE"
-    ],
-    [
-      474,
-      283,
-      0,
-      136,
-      17,
-      "IMAGE"
-    ],
-    [
-      475,
-      286,
-      0,
-      136,
-      18,
-      "IMAGE"
-    ],
-    [
       478,
       293,
       0,
       136,
-      8,
+      10,
       "AUDIO"
     ],
     [
@@ -3572,7 +3514,7 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
       294,
       0,
       136,
-      9,
+      11,
       "AUDIO"
     ],
     [
@@ -3580,31 +3522,63 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
       295,
       0,
       136,
-      10,
+      12,
       "AUDIO"
     ],
     [
-      481,
-      291,
+      325,
+      173,
+      0,
+      136,
+      13,
+      "STRING"
+    ],
+    [
+      321,
+      171,
+      0,
+      136,
+      14,
+      "INT"
+    ],
+    [
+      323,
+      172,
+      0,
+      136,
+      15,
+      "INT"
+    ],
+    [
+      275,
+      131,
+      1,
+      136,
+      16,
+      "INT"
+    ],
+    [
+      473,
+      287,
+      0,
+      136,
+      18,
+      "IMAGE"
+    ],
+    [
+      474,
+      283,
       0,
       136,
       19,
       "IMAGE"
     ],
     [
-      482,
-      290,
+      475,
+      286,
       0,
       136,
       20,
-      "IMAGE"
-    ],
-    [
-      483,
-      289,
-      0,
-      136,
-      21,
       "IMAGE"
     ]
   ],
@@ -3853,10 +3827,10 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.2574564305036949,
+      "scale": 0.45609977147955905,
       "offset": [
-        4320.35924914336,
-        -3708.3537818047653
+        3484.181003926829,
+        -4556.664249621836
       ]
     },
     "frontendVersion": "1.57.4",
@@ -3935,7 +3909,10 @@ const minimaxVideoSourceWorkflow: Record<string, unknown> = {
     "qgn_navigation_groups": [],
     "KKvideo_latentpreviewrate": 0
   },
-  "version": 0.4
-};
+  "version": 0.4,
+  "seed_widgets": {
+    "129": 0
+  }
+}
 
-export default minimaxVideoSourceWorkflow;
+export default minimaxSourceWorkflow;
