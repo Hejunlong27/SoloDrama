@@ -9,13 +9,13 @@
 | 图片 | RTX | `SolodramaRtxImageUpscale` + `nvidia-vfx` + CUDA GPU | 1080 / 1440 / 2160 / 3840 短边 |
 | 图片 | SeedVR | `SeedVR2LoadDiTModel`、`SeedVR2LoadVAEModel`、`SeedVR2VideoUpscaler` | 1080 / 1440 / 2160 / 3840 短边 |
 | 视频 | RTX | `SolodramaRtxVsr` + `nvidia-vfx` + CUDA GPU | 1080P / 1440P / 2160P |
-| 视频 | SeedVR | 镜像已有 SeedVR2 7B Q8 与 FP16 VAE | 1080P / 1440P / 2160P |
+| 视频 | SeedVR | 镜像已有 SeedVR2 3B FP8 与 FP16 VAE | 1080P / 1440P / 2160P |
 | 视频 | Topaz | 社区 `TopazVideoAI` + 已授权并登录的 Topaz Video + `prob-4` | 1080P / 1440P / 2160P，可选 30fps / 45fps 补帧 |
 
 SeedVR2 默认模型文件：
 
 ```text
-seedvr2_ema_7b-Q8_0.gguf
+seedvr2_ema_3b_fp8_e4m3fn.safetensors
 ema_vae_fp16.safetensors
 ```
 

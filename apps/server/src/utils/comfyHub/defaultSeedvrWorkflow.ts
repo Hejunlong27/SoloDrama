@@ -12,7 +12,7 @@ const seedvrApiWorkflow = {
   "3": {
     class_type: "SeedVR2LoadDiTModel",
     inputs: {
-      model: "seedvr2_ema_7b-Q8_0.gguf",
+      model: "seedvr2_ema_3b_fp8_e4m3fn.safetensors",
       device: "cuda:0",
       blocks_to_swap: 32,
       swap_io_components: true,
@@ -20,7 +20,7 @@ const seedvrApiWorkflow = {
       cache_model: false,
       attention_mode: "sdpa",
     },
-    _meta: { title: "SeedVR2 DiT 7B Q8" },
+    _meta: { title: "SeedVR2 DiT 3B FP8" },
   },
   "4": {
     class_type: "SeedVR2LoadVAEModel",
