@@ -45,6 +45,10 @@ const router = createRouter({
       redirect: "/workspace",
     },
     {
+      path: "/reviewCapture",
+      component: () => import("@/pages/reviewCapture/index.vue"),
+    },
+    {
       path: "/workspace",
       beforeEnter: () => publicWeb.value && !useWorkspaceStore().project ? { path: "/home", replace: true } : true,
       component: () => import("@/pages/workspace/index.vue"),

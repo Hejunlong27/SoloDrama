@@ -1,5 +1,5 @@
-import { access, constants, stat } from "@solodrama/file";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { access, constants, mkdir, stat, writeAtomic } from "@solodrama/file";
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import type { ChildProcess } from "node:child_process";
 import puppeteer, { type Browser, type BrowserContext, type CDPSession, type ElementHandle, type KeyInput, type Page, type Protocol, type SerializedAXNode } from "puppeteer-core";
@@ -75,6 +75,100 @@ async function findExecutables(configured: string) {
   throw new Error(configured ? "浏览器程序不存在或不可执行，请检查 executablePath" : "未找到 Chrome、Chromium 或 Edge，请先安装浏览器，或在工具配置中填写 executablePath");
 }
 
+// ACT: 像素抽样只负责拒绝纯色或明显空白；复杂页面的语义完整性仍由调用方的选择器、文本等待和业务断言保证。
+async function screenshotHasVisibleContent(page: Page, data: string, mimeType: "image/png" | "image/jpeg") {
+  return page.evaluate(async ({ data, mimeType }) => {
+    const view = globalThis as any;
+    const image = new view.Image();
+    image.src = `data:${mimeType};base64,${data}`;
+    await image.decode();
+    const canvas = view.document.createElement("canvas");
+    canvas.width = Math.max(1, Math.min(480, image.naturalWidth));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * canvas.width / Math.max(1, image.naturalWidth)));
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return false;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const colors = new Set<number>();
+    let samples = 0;
+    let colorful = 0;
+    let foreground = 0;
+    let min = 255;
+    let max = 0;
+    for (let y = 0; y < canvas.height; y += 3) {
+      for (let x = 0; x < canvas.width; x += 3) {
+        const offset = (y * canvas.width + x) * 4;
+        const red = pixels[offset] ?? 0;
+        const green = pixels[offset + 1] ?? 0;
+        const blue = pixels[offset + 2] ?? 0;
+        const alpha = pixels[offset + 3] ?? 0;
+        if (alpha < 8) continue;
+        const luminance = Math.round(red * 0.2126 + green * 0.7152 + blue * 0.0722);
+        min = Math.min(min, luminance);
+        max = Math.max(max, luminance);
+        colors.add(((red >> 3) << 10) | ((green >> 3) << 5) | (blue >> 3));
+        if (Math.abs(red - green) + Math.abs(green - blue) + Math.abs(blue - red) > 24) colorful += 1;
+        if (luminance > 55) foreground += 1;
+        samples += 1;
+      }
+    }
+    const visible = colorful / Math.max(1, samples) >= 0.012 || foreground / Math.max(1, samples) >= 0.005 || colors.size >= 64;
+    return samples >= 100 && colors.size >= 8 && max - min >= 40 && visible;
+  }, { data, mimeType });
+}
+
+async function captureBrowserScreenshot(page: Page, action: Extract<BrowserAction, { action: "screenshot" }>, cwd: string) {
+  if (action.waitForSelector) await page.waitForSelector(action.waitForSelector, { visible: true, timeout: 15000 });
+  if (action.waitForText) await page.waitForFunction(text => (globalThis as any).document.body.innerText.includes(text), { timeout: 15000 }, action.waitForText);
+  await page.waitForNetworkIdle({ idleTime: 250, timeout: 5000 }).catch(() => {});
+  await page.evaluate(async () => {
+    const view = globalThis as any;
+    await view.document.fonts?.ready;
+    await Promise.all([...view.document.images].map((image: any) => image.complete ? Promise.resolve() : new Promise<void>(resolve => {
+      image.addEventListener("load", () => resolve(), { once: true });
+      image.addEventListener("error", () => resolve(), { once: true });
+    })));
+  });
+  if (action.settleMs) await Bun.sleep(action.settleMs);
+  let buffer: Buffer;
+  let mimeType: "image/png" | "image/jpeg";
+  let width = page.viewport()?.width ?? 0;
+  let height = page.viewport()?.height ?? 0;
+  if (action.selector) {
+    const element = await page.$(action.selector);
+    if (!element) throw new Error(`截图选择器不存在：${action.selector}`);
+    const box = await element.boundingBox();
+    if (!box || box.width < 1 || box.height < 1) throw new Error(`截图选择器没有可见尺寸：${action.selector}`);
+    width = Math.round(box.width);
+    height = Math.round(box.height);
+    buffer = Buffer.from(await element.screenshot({ type: "png" }));
+    mimeType = "image/png";
+  } else if (action.outputPath) {
+    buffer = Buffer.from(await page.screenshot({ type: "png", fullPage: action.fullPage }));
+    mimeType = "image/png";
+    if (action.fullPage) {
+      const size = await page.evaluate(() => { const view = globalThis as any; return { width: view.document.documentElement.scrollWidth, height: view.document.documentElement.scrollHeight }; });
+      width = size.width;
+      height = size.height;
+    }
+  } else {
+    buffer = Buffer.from(await page.screenshot({ type: "jpeg", quality: 80 }));
+    mimeType = "image/jpeg";
+  }
+  if (action.rejectBlank && !await screenshotHasVisibleContent(page, buffer.toString("base64"), mimeType)) {
+    throw new Error("截图接近纯色或空白，已拒绝保存。请先等待目标内容加载，或检查选择器是否指向了空区域");
+  }
+  let outputPath: string | undefined;
+  if (action.outputPath) {
+    const target = resolve(cwd, action.outputPath);
+    const offset = relative(cwd, target);
+    if (!offset || offset.startsWith("..") || isAbsolute(offset)) throw new Error("截图输出必须位于当前工作区内");
+    await mkdir(dirname(target), { recursive: true });
+    await writeAtomic(target, buffer);
+    outputPath = action.outputPath.replaceAll("\\", "/");
+  }
+  return { buffer, mimeType, width, height, outputPath };
+}
 async function pressKey(page: Page, key: string, signal: AbortSignal) {
   const aliases: Record<string, string> = { Ctrl: "Control", Cmd: "Meta", Command: "Meta" };
   const keys = (key === "+" ? [key] : key.split("+")).map(value => aliases[value] ?? value);
@@ -494,7 +588,9 @@ export function createBrowserRuntime() {
         deltaY: action.direction === "up" ? -action.amount : action.direction === "down" ? action.amount : 0,
       });
     } else if (action.action === "screenshot") {
-      image = await tab.page.screenshot({ type: "jpeg", quality: 80, encoding: "base64" });
+      const screenshot = await captureBrowserScreenshot(tab.page, action, session.cwd);
+      image = screenshot.outputPath ? undefined : screenshot.buffer.toString("base64");
+      Object.assign(data, { bytes: screenshot.buffer.byteLength, width: screenshot.width, height: screenshot.height, mimeType: screenshot.mimeType, ...(screenshot.outputPath ? { outputPath: screenshot.outputPath } : {}) });
     } else if (action.action === "tabs") {
       const tabs = [...session.tabs.values()];
       if (action.offset > tabs.length) throw new Error("标签页 offset 超出内容范围");

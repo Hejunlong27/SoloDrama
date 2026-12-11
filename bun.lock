@@ -1011,6 +1011,19 @@
         "@solodrama/tools-scaffold": "workspace:*",
       },
     },
+    "packages/tools/shortDramaReviewPackage": {
+      "name": "@solodrama/tool-short-drama-review-package",
+      "version": "1.0.0",
+      "dependencies": {
+        "@solodrama/file": "workspace:*",
+        "@solodrama/production": "workspace:*",
+        "fflate": "^0.8.3",
+        "zod": "^4.6.2",
+      },
+      "devDependencies": {
+        "@solodrama/tools-scaffold": "workspace:*",
+      },
+    },
     "packages/tools/skillOperator": {
       "name": "@solodrama/tool-skill-operator",
       "version": "2.0.0",
@@ -1660,6 +1673,8 @@
     "@solodrama/tool-project-budget": ["@solodrama/tool-project-budget@workspace:packages/tools/projectBudget"],
 
     "@solodrama/tool-sandbox": ["@solodrama/tool-sandbox@workspace:packages/tools/sandbox"],
+
+    "@solodrama/tool-short-drama-review-package": ["@solodrama/tool-short-drama-review-package@workspace:packages/tools/shortDramaReviewPackage"],
 
     "@solodrama/tool-skill-operator": ["@solodrama/tool-skill-operator@workspace:packages/tools/skillOperator"],
 
