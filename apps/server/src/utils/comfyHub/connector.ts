@@ -303,6 +303,9 @@ export async function waitForResult(instance: RuntimeComfyInstance, promptId: st
       signal?.throwIfAborted();
       try {
         const response = await request(instance, `history/${encodeURIComponent(promptId)}`, { signal });
+        if (response.status === 401 || response.status === 403) {
+          throw Object.assign(new Error(errorForStatus(response.status)), { code: "MEDIA_TASK_FAILED", status: response.status });
+        }
         if (response.ok) {
           const payload = await json(response);
           const raw = payload[promptId];
