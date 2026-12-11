@@ -1167,6 +1167,30 @@ function normalizeMinimaxTaskTypes(workflow: Record<string, unknown>) {
 
 for (const parsed of [minimaxParsed, minimaxSecondPassParsed, minimaxBalancedParsed, minimaxCombatParsed]) normalizeMinimaxTaskTypes(parsed.workflow);
 
+function configureMinimaxBalancedReferences(workflow: Record<string, unknown>) {
+  const imageIds = ["6", "35", "36", "37", "38", "39", "40", "41", "42"];
+  for (const [index, imageId] of imageIds.entries()) {
+    if (!workflow[imageId]) {
+      workflow[imageId] = {
+        class_type: "LoadImage",
+        inputs: { image: "" },
+        _meta: { title: `参考图 ${index + 1}` },
+      };
+    }
+  }
+  for (const conditioningId of ["7", "14"]) {
+    const node = workflow[conditioningId];
+    if (!node || typeof node !== "object" || Array.isArray(node)) continue;
+    const inputs = (node as Record<string, unknown>).inputs;
+    if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) continue;
+    for (const [index, imageId] of imageIds.entries()) {
+      (inputs as Record<string, unknown>)[`ref_images.ref_image_${index}`] = [imageId, 0];
+    }
+  }
+}
+
+configureMinimaxBalancedReferences(minimaxBalancedParsed.workflow);
+
 function nodeTypes(workflow: Record<string, unknown>) {
   const types = new Set<string>();
   for (const node of Object.values(workflow)) {
@@ -1241,7 +1265,7 @@ const minimaxMapping = {
 
 const minimaxBalancedMapping = {
   prompt: ["28", "prompt"],
-  images: [["6", "image"], ["35", "image"], ["36", "image"]],
+  images: [["6", "image"], ["35", "image"], ["36", "image"], ["37", "image"], ["38", "image"], ["39", "image"], ["40", "image"], ["41", "image"], ["42", "image"]],
   size: ["29", "megapixels"],
   ratio: ["29", "aspect_ratio"],
   duration: ["27", "value"],
@@ -1416,7 +1440,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   {
     id: "48a45365-af1d-46d8-b0fd-98d35fdc3de0",
     name: "MiniMax H3 短剧视频（均衡版）",
-    description: "MiniMax H3 双采均衡版视频工作流，使用 Hybrid FL2VA/REF2VA、两段 Dual Clock 采样、Semantic Bridge、动作与运动修复 LoRA，以及 H3 Learned Latent Upscale。支持提示词、3 张参考图、0.4–2MP、16:9/9:16、3–15 秒、Seed 和采样步数。",
+    description: "MiniMax H3 双采均衡版视频工作流，使用 Hybrid FL2VA/REF2VA、两段 Dual Clock 采样、Semantic Bridge、动作与运动修复 LoRA，以及 H3 Learned Latent Upscale。支持提示词、最多 9 张参考图、0.4–2MP、16:9/9:16、3–15 秒、Seed 和采样步数。",
     category: "默认工作流",
     type: "video",
     format: "ui",
@@ -1442,7 +1466,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     ],
     sourceType: "local",
     sourceRef: "用户提供：(Hybird均衡版)MiniMax H3双采生视频",
-    version: 1,
+    version: 2,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
