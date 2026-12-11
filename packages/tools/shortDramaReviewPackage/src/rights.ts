@@ -46,3 +46,36 @@ export function createRightsStatementDocx(input: {
     "word/document.xml": strToU8(document),
   }, { level: 6 });
 }
+
+export function createTitleConfirmationDocx(input: {
+  projectName: string;
+  title: string;
+  licenseeName?: string;
+  licensorName?: string;
+  statementDate?: string;
+}) {
+  const licensee = input.licenseeName?.trim() || "【甲方／发行方名称】";
+  const licensor = input.licensorName?.trim() || "【承制方名称】";
+  const date = input.statementDate?.trim() || "【　　　】年【　　】月【　　】日";
+  const body = [
+    paragraph("附件：", { size: 24 }),
+    paragraph("剧名确认书", { bold: true, size: 36, align: "center", after: 360 }),
+    paragraph(`项目名称：${input.projectName}`, { size: 24 }),
+    paragraph(`经双方确认，本项目用于提审及上线申报的剧名为：《${input.title}》。`, { size: 24 }),
+    paragraph(`甲方／发行方：${licensee}`, { size: 24 }),
+    paragraph(`乙方／承制方：${licensor}`, { size: 24 }),
+    paragraph("双方确认上述剧名信息真实、准确，并同意以此版本提交平台审核。后续如需变更剧名，应重新确认并更新提审资料。", { size: 24, after: 360 }),
+    paragraph(`确认日期：${date}`, { size: 24 }),
+    paragraph("（甲方签章）", { size: 24, after: 240 }),
+    paragraph("（乙方签章）", { size: 24 }),
+    paragraph("本文件由 SoloDrama 短剧提审包工具生成。未签章版本不构成已签署或已盖章文件。", { size: 18, after: 0 }),
+  ].join("");
+  const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
+  const relations = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  return zipSync({
+    "[Content_Types].xml": strToU8(contentTypes),
+    "_rels/.rels": strToU8(relations),
+    "word/document.xml": strToU8(document),
+  }, { level: 6 });
+}

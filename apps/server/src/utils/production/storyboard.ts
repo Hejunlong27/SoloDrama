@@ -6,10 +6,6 @@ import { createWorkspaceFfmpeg } from "@/utils/ffmpeg";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
 import { loadProduction, mutateProduction } from "./store";
 
-const gridRows = 5;
-const gridColumns = 5;
-const gridCells = gridRows * gridColumns;
-
 function invalid(message: string, status = 400): never {
   throw Object.assign(new Error(message), { status });
 }
@@ -25,20 +21,23 @@ function episodeShots(document: Awaited<ReturnType<typeof loadProduction>>, epis
   };
 }
 
-function storyboardDimensions(document: Awaited<ReturnType<typeof loadProduction>>) {
-  // ACT: 25 宫格默认使用 16:9 总图，单格比例与总图一致；项目最终画幅在视频生成阶段处理。
-  void document;
-  return { width: 3840, height: 2160 };
+function storyboardDimensions(gridSize: 9 | 25) {
+  // ACT: 9 宫格使用 1080p 作为轻量参考，25 宫格使用 4K 执行图。
+  return gridSize === 9 ? { width: 1920, height: 1080 } : { width: 3840, height: 2160 };
 }
-
-export async function createStoryboardSheet(cwd: string, expectedRevision: number, episodeId: string) {
+export async function createStoryboardSheet(cwd: string, expectedRevision: number, episodeId: string, gridSize: 9 | 25 = 25) {
+  const gridRows = gridSize === 9 ? 3 : 5;
+  const gridColumns = gridSize === 9 ? 3 : 5;
+  const gridCells = gridRows * gridColumns;
   const document = await loadProduction(cwd);
   const { shots } = episodeShots(document, episodeId);
   if (!shots.length) invalid("当前分集没有可生成分镜的镜头", 409);
-  const assigned = new Set(document.storyboardSheets.filter(sheet => sheet.episodeId === episodeId).flatMap(sheet => sheet.shotIds));
+  const assigned = new Set(document.storyboardSheets
+    .filter(sheet => sheet.episodeId === episodeId && sheet.rows === gridRows && sheet.columns === gridColumns)
+    .flatMap(sheet => sheet.shotIds));
   const pending = shots.filter(shot => !assigned.has(shot.id)).slice(0, gridCells);
   if (!pending.length) return document;
-  const dimensions = storyboardDimensions(document);
+  const dimensions = storyboardDimensions(gridSize);
   const index = Math.max(0, ...document.storyboardSheets.filter(sheet => sheet.episodeId === episodeId).map(sheet => sheet.index)) + 1;
   return mutateProduction(cwd, expectedRevision, "storyboard:sheet:create", latest => {
     latest.storyboardSheets.push({
@@ -48,8 +47,8 @@ export async function createStoryboardSheet(cwd: string, expectedRevision: numbe
       status: "draft",
       width: dimensions.width,
       height: dimensions.height,
-      rows: 5,
-      columns: 5,
+      rows: gridRows,
+      columns: gridColumns,
       prompt: "",
       shotIds: pending.map(shot => shot.id),
       cells: pending.map((shot, cellIndex) => {
@@ -107,6 +106,9 @@ export async function sliceStoryboardSheet(cwd: string, expectedRevision: number
   const source = await resolveWorkspacePath(cwd, sourceAsset.path);
   const dimensions = await probeImageDimensions(cwd, source.path);
   const now = Date.now();
+  const gridRows = sheet.rows;
+  const gridColumns = sheet.columns;
+  const gridCells = gridRows * gridColumns;
   const prepared = Array.from({ length: gridCells }, (_, index) => {
     const column = index % gridColumns;
     const row = Math.floor(index / gridColumns);

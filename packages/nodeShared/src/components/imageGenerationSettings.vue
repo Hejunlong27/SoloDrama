@@ -28,7 +28,7 @@
           </span>
         </el-button>
       </div>
-      <modelForm v-model="other" :rules="model?.rules" :disabled="disabled" />
+      <modelForm v-model="other" :rules="model?.rules" :excludeFields="excludeFields" :disabled="disabled" />
     </div>
   </el-popover>
 </template>
@@ -40,7 +40,7 @@ import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import type { NodeMediaModel } from "@solodrama/nodes-scaffold/runtime";
 import modelForm from "./modelForm.vue";
 
-const props = defineProps<{ sizes: string[]; ratios: string[]; model?: NodeMediaModel; disabled?: boolean }>();
+const props = defineProps<{ sizes: string[]; ratios: string[]; model?: NodeMediaModel; excludeFields?: string[]; disabled?: boolean }>();
 const settingsVisible = ref(false);
 const size = defineModel<string>("size", { required: true });
 const ratio = defineModel<string>("ratio", { required: true });

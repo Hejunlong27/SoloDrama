@@ -6,6 +6,7 @@ import { z } from "zod";
 import conf from "@/utils/conf";
 import { createComfyHubSecret } from "./secret";
 import defaultComfyWorkflows from "./defaultWorkflows";
+const retiredDefaultWorkflowIds = new Set(["7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57"]);
 
 const idSchema = z.uuid();
 const urlSchema = z.string().trim().min(1).max(4096).refine(value => {
@@ -146,6 +147,22 @@ function derivedNodes(workflow: Record<string, unknown>) {
   return [...types].sort();
 }
 
+function derivedModels(workflow: Record<string, unknown>) {
+  const models = new Set<string>();
+  for (const node of Object.values(workflow)) {
+    if (!node || typeof node !== "object" || Array.isArray(node)) continue;
+    const record = node as Record<string, unknown>;
+    const classType = typeof record.class_type === "string" ? record.class_type : "";
+    if (!/(?:Loader|Lora|Checkpoint|UNET|VAE|CLIP)/i.test(classType)) continue;
+    const inputs = record.inputs;
+    if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) continue;
+    for (const [field, value] of Object.entries(inputs as Record<string, unknown>)) {
+      if (typeof value === "string" && /(?:name|ckpt|lora|unet|vae|clip|model)/i.test(field) && /\.(?:safetensors|gguf|ckpt|pt|pth|bin)$/i.test(value)) models.add(value);
+    }
+  }
+  return [...models].sort();
+}
+
 function jsonObject(value: string) {
   try {
     const parsed: unknown = JSON.parse(value);
@@ -209,7 +226,7 @@ function mappedNumber(workflow: Record<string, unknown>, target?: [string, strin
 }
 function parseWorkflow(value: string) {
   const parsed = parseComfyJsonWithReport(value);
-  return { ...parsed, requiredNodes: derivedNodes(parsed.workflow), apiWorkflow: JSON.stringify(parsed.workflow, null, 2) };
+  return { ...parsed, requiredNodes: derivedNodes(parsed.workflow), requiredModels: derivedModels(parsed.workflow), apiWorkflow: JSON.stringify(parsed.workflow, null, 2) };
 }
 
 export function createComfyHubStore() {
@@ -245,7 +262,12 @@ export function createComfyHubStore() {
   async function workflowsState() {
     const stored = await readState("workflows.json", workflowStateSchema, { revision: 0, items: [], seededDefaults: [] });
     const seededDefaults = new Set(stored.seededDefaults);
-    const items = [...stored.items];
+    let items = [...stored.items];
+    for (const id of retiredDefaultWorkflowIds) {
+      if (!seededDefaults.has(id)) continue;
+      items = items.filter(item => item.id !== id);
+      seededDefaults.delete(id);
+    }
     for (const workflow of defaultComfyWorkflows) {
       const index = items.findIndex(item => item.id === workflow.id);
       if (index < 0) {
@@ -332,7 +354,11 @@ export function createComfyHubStore() {
           startMethod: input.startMethod, startBody: input.startBody?.trim() || undefined, startTimeoutSeconds: input.startTimeoutSeconds,
           health: health.get(existing?.id ?? "") ?? existing?.health, createdAt: existing?.createdAt ?? now, updatedAt: now,
         };
-        const items = existing ? state.items.map(item => item.id === existing.id ? record : item) : [...state.items, record];
+        const baseItems = existing ? state.items.map(item => item.id === existing.id ? record : item) : [...state.items, record];
+        // ACT: ComfyUI 同一时间只允许一个运行通道，切换实例时自动停用其余实例。
+        const items = record.enabled
+          ? baseItems.map(item => item.id === record.id ? item : { ...item, enabled: false, updatedAt: now })
+          : baseItems;
         await writeState("instances.json", { revision: state.revision + 1, items } satisfies z.infer<typeof instanceStateSchema>);
         return publicInstance(record);
       });
@@ -386,14 +412,14 @@ export function createComfyHubStore() {
         const record: WorkflowRecord = existing ? {
           ...existing, name: input.name, description: input.description, category: input.category, type: input.type,
           format: parsed.format, apiWorkflow: parsed.apiWorkflow, sourceWorkflow: input.workflow, mapping: input.mapping,
-          requiredNodes: parsed.requiredNodes, requiredModels: [...new Set(input.requiredModels)], thumbnail: input.thumbnail,
+          requiredNodes: parsed.requiredNodes, requiredModels: [...new Set([...parsed.requiredModels, ...input.requiredModels])], thumbnail: input.thumbnail,
           sourceType: input.sourceType, sourceRef: input.sourceRef, sourceConfig: input.sourceConfig, version: existing.version + 1,
           versions: [{ version: existing.version, apiWorkflow: existing.apiWorkflow, sourceWorkflow: existing.sourceWorkflow, mapping: existing.mapping, createdAt: existing.updatedAt }, ...existing.versions].slice(0, 20),
           updatedAt: now,
         } : {
           id: randomUUID(), name: input.name, description: input.description, category: input.category, type: input.type,
           format: parsed.format, apiWorkflow: parsed.apiWorkflow, sourceWorkflow: input.workflow, mapping: input.mapping,
-          requiredNodes: parsed.requiredNodes, requiredModels: [...new Set(input.requiredModels)], thumbnail: input.thumbnail,
+          requiredNodes: parsed.requiredNodes, requiredModels: [...new Set([...parsed.requiredModels, ...input.requiredModels])], thumbnail: input.thumbnail,
           sourceType: input.sourceType, sourceRef: input.sourceRef, sourceConfig: input.sourceConfig, version: 1, versions: [], createdAt: now, updatedAt: now,
         };
         const items = existing ? state.items.map(item => item.id === existing.id ? record : item) : [...state.items, record];
@@ -413,10 +439,7 @@ export function createComfyHubStore() {
     async models() {
       const state = await workflowsState();
       const instances = (await Promise.all((await instancesState()).items.map(publicInstance))).filter(item => item.enabled);
-      const instanceRule = {
-        type: "select", field: "instanceId", title: "运行实例", value: "",
-        options: [{ label: "自动选择", value: "" }, ...instances.map(item => ({ label: `${item.name}${item.allowPrivateNetwork ? "（本地/局域网）" : "（云端）"}`, value: item.id }))],
-      };
+      if (!instances.length) return [];
       return state.items.map(item => {
         const mapping = jsonObject(item.mapping);
         const workflow = jsonObject(item.apiWorkflow);
@@ -459,6 +482,7 @@ export function createComfyHubStore() {
           modelId: item.id,
           label: item.name,
           type: item.type,
+          category: item.category,
           supportsPrice: true,
           mode: modes,
           ...(item.type === "image"
@@ -467,7 +491,7 @@ export function createComfyHubStore() {
                 ...(ratios.length ? { imageRatios: ratios } : {}),
                 ...(durations.length ? { durationResolutionMap: durations.map(duration => ({ duration: [duration], resolution: resolutions })) } : {}),
               }),
-          rules: [...(instances.length ? [instanceRule] : []), ...configRules, ...(stepTarget && !configuredFields.has("steps") ? [{ type: "inputNumber", field: "steps", title: "采样步数", value: steps ?? 6, props: { min: 1, max: 100, step: 1 } }] : [])],
+          rules: [...configRules, ...(stepTarget && !configuredFields.has("steps") ? [{ type: "inputNumber", field: "steps", title: "采样步数", value: steps ?? 6, props: { min: 1, max: 100, step: 1 } }] : [])],
         };
       });
     },

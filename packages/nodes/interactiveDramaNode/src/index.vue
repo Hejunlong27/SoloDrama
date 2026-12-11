@@ -155,7 +155,52 @@
             <el-empty v-if="!project.scenes.some(item => item.choices.length)" description="画布中还没有互动选项" :imageSize="72" />
           </div>
         </el-tab-pane>
-        <el-tab-pane label="预览器" name="preview">
+        <el-tab-pane label="第一人称" name="firstPerson">
+          <div class="overviewPanel firstPersonPanel">
+            <el-alert type="warning" :closable="false" show-icon title="互动影游固定采用玩家第一人称视角。全局契约用于约束所有场景和镜头。" />
+            <div class="fieldGrid">
+              <el-input v-model="firstPerson.protagonist" placeholder="玩家角色说明" aria-label="玩家角色说明" />
+              <el-input v-model="firstPerson.eyeHeight" placeholder="眼睛高度" aria-label="全局眼睛高度" />
+              <el-select v-model="firstPerson.handedness" aria-label="惯用手">
+                <el-option label="右手" value="right" />
+                <el-option label="左手" value="left" />
+                <el-option label="双手" value="both" />
+                <el-option label="不显示手" value="none" />
+              </el-select>
+              <el-input v-model="firstPerson.visibleBodyParts" placeholder="允许出现的身体部位" aria-label="允许出现的身体部位" />
+            <el-input v-model="firstPerson.playerOutfit" placeholder="玩家固定服装、袖口和饰品" aria-label="玩家固定服装" />
+            </div>
+          <div class="sectionTitleRow">
+            <span class="sectionTitle">角色四视图与连续性参考</span>
+            <el-button text :icon="IconPlus" @click="addCharacterReference">添加参考</el-button>
+          </div>
+          <div v-for="reference in firstPerson.characterReferences" :key="reference.id" class="characterReferenceRow">
+            <el-input v-model="reference.name" placeholder="角色名" aria-label="角色参考名称" />
+            <el-select v-model="reference.role" aria-label="角色参考类型" @change="updateCharacterReferenceRole(reference)">
+              <el-option label="玩家" value="player" />
+              <el-option label="角色" value="character" />
+              <el-option label="环境" value="environment" />
+              <el-option label="道具" value="prop" />
+            </el-select>
+            <el-input v-model="reference.sheetPath" placeholder="四视图/参考图工作区路径" aria-label="角色参考图路径" />
+            <el-input v-model="reference.costume" placeholder="固定服装与饰品" aria-label="角色固定服装" />
+            <el-button text type="danger" :icon="IconTrash" aria-label="删除角色参考" @click="removeCharacterReference(reference.id)" />
+            <el-input v-model="reference.referencePrompt" class="referencePromptInput" type="textarea" :autosize="{ minRows: 3, maxRows: 6 }" placeholder="四视图生成提示词" aria-label="四视图生成提示词" />
+          </div>
+          <el-input v-model="firstPerson.cameraStyle" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="第一人称相机风格" aria-label="第一人称相机风格" />
+            <el-input v-model="firstPerson.movementRules" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="身体与头部运动规则" aria-label="身体与头部运动规则" />
+            <el-input v-model="firstPerson.audioPerspective" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="第一人称听觉视角" aria-label="第一人称听觉视角" />
+            <el-input v-model="forbiddenBreaksText" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="禁止镜头或表述，每行一项" aria-label="第一人称禁止项" />
+            <div class="sectionTitle">场景分镜覆盖</div>
+            <div v-for="item in firstPersonShotStats" :key="item.sceneId" class="overviewRow">
+              <strong>{{ item.title }}</strong>
+              <span :class="{ missing: item.shots !== item.videos || !item.povReady }">
+                {{ item.shots }}/{{ item.videos }} 分镜 · {{ item.promptReady }} 份提示词 · {{ item.povReady ? 'POV 已填写' : 'POV 未填写' }}
+              </span>
+            </div>
+            <el-empty v-if="!firstPersonShotStats.length" description="画布中还没有互动场景节点" :imageSize="72" />
+          </div>
+        </el-tab-pane>        <el-tab-pane label="预览器" name="preview">
           <interactivePreviewer :project="project" :resolveClip="resolveClipMedia" />
         </el-tab-pane>
       </el-tabs>
@@ -166,14 +211,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useVueFlow } from "@vue-flow/core";
-import { ElAlert, ElButton, ElDialog, ElEmpty, ElInput, ElMessage, ElMessageBox, ElProgress, ElTabPane, ElTabs } from "element-plus";
-import { IconAffiliate, IconEdit, IconLayoutDashboard, IconPackageExport, IconPlayerPlay, IconPlus, IconSparkles } from "@tabler/icons-vue";
+import { ElAlert, ElButton, ElDialog, ElEmpty, ElInput, ElMessage, ElMessageBox, ElOption, ElProgress, ElSelect, ElTabPane, ElTabs } from "element-plus";
+import { IconAffiliate, IconEdit, IconLayoutDashboard, IconPackageExport, IconPlayerPlay, IconPlus, IconSparkles, IconTrash } from "@tabler/icons-vue";
 import { isNodeOutput, nodeSkeleton, nodeTools, useNode, useNodeFfmpeg, useNodeToolsContext, z, type NodeHandle, type NodeMediaValue } from "@solodrama/nodes-scaffold/runtime";
 import { useNodePersistence } from "@solodrama/nodes-scaffold/nodeDocument";
-import { createInteractiveSceneData, interactiveSceneNodeType, type InteractiveSceneData } from "@solodrama/node-shared/interactiveDrama";
+import { createFirstPersonCharacterReference, createFirstPersonPovState, createInteractiveSceneData, defaultCharacterFourViewPrompt, defaultPlayerFourViewPrompt, interactiveSceneNodeType, type FirstPersonCharacterReference, type FirstPersonProjectSettings, type InteractiveSceneData } from "@solodrama/node-shared/interactiveDrama";
 import storyTree from "./components/storyTree.vue";
 import interactivePreviewer from "./components/interactivePreviewer.vue";
 import {
+  composeFirstPersonH3Prompt,
   dramaProjectSchema,
   getBilibiliWarnings,
   getSceneOrder,
@@ -221,7 +267,7 @@ type RuntimeState = {
 
 
 type DramaRuntimeData = { generation?: RuntimeState; export?: RuntimeState & { outputPath: string } };
-type DramaNodeData = { label?: string; runtime?: DramaRuntimeData };
+type DramaNodeData = { label?: string; runtime?: DramaRuntimeData; firstPerson?: FirstPersonProjectSettings };
 
 const { id, node, config, nodeProps, outputs, nodeEvent, files } = useNode({ label: "互动影游" });
 const flow = useVueFlow();
@@ -230,6 +276,21 @@ const createFfmpeg = useNodeFfmpeg();
 const getPersistence = useNodePersistence();
 
 const nodeData = computed(() => node.data as DramaNodeData);
+if (!nodeData.value.firstPerson) {
+  nodeData.value.firstPerson = {
+    perspective: "firstPerson",
+    protagonist: "",
+    eyeHeight: "约 1.65m",
+    handedness: "right",
+    visibleBodyParts: "双手和双臂，必要时允许鞋尖或衣物边缘；不显示玩家面部",
+    playerOutfit: "黑色修身西装外套、象牙白丝质内搭、银色袖扣、右手无名指细银戒",
+    cameraStyle: "固定玩家眼睛视角，轻微呼吸和头部运动，不切换为第三人称",
+    movementRules: "身体移动带动镜头；避免无来源的漂移、环绕和无人机式运动",
+    audioPerspective: "以玩家双耳位置为听觉中心，保留呼吸、衣料摩擦和空间遮挡",
+    characterReferences: [],
+    forbiddenBreaks: ["第三人称", "反打", "过肩", "客观机位", "玩家全身可见"],
+  } satisfies FirstPersonProjectSettings;
+}
 
 function buildCanvasProject(): DramaProject {
   const sceneNodes = flow.getNodes.value.filter(sceneNode => sceneNode.type === interactiveSceneNodeType);
@@ -238,26 +299,33 @@ function buildCanvasProject(): DramaProject {
   const startEdge = edges.find(edge => edge.target === id && edge.targetHandle === "start" && sceneNodeIds.has(edge.source));
   const scenes = sceneNodes.map(sceneNode => {
     const sceneData = sceneNode.data?.scene as InteractiveSceneData | undefined;
+    const povState = { ...createFirstPersonPovState(), ...(sceneData?.povState ?? {}) };
+    const shots = (sceneData?.shots ?? []).map(shot => ({
+      ...shot,
+      generationMode: shot.generationMode || "T2VA",
+      references: shot.references || [],
+      dialogue: shot.dialogue || [],
+    }));
     const videoClips: DramaClip[] = edges
       .filter(edge => edge.target === sceneNode.id && edge.targetHandle === "video")
-      .flatMap(edge => {
+      .flatMap((edge, index) => {
         const sourceNode = flow.findNode(edge.source);
         const output = sourceNode?.data?.outputs?.video;
         if (!output || !isNodeOutput(output) || output.dataType !== "VIDEO") return [];
         return [{
           id: edge.id,
-          title: String(sourceNode?.data?.label || sourceNode?.label || edge.source),
+          title: shots[index]?.title || String(sourceNode?.data?.label || sourceNode?.label || edge.source),
           sourceNodeId: edge.source,
           mimeType: output.value.mimeType,
-          prompt: "",
+          prompt: shots[index] ? composeFirstPersonH3Prompt(nodeData.value.firstPerson, povState, shots[index]) : "",
         }];
       });
-    const manualClips: DramaClip[] = (sceneData?.manualClips ?? []).filter(clip => clip.path.trim()).map(clip => ({
+    const manualClips: DramaClip[] = (sceneData?.manualClips ?? []).filter(clip => clip.path.trim()).map((clip, index) => ({
       id: clip.id,
       title: clip.title,
       path: clip.path,
       mimeType: clip.mimeType || "video/mp4",
-      prompt: "",
+      prompt: shots[videoClips.length + index] ? composeFirstPersonH3Prompt(nodeData.value.firstPerson, povState, shots[videoClips.length + index]!) : "",
     }));
     const nextEdge = sceneData?.mode === "next"
       ? edges.find(edge => edge.source === sceneNode.id && edge.sourceHandle === "next" && sceneNodeIds.has(edge.target))
@@ -274,6 +342,8 @@ function buildCanvasProject(): DramaProject {
       clips: [...videoClips, ...manualClips],
       ...(nextEdge ? { nextSceneId: nextEdge.target } : {}),
       choices,
+      povState,
+      shots,
     };
   });
   return {
@@ -283,13 +353,14 @@ function buildCanvasProject(): DramaProject {
     title: String(node.data.label || "互动影游"),
     startSceneId: startEdge?.source ?? "",
     scenes,
+    ...(nodeData.value.firstPerson ? { firstPerson: nodeData.value.firstPerson } : {}),
     updatedAt: Date.now(),
   };
 }
 
 const project = computed(buildCanvasProject);
 const editorVisible = ref(false);
-const activeTab = ref<"tree" | "connector" | "choice" | "preview">("tree");
+const activeTab = ref<"tree" | "connector" | "choice" | "firstPerson" | "preview">("tree");
 const selectedSceneId = ref(project.value.startSceneId);
 
 const generationState = reactive<RuntimeState>({
@@ -316,6 +387,31 @@ let exportController: AbortController | undefined;
 const startScene = computed(() => project.value.scenes.find(scene => scene.id === project.value.startSceneId));
 const choiceCount = computed(() => project.value.scenes.reduce((total, scene) => total + scene.choices.length, 0));
 const connectorCount = computed(() => project.value.scenes.filter(scene => scene.nextSceneId).length);
+const firstPerson = computed(() => nodeData.value.firstPerson!);
+
+function addCharacterReference() {
+  firstPerson.value.characterReferences.push(createFirstPersonCharacterReference());
+}
+
+function removeCharacterReference(referenceId: string) {
+  firstPerson.value.characterReferences = firstPerson.value.characterReferences.filter(reference => reference.id !== referenceId);
+}
+
+function updateCharacterReferenceRole(reference: FirstPersonCharacterReference) {
+  reference.referencePrompt = reference.role === "player" ? defaultPlayerFourViewPrompt : reference.role === "character" ? defaultCharacterFourViewPrompt : "";
+}
+const forbiddenBreaksText = computed({
+  get: () => firstPerson.value.forbiddenBreaks.join("\n"),
+  set: value => { firstPerson.value.forbiddenBreaks = value.split(/\r?\n/).map(item => item.trim()).filter(Boolean); },
+});
+const firstPersonShotStats = computed(() => project.value.scenes.map(scene => ({
+  sceneId: scene.id,
+  title: scene.title || scene.id,
+  shots: scene.shots.length,
+  videos: scene.clips.length,
+  promptReady: scene.shots.filter(shot => shot.prompt.integratedMultimodalDescription.trim()).length,
+  povReady: !!scene.povState?.eyeHeight.trim(),
+})));
 const validation = computed(() => validateDramaProject(project.value));
 const bilibiliWarnings = computed(() => getBilibiliWarnings(project.value));
 const gameOutput = computed(() => {
@@ -480,10 +576,13 @@ async function applyStoryPlan(plan: DramaProject) {
           mode: scene.choices.length ? "choices" as const : scene.nextSceneId ? "next" as const : "end" as const,
           choices: scene.choices.map(choice => ({ id: choice.id, label: choice.label })),
           manualClips: scene.clips.filter(clip => !clip.sourceNodeId && clip.path).map(clip => ({ id: clip.id, title: clip.title, path: clip.path!, mimeType: clip.mimeType || "video/mp4" })),
+          povState: scene.povState ?? createInteractiveSceneData(scene.title).povState,
+          shots: scene.shots ?? [],
         },
       },
     };
   });
+  nodeData.value.firstPerson = plan.firstPerson;
   flow.addNodes(nodes);
   await nextTick();
   await nextTick();
@@ -514,12 +613,22 @@ async function confirmGenerate() {
   void startGeneration(undefined, false);
 }
 
+function assertGenerationReady(scenes: DramaScene[]) {
+  const sceneIds = new Set(scenes.map(scene => scene.id));
+  const issues = validateDramaProject(project.value).errors.filter(issue => !issue.sceneId || sceneIds.has(issue.sceneId));
+  if (!issues.length) return;
+  const details = issues.slice(0, 8).map(issue => issue.sceneId ? `${sceneName(issue.sceneId)}：${issue.message}` : issue.message);
+  if (issues.length > details.length) details.push(`另有 ${issues.length - details.length} 个错误`);
+  throw new Error(`第一人称生成门禁未通过，已阻止启动生成：\n${details.join("\n")}`);
+}
+
 async function startGeneration(sceneIds?: string[], force = false) {
   if (generationState.status === "running") throw new Error("视频生成队列正在运行");
   const targetSceneIds = sceneIds?.length ? new Set(sceneIds) : undefined;
   const scenes = getSceneOrder(project.value)
     .map(sceneId => project.value.scenes.find(scene => scene.id === sceneId))
     .filter((scene): scene is DramaScene => !!scene && (!targetSceneIds || targetSceneIds.has(scene.id)));
+  assertGenerationReady(scenes);
   const candidates = scenes.flatMap(scene => scene.clips.filter(clip => clip.sourceNodeId && (force || !resolveClipMedia(clip))).map(clip => ({ scene, clip })));
   if (!candidates.length) throw new Error("没有可调度的视频片段");
   const controller = new AbortController();
@@ -553,7 +662,7 @@ async function runGeneration(scenes: DramaScene[], force: boolean, signal: Abort
   for (const scene of scenes) {
     generationState.currentSceneId = scene.id;
     generationState.message = `生成场景：${scene.title || scene.id}`;
-    for (const clip of scene.clips) {
+    for (const [clipIndex, clip] of scene.clips.entries()) {
       signal.throwIfAborted();
       if (!clip.sourceNodeId) continue;
       if (!force && resolveClipMedia(clip)) continue;
@@ -561,12 +670,9 @@ async function runGeneration(scenes: DramaScene[], force: boolean, signal: Abort
       const sourceNode = flow.findNode(clip.sourceNodeId);
       if (!sourceNode) throw new Error(`场景“${scene.title}”绑定的生成节点不存在`);
       const tools = getNodeTools();
-      const available = [...tools.list([clip.sourceNodeId], ["node:generateVideo", "node:getGenerationStatus", "node:setPrompt"])].map(tool => tool.name);
+      const available = [...tools.list([clip.sourceNodeId], ["node:generateVideo", "node:getGenerationStatus", "node:setPrompt", "node:setConfig"])].map(tool => tool.name);
       if (!available.includes("node:generateVideo") || !available.includes("node:getGenerationStatus")) {
         throw new Error(`节点“${sourceNode.data?.label || sourceNode.id}”不支持视频生成调度`);
-      }
-      if (clip.prompt.trim() && available.includes("node:setPrompt")) {
-        await tools.call({ nodeId: clip.sourceNodeId, name: "node:setPrompt", args: { prompt: clip.prompt } }, signal);
       }
       const current = await tools.call({ nodeId: clip.sourceNodeId, name: "node:getGenerationStatus", args: {} }, signal) as { status?: string; error?: string; task?: { state?: string } };
       const hasRunningTask = current.status === "running" || !!current.task && !["failed", "cancelled"].includes(current.task.state || "");
@@ -575,7 +681,16 @@ async function runGeneration(scenes: DramaScene[], force: boolean, signal: Abort
         await persistRuntime(signal);
         continue;
       }
-      if (!hasRunningTask) await tools.call({ nodeId: clip.sourceNodeId, name: "node:generateVideo", args: {} }, signal);
+      if (!hasRunningTask) {
+        const shot = scene.shots[clipIndex];
+        if (shot && available.includes("node:setConfig")) {
+          await tools.call({ nodeId: clip.sourceNodeId, name: "node:setConfig", args: { duration: shot.duration } }, signal);
+        }
+        if (clip.prompt.trim() && available.includes("node:setPrompt")) {
+          await tools.call({ nodeId: clip.sourceNodeId, name: "node:setPrompt", args: { prompt: clip.prompt } }, signal);
+        }
+        await tools.call({ nodeId: clip.sourceNodeId, name: "node:generateVideo", args: {} }, signal);
+      }
       await waitForSourceVideo(clip.sourceNodeId, signal);
       generationState.completed++;
       generationState.message = `已完成 ${generationState.completed}/${generationState.total} 个片段`;
@@ -807,7 +922,7 @@ nodeTools.register({
 
 nodeTools.register({
   name: "applyStoryPlan",
-  description: "把一个完整的互动剧情母版落地为画布中的多个“互动影游 · 场景”节点和真实连线。仅当画布还没有互动场景节点时允许执行，避免覆盖用户已经调整的连接；视频输入仍需用户连接或由后续生成调度绑定。",
+  description: "把一个完整的第一人称互动剧情母版落地为画布中的多个“互动影游 · 场景”节点和真实连线，包含 POV 世界状态、H3 分镜和参考标签。仅当画布还没有互动场景节点时允许执行，避免覆盖用户已经调整的连接；视频输入仍需用户连接或由后续生成调度绑定。",
   parameters: z.strictObject({ project: dramaProjectSchema }),
   async execute({ project: incoming }) {
     const parsed = dramaProjectSchema.parse(incoming);
@@ -827,7 +942,7 @@ nodeTools.register({
 
 nodeTools.register({
   name: "validateStory",
-  description: "校验剧情起点、连接器、选择器、不可达场景、回跳和平台限制。",
+  description: "校验剧情起点、连接器、选择器、第一人称契约、POV 状态、H3 分镜数量与提示词、不可达场景、回跳和平台限制。",
   parameters: z.strictObject({}),
   execute() {
     return { ...validation.value, bilibiliWarnings: bilibiliWarnings.value };
@@ -836,7 +951,7 @@ nodeTools.register({
 
 nodeTools.register({
   name: "startGeneration",
-  description: "按剧情顺序调度绑定的现有视频生成节点；只对缺失片段启动生成，立即返回队列状态，用 getGenerationStatus 查询。",
+  description: "在第一人称生成门禁通过后，按剧情顺序调度绑定的现有视频生成节点；同步分镜时长与提示词，只对缺失片段启动生成，立即返回队列状态，用 getGenerationStatus 查询。",
   parameters: z.strictObject({
     sceneIds: z.array(z.string().min(1).max(128)).max(200).optional(),
     force: z.boolean().default(false),
@@ -952,6 +1067,12 @@ onBeforeUnmount(() => {
 .editorTabs :deep(.el-tab-pane) { height: 100%; min-height: 0; }
 .treeWorkspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); gap: 12px; height: 100%; min-height: 0; }
 .issueList { margin: 6px 0 0; padding-left: 18px; line-height: 1.7; }
+.firstPersonPanel { gap: 10px; }
+.firstPersonPanel .fieldGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.firstPersonPanel .characterReferenceRow { display: grid; grid-template-columns: 140px 110px minmax(220px, 1fr) minmax(180px, 1fr) auto; gap: 8px; align-items: center; }
+.firstPersonPanel .referencePromptInput { grid-column: 1 / -1; }
+.sectionTitle { font-size: 13px; font-weight: 600; }
+.overviewRow .missing { color: var(--el-color-danger); }
 .canvasHint { display: grid; align-content: start; gap: 10px; padding: 16px; overflow: auto; border: 1px solid var(--el-border-color-light); border-radius: var(--el-border-radius-base); background: var(--el-fill-color-blank); }
 .canvasHint p { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.75; }
 .overviewPanel { display: grid; align-content: start; gap: 8px; height: 100%; padding: 16px; overflow: auto; border: 1px solid var(--el-border-color-light); border-radius: var(--el-border-radius-base); background: var(--el-bg-color); }

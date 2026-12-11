@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 export const platformSchema = z.enum(["tiktokDramaCenter", "reelShort", "dramaBox", "shortMax", "generic3x4"]);
+export const coverLanguageSchema = z.enum(["zh", "en", "es"]);
+export const coverStyleSchema = z.enum(["romance", "family", "revenge", "fantasy", "urban", "suspense", "comedy", "costume"]);
+export const coverCompositionSchema = z.enum(["couple", "family", "hero", "ensemble", "closeUp"]);
+export const coverTextPositionSchema = z.enum(["bottomCenter", "lowerLeft", "lowerRight", "center"]);
 export const relativePathSchema = z.string().trim().min(1).max(4096).refine(value => {
   const normalized = value.replaceAll("\\", "/");
   return !normalized.startsWith("/") && !/^[a-z][a-z\d+.-]*:/i.test(normalized) && !normalized.split("/").includes("..");
@@ -13,7 +17,9 @@ export const pluginConfigSchema = z.strictObject({
   coverHeight: z.number().int().min(960).max(2880).default(1440),
   screenshotLimit: z.number().int().min(4).max(20).default(12),
   browserBaseUrl: z.string().trim().url().default("http://127.0.0.1:10888"),
-  fontPath: z.string().trim().max(4096).default("C:/Windows/Fonts/msyhbd.ttc"),
+  defaultCoverStyle: coverStyleSchema.default("romance"),
+  defaultCoverModelKey: z.string().trim().min(1).max(512).default("solodramaRunningHubClosed::gptImage26Flare"),
+  allowUnknownCostSubmit: z.boolean().default(false),
   licenseeName: z.string().trim().max(500).default(""),
   licensorName: z.string().trim().max(500).default(""),
   contractName: z.string().trim().max(500).default(""),
@@ -27,13 +33,9 @@ export const prepareSchema = z.strictObject({
   outputDirectory: relativePathSchema.optional(),
   platform: platformSchema.optional(),
   title: z.string().trim().min(1).max(200).optional(),
-  subtitle: z.string().trim().max(300).optional(),
-  coverBackgroundPath: relativePathSchema.optional(),
-  coverWidth: z.number().int().min(720).max(2160).optional(),
-  coverHeight: z.number().int().min(960).max(2880).optional(),
+  coverPath: relativePathSchema,
   screenshotLimit: z.number().int().min(4).max(20).optional(),
   browserBaseUrl: z.string().trim().url().optional(),
-  fontPath: z.string().trim().max(4096).optional(),
   rightsDocumentPath: relativePathSchema.optional(),
   licenseeName: z.string().trim().max(500).optional(),
   licensorName: z.string().trim().max(500).optional(),
@@ -115,3 +117,60 @@ export type CaptureResult = {
   completedAt?: string;
 };
 
+
+export const coverPlanRequestSchema = z.strictObject({
+  language: coverLanguageSchema,
+  style: coverStyleSchema.optional(),
+  composition: coverCompositionSchema.optional(),
+  textPosition: coverTextPositionSchema.optional(),
+  typographyDirection: z.string().trim().max(2000).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  subtitle: z.string().trim().max(300).optional(),
+  referencePaths: z.array(relativePathSchema).max(16).optional(),
+  platform: platformSchema.optional(),
+}).strict();
+
+export const coverReferenceSchema = z.object({
+  path: relativePathSchema,
+  mimeType: z.string().trim().min(1).max(256),
+  label: z.string().trim().max(200),
+});
+
+export const coverTypographySchema = z.object({
+  direction: z.string().max(4000),
+  fill: z.string().max(1000),
+  outline: z.string().max(1000),
+  depth: z.string().max(1000),
+  caseStyle: z.string().max(1000),
+});
+
+export const coverPlanSchema = z.object({
+  version: z.literal(1),
+  platform: platformSchema,
+  language: coverLanguageSchema,
+  style: coverStyleSchema,
+  title: z.string().min(1).max(200),
+  subtitle: z.string().max(300).optional(),
+  composition: coverCompositionSchema,
+  textPosition: coverTextPositionSchema,
+  typography: coverTypographySchema,
+  palette: z.string().max(2000),
+  lighting: z.string().max(2000),
+  background: z.string().max(4000),
+  prompt: z.string().min(1).max(12000),
+  negativePrompt: z.string().max(6000),
+  references: z.array(coverReferenceSchema).min(1).max(16),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+});
+
+export const generateCoverSchema = z.strictObject({
+  plan: coverPlanSchema,
+  modelKey: z.string().trim().min(1).max(512).optional(),
+  outputPath: relativePathSchema,
+  allowUnknownCostSubmit: z.boolean().default(false),
+}).strict();
+
+export type CoverPlanRequest = z.infer<typeof coverPlanRequestSchema>;
+export type CoverPlan = z.infer<typeof coverPlanSchema>;
+export type GenerateCoverRequest = z.infer<typeof generateCoverSchema>;

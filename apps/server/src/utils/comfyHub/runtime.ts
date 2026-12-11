@@ -68,6 +68,24 @@ function applyTargets(workflow: Record<string, unknown>, targetValue: unknown, v
 function targetNodeId(target: Target) {
   return Array.isArray(target) ? target[0] : target.nodeId;
 }
+function workflowModelFiles(workflow: RuntimeComfyWorkflow) {
+  const models = new Set<string>();
+  try {
+    const parsed: unknown = JSON.parse(workflow.apiWorkflow);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+    for (const rawNode of Object.values(parsed as Record<string, unknown>)) {
+      if (!rawNode || typeof rawNode !== "object" || Array.isArray(rawNode)) continue;
+      const node = rawNode as Record<string, unknown>;
+      const classType = typeof node.class_type === "string" ? node.class_type : "";
+      if (!/(?:Loader|Lora|Checkpoint|UNET|VAE|CLIP)/i.test(classType)) continue;
+      if (!node.inputs || typeof node.inputs !== "object" || Array.isArray(node.inputs)) continue;
+      for (const [field, value] of Object.entries(node.inputs as Record<string, unknown>)) {
+        if (typeof value === "string" && /(?:name|ckpt|lora|unet|vae|clip|model)/i.test(field) && /\.(?:safetensors|gguf|ckpt|pt|pth|bin)$/i.test(value)) models.add(value);
+      }
+    }
+  } catch { return []; }
+  return [...models].sort();
+}
 function detachNodeReferences(workflow: Record<string, unknown>, nodeId: string) {
   for (const node of Object.values(workflow)) {
     if (!node || typeof node !== "object" || Array.isArray(node)) continue;
@@ -178,14 +196,15 @@ async function prepareVideos(workflow: Record<string, unknown>, mapping: Mapping
 async function evaluateInstance(instance: RuntimeComfyInstance, requiredNodes: string[], signal?: AbortSignal) {
   const cached = healthCache.get(instance.id);
   if (cached && cached.expires > Date.now()) {
+    if (!cached.nodes.size) return cached.error ? cached : { ...cached, error: "ComfyUI 节点清单为空或尚未加载完成" };
     const missingNodes = requiredNodes.filter(node => !cached.nodes.has(node));
     return missingNodes.length ? { ...cached, error: `当前实例缺少以下节点：${missingNodes.join("、")}` } : cached;
   }
   try {
     const readiness = await ensureComfyInstance(instance, signal);
     const probe = readiness.probe;
-    if (probe.health.status === "offline") {
-      const value = { expires: Date.now() + 5000, nodes: new Set<string>(), models: new Set<string>(), online: false, queue: 0, error: probe.health.error || readiness.launch?.message || "实例离线" };
+    if (probe.health.status === "offline" || !probe.nodeNames.length) {
+      const value = { expires: Date.now() + 5000, nodes: new Set<string>(), models: new Set<string>(), online: false, queue: 0, error: probe.health.error || readiness.launch?.message || "ComfyUI 节点清单为空或尚未加载完成" };
       healthCache.set(instance.id, value);
       return value;
     }
@@ -217,9 +236,10 @@ async function selectInstance(request: HubRequest, workflow: RuntimeComfyWorkflo
   if (!candidates.length) throw new Error(requestedId ? "指定实例不存在或已禁用" : "没有可用的 ComfyUI 实例");
   const evaluated = [] as { instance: RuntimeComfyInstance; queue: number }[];
   const failures: { name: string; error: string }[] = [];
+  const requiredModels = [...new Set([...workflow.requiredModels, ...workflowModelFiles(workflow)])];
   for (const instance of candidates) {
     const value = await evaluateInstance(instance, workflow.requiredNodes, signal);
-    const missingModels = workflow.requiredModels.filter(model => !value.models.has(model));
+    const missingModels = requiredModels.filter(model => !value.models.has(model));
     if (value?.online && !value.error && missingModels.length === 0) evaluated.push({ instance, queue: value.queue });
     else if (value?.online && !value.error) failures.push({ name: instance.name, error: `当前实例缺少工作流要求的模型：${missingModels.join("、")}` });
     else failures.push({ name: instance.name, error: value?.error || "实例离线" });
@@ -274,12 +294,22 @@ function buildWorkflow(workflow: RuntimeComfyWorkflow, request: HubRequest, inst
 }
 
 function resolutionDimensions(resolution: string, ratio?: string) {
-  const requestedShortSide = Math.round(Number.parseFloat(resolution));
-  if (!Number.isFinite(requestedShortSide) || requestedShortSide < 64) return undefined;
   const match = /^(\d+):(\d+)$/.exec(ratio ?? "");
   const widthRatio = match ? Number(match[1]) : 9;
   const heightRatio = match ? Number(match[2]) : 16;
   if (!widthRatio || !heightRatio) return undefined;
+  const megapixels = /^(\d+(?:\.\d+)?)MP$/i.exec(resolution);
+  if (megapixels) {
+    const targetPixels = Number(megapixels[1]) * 1_000_000;
+    if (!Number.isFinite(targetPixels) || targetPixels <= 0) return undefined;
+    const scale = Math.sqrt(targetPixels / (widthRatio * heightRatio));
+    const align = (value: number) => Math.max(64, Math.round(value / 64) * 64);
+    const width = align(widthRatio * scale);
+    const height = align(heightRatio * scale);
+    return { width, height };
+  }
+  const requestedShortSide = Math.round(Number.parseFloat(resolution));
+  if (!Number.isFinite(requestedShortSide) || requestedShortSide < 64) return undefined;
   // ACT: H3 视频节点要求宽高按 64 对齐；以短边档位为基准，长边按比例取最近的 64 倍数。
   const shortSide = Math.max(64, Math.round(requestedShortSide / 64) * 64);
   const longSide = Math.max(64, Math.round(shortSide * Math.max(widthRatio, heightRatio) / Math.min(widthRatio, heightRatio) / 64) * 64);
@@ -307,7 +337,8 @@ export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskDa
       let selected: RuntimeComfyInstance;
       let workflow: RuntimeComfyWorkflow;
       let prepared: ReturnType<typeof buildWorkflow>;
-      const deadline = Date.now() + Math.max(1, Number(request.other?.timeoutMinutes) || 30) * 60000;
+      // ACT: ComfyUI 常受 GPU 队列影响，默认允许两小时；排队中的任务还会在 connector 中按队列状态续期。
+      const deadline = Date.now() + Math.max(1, Number(request.other?.timeoutMinutes) || 120) * 60000;
       try {
         workflow = await comfyHubStore.getWorkflow(request.model, typeof request.other?.workflowVersion === "number" ? request.other.workflowVersion : undefined);
         selected = await selectInstance(request, workflow, activeSignal);

@@ -92,8 +92,9 @@ const plugin: ToolPlugin = {
       promptSnippet: "项目付费生成前检查预算，任务完成后记录可核验成本；没有返回金额时记录未知，不能写成 0。",
       promptGuidelines: [
         "首次使用先调用 summary。setBudget 已存在时只有用户明确修改预算才覆盖。",
+        "项目总预算与节点单任务上限是持续授权：两项均已设置且报价不超过两者时，直接执行，不再重复询问预算批准。",
         "record 只接受真实可核验的金额；供应商未返回金额时使用 recordUnknown。",
-        "付费提交前把剩余额度和报价一起告知用户；报价超过剩余额度或金额未知时不得擅自提交。",
+        "仅在预算未设置、报价未知或报价超过单任务/剩余额度时询问用户；预算内任务不要反复要求确认。",
       ],
       parameters: z.toJSONSchema(requestSchema, { io: "input", target: "draft-07" }),
       async execute(_id, params) {

@@ -20,6 +20,7 @@
 </template>
 
 <script setup lang="ts">
+import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
 import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
 import { useNode, useVueFlow } from "@vue-flow/core";
 import { ElButton, ElOption, ElOptionGroup, ElPopover, ElSelect } from "element-plus";
@@ -91,7 +92,7 @@ async function refreshModels() {
       ratioFromSource = !props.settings.ratio;
       inheritModelConfig = false;
     }
-    models.value = result.filter(item => item.type === "image");
+    models.value = filterGenerationModels(result.filter(item => item.type === "image"));
     if (!props.settings.model) {
       const choice = modelGroups.value[0]?.models[0];
       props.settings.model = choice ? getNodeModelKey(choice) : "";

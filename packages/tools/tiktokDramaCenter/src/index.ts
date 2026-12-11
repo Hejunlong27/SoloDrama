@@ -11,6 +11,7 @@ import { clearDramaTask, ensureDramaStructure, generateDramaMedia, loadProgress,
 import { syncDramaToWorkbench } from "./workbenchSync";
 import { archiveDramaRelease, packageDramaRelease, writeDramaDocuments } from "./release";
 import { recordDramaCompletion } from "./ledger";
+import { filterGenerationModels, normalizeWorkflowKey } from "./workflowKeys";
 
 const configSchema = z.strictObject({
   defaultOutputDirectory: z.string().trim().min(1).max(4096).default("tiktokDramaCenter"),
@@ -81,7 +82,7 @@ const controllers = new Map<string, AbortController>();
 const defaultWorkflowKeys = {
   textToImageModel: "solodramaComfyHub::91966584-48b2-4f01-9d9c-d94329ae8001",
   imageEditModel: "solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002",
-  videoModel: "solodramaComfyHub::7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57",
+  videoModel: "solodramaComfyHub::48a45365-af1d-46d8-b0fd-98d35fdc3de0",
   rtxVsrModel: "solodramaComfyHub::c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42",
 } as const;
 
@@ -109,7 +110,7 @@ async function ensureBatchStyle(context: ToolContext, state: BatchState) {
 
 async function modelListText(context: ToolContext) {
   if (!context.media) return "当前宿主没有媒体模型，无法选择工作流。";
-  const models = await context.media.listModels();
+  const models = filterGenerationModels(await context.media.listModels());
   return models.filter(item => item.type === "image" || item.type === "video")
     .filter(item => `${item.providerId}::${item.modelId}` !== defaultWorkflowKeys.rtxVsrModel)
     .slice(0, 40).map(item => `${item.type}｜${item.providerLabel} / ${item.label}｜${item.providerId}::${item.modelId}`).join("\n").slice(0, 3200);
@@ -146,9 +147,9 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
   if (!theme) throw new Error(`无法识别题材：${themeInput || "未选择"}`);
   const language = request.language ?? languageFromText(values.language);
   if (!language) throw new Error("必须选择英语、西语或中文其中一种语言");
-  const textToImageModel = String(request.textToImageModel ?? defaultWorkflowKeys.textToImageModel).trim();
-  const imageEditModel = String(request.imageEditModel ?? defaultWorkflowKeys.imageEditModel).trim();
-  const videoModel = String(request.videoModel ?? defaultWorkflowKeys.videoModel).trim();
+  const textToImageModel = normalizeWorkflowKey(String(request.textToImageModel ?? defaultWorkflowKeys.textToImageModel));
+  const imageEditModel = normalizeWorkflowKey(String(request.imageEditModel ?? defaultWorkflowKeys.imageEditModel));
+  const videoModel = normalizeWorkflowKey(String(request.videoModel ?? defaultWorkflowKeys.videoModel));
   if (!textToImageModel || !imageEditModel || !videoModel) throw new Error("必须确认文生图、图像编辑和视频三条工作流");
   if (videoModel === defaultWorkflowKeys.rtxVsrModel) throw new Error("RTX VSR 是流水线内部后期工作流，不能作为视频生成工作流");
   await resolveMediaModel(context, textToImageModel, "image");
@@ -371,7 +372,7 @@ const plugin: ToolPlugin = {
       parameters: z.toJSONSchema(emptySchema, { io: "input", target: "draft-07" }),
       async execute() {
         if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
-        const models = await context.media.listModels();
+        const models = filterGenerationModels(await context.media.listModels());
         const result = models.filter(item => item.type === "image" || item.type === "video").map(item => { const key = `${item.providerId}::${item.modelId}`; return { type: item.type, providerId: item.providerId, providerLabel: item.providerLabel, modelId: item.modelId, label: item.label, key, isDefault: Object.values(defaultWorkflowKeys).includes(key as never), ratio: item.imageRatios ?? [], durations: item.durationResolutionMap ?? [] }; });
         return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: { models: result } };
       },
@@ -702,12 +703,13 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
     executionMode: "sequential",
     async execute(_id, params) {
       const request = modelsSchema.parse(params);
-      if (request.videoModel === defaultWorkflowKeys.rtxVsrModel) throw new Error("RTX VSR 是流水线内部后期工作流，不能作为视频生成工作流");
+      const requestedVideoModel = request.videoModel ? normalizeWorkflowKey(request.videoModel) : undefined;
+      if (requestedVideoModel === defaultWorkflowKeys.rtxVsrModel) throw new Error("RTX VSR 是流水线内部后期工作流，不能作为视频生成工作流");
       if (request.videoMode && request.videoMode !== "imageReferences") throw new Error("视频模式已固定为多参考图 imageReferences；不再支持首帧、首尾帧或文生视频模式");
       await requireBatchState(context);
       const textToImage = request.textToImageModel ? await resolveMediaModel(context, request.textToImageModel, "image") : undefined;
       const imageEdit = request.imageEditModel ? await resolveMediaModel(context, request.imageEditModel, "image") : undefined;
-      const video = request.videoModel ? await resolveMediaModel(context, request.videoModel, "video") : undefined;
+      const video = requestedVideoModel ? await resolveMediaModel(context, requestedVideoModel, "video") : undefined;
       const patch = {
         ...(textToImage ? { textToImageModel: `${textToImage.providerId}::${textToImage.modelId}` } : {}),
         ...(imageEdit ? { imageEditModel: `${imageEdit.providerId}::${imageEdit.modelId}` } : {}),

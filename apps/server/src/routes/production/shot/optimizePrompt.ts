@@ -6,7 +6,7 @@ import u from "@/utils";
 
 export default Router().post("/", validateFields({
   directory: z.string().min(1).max(4096), providerId: z.string().min(1).max(96), modelId: z.string().min(1).max(256),
-  shotId: z.uuid(), mode: z.enum(["general", "h3"]), instructions: z.string().max(10000).optional(),
+  shotId: z.uuid(), shotIds: z.array(z.uuid()).min(1).max(5).optional(), mode: z.enum(["general", "h3"]), instructions: z.string().max(10000).optional(),
 }), async (req, res) => {
   u.mcpControl.assertAppRequest(req);
   u.multiTenant.requireDirectModelAccess();

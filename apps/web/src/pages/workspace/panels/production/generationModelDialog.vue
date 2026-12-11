@@ -24,12 +24,13 @@ import { computed, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { projectSettingsPath } from "@solodrama/node-shared/projectSettings";
+import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
 import { providerBalances, useProviderBalances } from "@/lib/providerBilling";
 import { buildProjectSettings } from "@/lib/projectDefaults";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 
 type ModelKind = "text" | "image" | "video" | "audio";
-type Model = { providerId: string; providerLabel?: string; modelId: string; label: string; type?: "image" | "video" | "audio" };
+type Model = { providerId: string; providerLabel?: string; modelId: string; label: string; type?: "image" | "video" | "audio"; category?: string };
 const props = defineProps<{ directory: string; mediaModels: Model[]; languageModels: Model[] }>();
 const visible = defineModel<boolean>({ default: false });
 const emit = defineEmits<{ saved: [settings: SoloDramaProjectSettings] }>();
@@ -41,7 +42,7 @@ const project = ref<SoloDramaProjectSettings>();
 const selectedKeys = reactive<Record<ModelKind, string>>({ text: "", image: "", video: "", audio: "" });
 const tabs = [{ label: "生图模型", value: "image" }, { label: "视频模型", value: "video" }, { label: "音频模型", value: "audio" }, { label: "文本模型", value: "text" }] as const;
 useProviderBalances();
-const currentModels = computed(() => kind.value === "text" ? props.languageModels : props.mediaModels.filter(model => model.type === kind.value));
+const currentModels = computed(() => kind.value === "text" ? props.languageModels : filterGenerationModels(props.mediaModels.filter(model => model.type === kind.value)));
 watch(visible, async value => {
   if (!value || !props.directory) return;
   loading.value = true;

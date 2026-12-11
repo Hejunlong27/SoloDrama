@@ -36,6 +36,7 @@
                 <span class="instanceIcon"><icon-cloud :size="20" /></span>
                 <div><strong>{{ item.name }}</strong><small>{{ item.platformLabel }}{{ item.group ? ` · ${item.group}` : '' }}</small></div>
               </div>
+              <el-tag v-if="item.enabled" type="success" effect="dark">当前通道</el-tag>
               <el-tag :type="healthType(item)" effect="plain">{{ healthLabel(item) }}</el-tag>
             </div>
             <code class="endpoint">{{ item.endpoint }}</code>
@@ -48,6 +49,7 @@
             <div class="cardTags" v-if="item.tags.length"><el-tag v-for="tag in item.tags" :key="tag" size="small">{{ tag }}</el-tag></div>
             <div class="cardActions">
               <el-button size="small" :icon="IconPlugConnected" :loading="testingId === item.id" :title="canLaunch(item) ? '启动实例并检测连接' : '检测连接'" @click="test(item.id)">{{ canLaunch(item) ? '启动并检测' : '探测可用性' }}</el-button>
+              <el-button v-if="!item.enabled" size="small" type="primary" plain :loading="activatingId === item.id" @click="activateInstance(item)">设为当前通道</el-button>
               <el-button size="small" :icon="IconEdit" @click="openInstance(item)">编辑</el-button>
               <el-button size="small" :icon="IconTrash" type="danger" plain @click="removeInstance(item)">删除</el-button>
             </div>
@@ -69,14 +71,14 @@
 
       <el-tab-pane label="2. 工作流运行" name="workflows">
         <div class="toolbar">
-          <el-text type="info">{{ workflows.length }} 个工作流 · 运行时自动探测并选择实例</el-text>
+          <div class="workflowToolbarLeft"><el-segmented v-model="workflowPurpose" :options="workflowPurposeOptions" size="small" /><el-text type="info">{{ visibleWorkflows.length }} 个工作流 · 运行时自动探测并选择实例</el-text></div>
           <div class="toolbarActions">
             <el-button :icon="IconRefresh" :loading="loadingWorkflows" @click="loadWorkflows">刷新</el-button>
             <el-button type="primary" :icon="IconUpload" @click="openWorkflowImport">导入工作流</el-button>
           </div>
         </div>
         <div class="workflowGrid">
-          <article v-for="item in workflows" :key="item.id" class="workflowCard">
+          <article v-for="item in visibleWorkflows" :key="item.id" class="workflowCard">
             <div class="cardTop">
               <div><strong>{{ item.name }}</strong><small>{{ item.category }} · v{{ item.version }}</small></div>
               <el-tag effect="plain">{{ typeLabel[item.type] }}</el-tag>
@@ -102,6 +104,7 @@
               <el-button size="small" :icon="IconTrash" type="danger" plain @click="removeWorkflow(item)">删除</el-button>
             </div>
           </article>
+          <el-empty v-if="!visibleWorkflows.length" description="当前分类没有工作流" :imageSize="64" />
           <button type="button" class="addCard workflowAdd" @click="openWorkflowImport"><icon-upload :size="26" /><span>导入 API 或 UI 工作流 JSON</span></button>
         </div>
       </el-tab-pane>
@@ -198,7 +201,7 @@
           </el-collapse-item>
         </el-collapse>
         <div class="switches">
-          <el-checkbox v-model="instanceForm.enabled">启用实例</el-checkbox>
+          <el-checkbox v-model="instanceForm.enabled">启用为当前通道（同时只能启用一个）</el-checkbox>
           <el-checkbox v-model="instanceForm.favorite">收藏</el-checkbox>
           <el-checkbox v-model="instanceForm.allowPrivateNetwork">允许本机/局域网地址</el-checkbox>
         </div>
@@ -307,6 +310,7 @@ const loadingInstances = ref(false);
 const loadingWorkflows = ref(false);
 const loadingTasks = ref(false);
 const testingId = ref("");
+const activatingId = ref("");
 const connectingLocal = ref(false);
 const details = reactive<Record<string, { nodeCount: number; health?: Health; features: string[]; launch?: LaunchState }>>({});
 let localAutoAttempted = false;
@@ -315,6 +319,13 @@ const compatibility = reactive<Record<string, { compatible: boolean; missingNode
 const onlineCount = computed(() => instances.value.filter(item => item.health?.status === "online" || item.health?.status === "degraded").length);
 const runnableInstances = computed(() => instances.value.filter(item => item.enabled));
 const typeLabel = { image: "图片", video: "视频", audio: "音频" } as const;
+const workflowPurpose = ref<"generation" | "upscale">("generation");
+const isUpscaleWorkflow = (item: Workflow) => item.category === "高清放大" || /(?:高清放大|超分|RTX.*放大|SeedVR2?.*放大|Topaz.*放大)/i.test(item.name);
+const visibleWorkflows = computed(() => workflows.value.filter(item => workflowPurpose.value === "upscale" ? isUpscaleWorkflow(item) : !isUpscaleWorkflow(item)));
+const workflowPurposeOptions = computed(() => [
+  { label: `生成工作流 ${workflows.value.filter(item => !isUpscaleWorkflow(item)).length}`, value: "generation" },
+  { label: `高清放大 ${workflows.value.filter(isUpscaleWorkflow).length}`, value: "upscale" },
+]);
 const healthType = (item: Instance) => item.health?.status === "online" ? "success" : item.health?.status === "degraded" ? "warning" : item.health?.status === "offline" ? "danger" : "info";
 const healthLabel = (item: Instance) => item.health?.status === "online" ? "在线" : item.health?.status === "degraded" ? "可用（降级）" : item.health?.status === "offline" ? "离线" : "未检测";
 const sourceLabel = (value: Workflow["sourceType"]) => ({ local: "本地", http: "HTTP", git: "Git", s3: "S3", market: "市场扩展" })[value];
@@ -382,6 +393,32 @@ function isLoopbackEndpoint(value: string) {
 function canLaunch(item: Instance) {
   return item.autoStart || (item.allowPrivateNetwork && isLoopbackEndpoint(item.endpoint));
 }
+async function activateInstance(item: Instance) {
+  if (activatingId.value) return;
+  activatingId.value = item.id;
+  try {
+    await http<Instance>({
+      method: "PUT",
+      url: "/api/comfyHub/instances/save",
+      data: {
+        id: item.id, name: item.name, platformLabel: item.platformLabel, endpoint: item.endpoint,
+        websocketEndpoint: item.websocketEndpoint, authMode: item.authMode, authHeaderName: item.authHeaderName,
+        allowPrivateNetwork: item.allowPrivateNetwork, connectionTimeoutMs: item.connectionTimeoutMs,
+        priority: item.priority, enabled: true, favorite: item.favorite, group: item.group, tags: item.tags,
+        note: item.note, autoStart: item.autoStart, startMode: item.startMode, startCommand: item.startCommand,
+        startWorkingDirectory: item.startWorkingDirectory, startUrl: item.startUrl, startMethod: item.startMethod,
+        startBody: item.startBody, startTimeoutSeconds: item.startTimeoutSeconds, expectedRevision: instanceRevision.value,
+      },
+    });
+    ElMessage.success(`已切换到 ${item.name}`);
+    await loadInstances();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "切换 ComfyUI 通道失败");
+  } finally {
+    activatingId.value = "";
+  }
+}
+
 async function test(id: string) {
   testingId.value = id;
   try {
@@ -560,7 +597,7 @@ onMounted(() => { void loadInstances(); void loadWorkflows(); });
 .hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; padding: 18px 20px; border: 1px solid var(--el-border-color-lighter); border-radius: calc(var(--ui-radius) * 1.5); background: radial-gradient(circle at 85% 20%, color-mix(in srgb, var(--el-color-primary) 18%, transparent), transparent 35%), var(--el-fill-color-lighter); h3 { margin: 5px 0 7px; font-size: 20px; } p { max-width: 720px; margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.7; } } .heroActions { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .eyebrow { color: var(--el-color-primary); font-size: 10px; letter-spacing: .16em; }
 .hubTabs { :deep(.el-tabs__content) { overflow: visible; } }
-.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }.workflowToolbarLeft { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .toolbarActions { display: flex; gap: 8px; }
 .instanceGrid, .workflowGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .instanceCard, .workflowCard, .addCard { min-width: 0; padding: 15px; border: 1px solid var(--el-border-color-lighter); border-radius: calc(var(--ui-radius) * 1.4); background: var(--el-bg-color-overlay); }

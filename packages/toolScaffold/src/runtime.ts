@@ -86,6 +86,7 @@ export interface MediaModel {
   modelId: string;
   label: string;
   type: "image" | "video" | "audio";
+  category?: string;
   mode?: unknown;
   imageSizes?: string[];
   imageRatios?: string[];
@@ -109,6 +110,7 @@ export interface MediaGenerationRequest {
   prompt: string;
   other?: Record<string, unknown>;
   outputDirectory?: string;
+  outputBaseName?: string;
   images?: MediaReference[];
   videos?: MediaReference[];
   audios?: MediaReference[];
@@ -232,6 +234,8 @@ export interface ProductionContext {
     kind: string; input: string; providerId?: string; modelId?: string; section: string; rawResponse?: string;
   }, options?: { force?: boolean; sections?: string[] }): Promise<ProductionDocument>;
   startGeneration(expectedRevision: number, input: ProductionGenerationRequest): Promise<{ itemId: string; taskId: string; task: unknown }>;
+  createStoryboardSheet(expectedRevision: number, episodeId: string, gridSize: 9 | 25): Promise<ProductionDocument>;
+  sliceStoryboardSheet(expectedRevision: number, sheetId: string): Promise<ProductionDocument>;
   syncGeneration(expectedRevision?: number, resume?: boolean): Promise<ProductionDocument>;
   confirmEntity(expectedRevision: number, targetType: string, targetId: string | undefined, confirmed: boolean): Promise<ProductionDocument>;
   attachReference(expectedRevision: number, input: { targetType: "character" | "location" | "prop"; targetId: string; assetId: string; kind?: string; confirmed?: boolean }): Promise<ProductionDocument>;

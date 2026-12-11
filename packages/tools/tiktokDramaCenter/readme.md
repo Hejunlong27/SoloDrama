@@ -8,7 +8,7 @@
 2. 未明确指定工作流时，自动使用以下全局默认工作流：
    - 文生图：`Moss 文生图`（`solodramaComfyHub::91966584-48b2-4f01-9d9c-d94329ae8001`）
    - 图像编辑：`Qwen Image 2.1 Turbo 图生图（4 图）`（`solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002`）
-   - 视频：`MiniMax H3 短剧视频 Pika 6步加速（种子锁定版）`（`solodramaComfyHub::7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57`）
+   - 视频：`MiniMax H3 短剧视频（均衡版）`（`solodramaComfyHub::48a45365-af1d-46d8-b0fd-98d35fdc3de0`）
 3. 启动时填写已签章权利声明路径；没有则留空，交付时会生成未签章 DOCX 并明确标记。
 
 ## 单部生产

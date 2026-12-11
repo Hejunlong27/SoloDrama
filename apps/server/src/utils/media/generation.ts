@@ -43,6 +43,12 @@ const mediaExtensions: Record<string, string> = {
   "audio/flac": "flac", "audio/aac": "aac", "audio/mp4": "m4a", "audio/opus": "opus", "audio/pcm": "pcm",
 };
 
+function outputStem(request: MediaGenerationRequest, mediaType: "image" | "video" | "audio", task: { taskId: string } | undefined, index: number) {
+  const base = (request.outputBaseName ?? "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().replace(/[. ]+$/g, "").slice(0, 160);
+  if (base) return `${base}${index ? `-${index + 1}` : ""}`;
+  return `${mediaType}${task ? `${task.taskId.replaceAll("-", "")}${index}` : crypto.randomUUID()}`;
+}
+
 function invalid(message: string): never {
   throw Object.assign(new Error(message), { status: 400 });
 }
@@ -67,19 +73,40 @@ export async function listMediaModels(): Promise<MediaModel[]> {
   if (modelGateway.enabled()) return modelGateway.catalog(["image", "video", "audio"]);
   const hubModels = await comfyHubStore.models();
   const installedProviders = await listMediaProviders();
+  const hiddenProviderIds = new Set(["solodramaComfy", "solodramaComfyCloud"]);
+  const providerConfigs = record(conf.get("settings", {}).mediaProviderConfigs);
+  const isConfigured = (provider: typeof installedProviders[number]) => {
+    const apiKeyRule = Array.isArray(provider.rules) && provider.rules.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "apiKey");
+    if (!apiKeyRule) return true;
+    const config = record(providerConfigs[provider.id]);
+    return typeof config.apiKey === "string" && !!config.apiKey.trim();
+  };
   installedProviders.sort((left, right) => Number(right.id === "solodrama") - Number(left.id === "solodrama"));
-  const providerModels = installedProviders.filter(provider => provider.id !== "solodrama" && provider.id !== "solodramaComfyHub").flatMap(provider => provider.models.flatMap(model => {
+  const providerModels = installedProviders.filter(provider => provider.id !== "solodrama" && provider.id !== "solodramaComfyHub"
+    && !hiddenProviderIds.has(provider.id) && !provider.loadError && isConfigured(provider)).flatMap(provider => provider.models.flatMap(model => {
     if (model.type !== "image" && model.type !== "video" && model.type !== "audio") return [];
     const builtIn = (mediaProviders as readonly Provider[]).find(item => item.id === provider.id)?.models.find(item => item.id === model.id);
+    const rules = Array.isArray(model.rules) ? [...model.rules] : [];
+    if (!rules.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "confirmedMaxCost")) {
+      rules.push({
+        type: "inputNumber",
+        field: "confirmedMaxCost",
+        title: model.type === "image" ? "本次单图 CNY 上限（必须大于 0）" : "本次单任务 CNY 上限（必须大于 0）",
+        value: model.type === "image" ? 1 : 5,
+        props: { min: 0, max: model.type === "image" ? 100 : 10000, step: 0.01 },
+      });
+    }
     return [{
       providerId: provider.id, providerLabel: provider.label, modelId: model.id, label: model.label, type: model.type,
       supportsPrice: "supportsPrice" in provider && provider.supportsPrice === true,
-      rules: model.rules,
+      rules,
       mode: model.mode, durationResolutionMap: model.durationResolutionMap, audio: model.audio,
       ...(model.type === "audio" ? { voices: model.voices } : {}),
       ...(model.type === "image" ? {
         imageSizes: imageOptions(Array.isArray(model.imageSizes) ? model.imageSizes : builtIn?.imageSizes, /^[^\u0000-\u001f\u007f]+$/),
-        imageRatios: imageOptions(Array.isArray(model.imageRatios) ? model.imageRatios : builtIn?.imageRatios, /^[1-9]\d{0,3}:[1-9]\d{0,3}$/),
+        imageRatios: imageOptions(Array.isArray(model.imageRatios) ? model.imageRatios : builtIn?.imageRatios, /^(?:auto|[1-9]\d{0,3}:[1-9]\d{0,3})$/),
+      } : model.type === "video" ? {
+        imageRatios: imageOptions(Array.isArray(model.imageRatios) ? model.imageRatios : builtIn?.imageRatios, /^(?:auto|[1-9]\d{0,3}:[1-9]\d{0,3})$/),
       } : {}),
     } as MediaModel];
   }));
@@ -298,7 +325,7 @@ async function executeMedia(
   const checkpoint = task?.checkpoint;
   const saved = new Map<number, GeneratedMedia>();
   for (const file of checkpoint?.files ?? []) {
-    const expected = join(outputDirectory, `${mediaType}${task!.taskId.replaceAll("-", "")}${file.index}.${mediaExtensions[file.mimeType]}`).replace(/\\/g, "/");
+    const expected = join(outputDirectory, `${outputStem(request, mediaType, task, file.index)}.${mediaExtensions[file.mimeType]}`).replace(/\\/g, "/");
     if (file.path !== expected || file.mediaType !== mediaType) invalid("任务结果文件记录与原生成请求不匹配");
     const { path } = await resolveWorkspacePath(directory, file.path);
     try {
@@ -371,7 +398,7 @@ async function executeMedia(
       const release = lockWorkspaceFiles([output.path]);
       try {
         await mkdir(output.path, { recursive: true });
-        const file = join(outputDirectory, `${mediaType}${task ? `${task.taskId.replaceAll("-", "")}${index}` : crypto.randomUUID()}.${mediaExtensions[mimeType]}`);
+        const file = join(outputDirectory, `${outputStem(request, mediaType, task, index)}.${mediaExtensions[mimeType]}`);
         const { path } = await resolveWorkspacePath(directory, file);
         const outputFile = { path: relative(directory, path).replace(/\\/g, "/"), mimeType, mediaType };
         if (task) {

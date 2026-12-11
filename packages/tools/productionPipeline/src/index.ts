@@ -96,6 +96,12 @@ const productionGenerationSchema = z.strictObject({
   format: z.string().max(64).optional(),
   continueFromPreviousShot: z.boolean().optional(),
 });
+const createStoryboardSheetSchema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative(),
+  episodeId: z.uuid(),
+  gridSize: z.union([z.literal(9), z.literal(25)]).default(25).describe("9 为 3×3、1920×1080 轻量参考；25 为 5×5、3840×2160 执行分镜"),
+});
+const sliceStoryboardSheetSchema = z.strictObject({ expectedRevision: z.number().int().nonnegative(), sheetId: z.uuid() });
 const syncProductionSchema = z.strictObject({ expectedRevision: z.number().int().nonnegative().optional(), resume: z.boolean().default(false) });
 const creativeMediaSchema = z.strictObject({
   providerId: z.string().max(96).optional(),
@@ -112,6 +118,9 @@ const creativeMediaSchema = z.strictObject({
   negativePrompt: z.string().max(100000).optional(),
 });
 
+function isUpscaleMediaModel(model: { providerId: string; label: string; category?: string }) {
+  return model.providerId === "solodramaComfyHub" && (model.category === "高清放大" || /(?:高清放大|超分|RTX\\s*(?:VSR|图像|视频)?.*放大|SeedVR2?.*放大|Topaz.*放大)/i.test(model.label));
+}
 function productionSummary(document: ProductionDocument) {
   return {
     revision: document.revision,
@@ -126,6 +135,7 @@ function productionSummary(document: ProductionDocument) {
     })) })),
     assets: document.assets.map(item => ({ id: item.id, type: item.type, path: item.path, confirmed: item.confirmed })),
     pendingJobs: document.generationJobs.filter(item => item.status === "generating").map(item => ({ id: item.id, taskId: item.taskId, kind: item.kind, targetId: item.targetId })),
+    storyboardSheets: document.storyboardSheets.map(sheet => ({ id: sheet.id, episodeId: sheet.episodeId, index: sheet.index, status: sheet.status, rows: sheet.rows, columns: sheet.columns, width: sheet.width, height: sheet.height, shotIds: sheet.shotIds, assetId: sheet.assetId })),
   };
 }
 async function scanVideos(context: Parameters<ToolPlugin["createTools"]>[0], directory: string, depth: number) {
@@ -281,7 +291,7 @@ const plugin: ToolPlugin = {
     };
     async function chooseMediaModel(type: "image" | "video" | "audio", providerId?: string, modelId?: string) {
       if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
-      const models = (await context.media.listModels()).filter(model => model.type === type);
+      const models = (await context.media.listModels()).filter(model => model.type === type && !isUpscaleMediaModel(model));
       if (!models.length) throw new Error(`没有可用的${type === "image" ? "图片" : type === "video" ? "视频" : "音频"}模型`);
       if (providerId || modelId) {
         const selected = models.find(model => (!providerId || model.providerId === providerId) && (!modelId || model.modelId === modelId));
@@ -321,7 +331,7 @@ const plugin: ToolPlugin = {
       parameters: z.toJSONSchema(z.strictObject({}), { io: "input", target: "draft-07" }),
       async execute() {
         if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
-        const models = await context.media.listModels();
+        const models = (await context.media.listModels()).filter(model => !isUpscaleMediaModel(model));
         const result = models.filter(model => ["image", "video", "audio"].includes(model.type)).map(model => ({
           providerId: model.providerId, providerLabel: model.providerLabel, modelId: model.modelId, label: model.label, type: model.type,
           mode: model.mode, imageSizes: model.imageSizes, imageRatios: model.imageRatios, durationResolutionMap: model.durationResolutionMap,
@@ -411,6 +421,39 @@ const plugin: ToolPlugin = {
         const { expectedRevision: _expectedRevision, ...input } = request;
         const task = await production.startGeneration(expectedRevision, { ...input, providerId: model.providerId, modelId: model.modelId } as ProductionGenerationRequest);
         return { content: [{ type: "text", text: JSON.stringify(task, null, 2) }], details: task };
+      },
+    }, {
+      name: "createProductionStoryboardSheet",
+      label: "创建分镜参考组",
+      description: "按当前分集尚未分配镜头的顺序创建 9 或 25 宫格分镜参考组。H3 镜头较少时优先用 9（3×3、1920×1080），镜头较多或需要 4K 逐镜首帧时用 25（5×5、3840×2160）。创建后用 startProductionGeneration 生成 storyboardSheet，再同步并切割。",
+      parameters: z.toJSONSchema(createStoryboardSheetSchema, { io: "input", target: "draft-07" }),
+      executionMode: "sequential",
+      async execute(_id, params) {
+        const request = createStoryboardSheetSchema.parse(params);
+        const document = await requireProduction().createStoryboardSheet(request.expectedRevision, request.episodeId, request.gridSize);
+        const rows = request.gridSize === 9 ? 3 : 5;
+        const columns = rows;
+        const sheet = document.storyboardSheets
+          .filter(item => item.episodeId === request.episodeId && item.rows === rows && item.columns === columns)
+          .sort((left, right) => right.index - left.index)[0];
+        const result = {
+          revision: document.revision,
+          recommendedSize: request.gridSize === 9 ? "1920x1080" : "3840x2160",
+          sheet: sheet ? { id: sheet.id, index: sheet.index, rows: sheet.rows, columns: sheet.columns, width: sheet.width, height: sheet.height, status: sheet.status, shotIds: sheet.shotIds, assetId: sheet.assetId } : null,
+        };
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result };
+      },
+    }, {
+      name: "sliceProductionStoryboardSheet",
+      label: "切割分镜参考组",
+      description: "把已生成并同步的 9 或 25 宫格总图按实际行列切割，登记每格图片为 Production Asset，并绑定对应镜头的锁定首帧。",
+      parameters: z.toJSONSchema(sliceStoryboardSheetSchema, { io: "input", target: "draft-07" }),
+      executionMode: "sequential",
+      async execute(_id, params) {
+        const request = sliceStoryboardSheetSchema.parse(params);
+        const document = await requireProduction().sliceStoryboardSheet(request.expectedRevision, request.sheetId);
+        const result = { revision: document.revision, sheetId: request.sheetId };
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result };
       },
     }, {
       name: "syncProductionGeneration",

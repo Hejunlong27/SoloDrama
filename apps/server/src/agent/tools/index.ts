@@ -183,6 +183,8 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       get: () => production.loadProduction(cwd),
       applyUnderstanding: (expectedRevision, result, source, options) => production.applyUnderstanding(cwd, expectedRevision, result, source, options as never),
       startGeneration: (expectedRevision, input) => production.startProductionGeneration(cwd, expectedRevision, input, actor),
+      createStoryboardSheet: (expectedRevision, episodeId, gridSize) => production.createStoryboardSheet(cwd, expectedRevision, episodeId, gridSize),
+      sliceStoryboardSheet: (expectedRevision, sheetId) => production.sliceStoryboardSheet(cwd, expectedRevision, sheetId),
       syncGeneration: (expectedRevision, resume = false) => production.syncProductionGeneration(cwd, expectedRevision, resume, actor),
       confirmEntity: (expectedRevision, targetType, targetId, confirmed) => production.confirmProductionEntity(cwd, expectedRevision, targetType, targetId, confirmed),
       attachReference: (expectedRevision, input) => production.attachReference(cwd, expectedRevision, input),

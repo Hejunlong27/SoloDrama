@@ -1,6 +1,5 @@
 import { parseComfyJsonWithReport } from "@solodrama/providers/comfyWorkflow";
 import type { RuntimeComfyWorkflow } from "./store";
-import pikaSourceWorkflow from "./defaultPikaWorkflow";
 import minimaxImageSourceWorkflow from "./defaultMiniMaxImageWorkflow";
 import minimaxSourceWorkflow from "./defaultMiniMaxVideoWorkflow";
 import minimaxSecondPassSourceWorkflow from "./defaultMiniMaxSecondPassWorkflow";
@@ -1144,7 +1143,6 @@ const qwenApiWorkflow: Record<string, unknown> = {
   }
 };
 const minimaxParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSourceWorkflow));
-const pikaParsed = parseComfyJsonWithReport(JSON.stringify(pikaSourceWorkflow));
 const minimaxSecondPassParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSecondPassSourceWorkflow));
 const minimaxBalancedParsed = parseComfyJsonWithReport(JSON.stringify(minimaxBalancedSourceWorkflow));
 const minimaxCombatParsed = parseComfyJsonWithReport(JSON.stringify(minimaxCombatSourceWorkflow));
@@ -1266,6 +1264,7 @@ const minimaxMapping = {
 const minimaxBalancedMapping = {
   prompt: ["28", "prompt"],
   images: [["6", "image"], ["35", "image"], ["36", "image"], ["37", "image"], ["38", "image"], ["39", "image"], ["40", "image"], ["41", "image"], ["42", "image"]],
+  audios: [["79", "audio"], ["78", "audio"], ["77", "audio"]],
   size: ["29", "megapixels"],
   ratio: ["29", "aspect_ratio"],
   duration: ["27", "value"],
@@ -1300,17 +1299,6 @@ const minimaxImageMapping = {
     "16:9": "16:9 (Widescreen)",
     "9:16": "9:16 (Portrait Widescreen)",
   },
-};
-
-const pikaMapping = {
-  prompt: ["138", "value"],
-  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"], ["291", "image"], ["290", "image"], ["289", "image"]],
-  width: ["136", "width"],
-  height: ["136", "height"],
-  duration: ["132", "value"],
-  steps: ["163", "value"],
-  seed: ["129", "noise_seed"],
-  prefix: ["156", "filename_prefix"],
 };
 
 const minimaxSecondPassMapping = {
@@ -1440,7 +1428,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   {
     id: "48a45365-af1d-46d8-b0fd-98d35fdc3de0",
     name: "MiniMax H3 短剧视频（均衡版）",
-    description: "MiniMax H3 双采均衡版视频工作流，使用 Hybrid FL2VA/REF2VA、两段 Dual Clock 采样、Semantic Bridge、动作与运动修复 LoRA，以及 H3 Learned Latent Upscale。支持提示词、最多 9 张参考图、0.4–2MP、16:9/9:16、3–15 秒、Seed 和采样步数。",
+    description: "MiniMax H3 双采均衡版视频工作流，使用 Hybrid FL2VA/REF2VA、两段 Dual Clock 采样、Semantic Bridge、动作与运动修复 LoRA，以及 H3 Learned Latent Upscale。支持提示词、最多 9 张参考图、最多 3 路参考音频、0.4–2MP、16:9/9:16、3–15 秒、Seed 和采样步数。",
     category: "默认工作流",
     type: "video",
     format: "ui",
@@ -1466,7 +1454,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     ],
     sourceType: "local",
     sourceRef: "用户提供：(Hybird均衡版)MiniMax H3双采生视频",
-    version: 2,
+    version: 3,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1494,7 +1482,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     id: "c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42",
     name: "SoloDrama RTX VSR 视频放大 1080p",
     description: "流水线后期补充工作流。流式读取无字幕拼接母版，使用 NVIDIA RTX Video Super Resolution ULTRA 放大到 1080p，保留原音轨并以 HEVC 输出；字幕在放大完成后烧录。",
-    category: "默认工作流",
+    category: "高清放大",
     type: "video",
     format: "api",
     apiWorkflow: JSON.stringify(rtxVsrApiWorkflow, null, 2),
@@ -1504,7 +1492,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: [],
     sourceType: "local",
     sourceRef: "SoloDrama RTX VSR 后期工作流",
-    version: 1,
+    version: 2,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1513,7 +1501,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     id: "3c5f8f42-9d37-4f2c-8b1a-7e6d5c4b3a21",
     name: "SeedVR2 参考图 2K 前置放大",
     description: "所有角色、场景和道具参考图在进入视频生成前，统一使用 SeedVR2 3B FP8 与 FP16 VAE 放大到 2K。保留参考图构图和色彩，作为流水线默认前置处理。",
-    category: "默认工作流",
+    category: "高清放大",
     type: "image",
     format: "api",
     apiWorkflow: JSON.stringify(seedvrApiWorkflow, null, 2),
@@ -1522,26 +1510,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: ["seedvr2_ema_3b_fp8_e4m3fn.safetensors", "ema_vae_fp16.safetensors"],
     sourceType: "local",
     sourceRef: "用户提供：SeedVR高清放大.json",
-    version: 4,
-    versions: [],
-    createdAt: seededAt,
-    updatedAt: seededAt,
-  },
-  {
-    id: "7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57",
-    name: "MiniMax H3 短剧视频 Pika 6步加速（种子锁定版）",
-    description: "MiniMax H3 + Pika 6步加速参考图生视频工作流。支持提示词、最多 9 张参考图、分辨率、时长、采样步数、固定 Seed 和输出前缀；同一部剧使用同一 Seed。",
-    category: "默认工作流",
-    type: "video",
-    format: "ui",
-    apiWorkflow: JSON.stringify(pikaParsed.workflow, null, 2),
-    sourceWorkflow: JSON.stringify(pikaSourceWorkflow, null, 2),
-    mapping: JSON.stringify(pikaMapping, null, 2),
-    requiredNodes: nodeTypes(pikaParsed.workflow),
-    requiredModels: [],
-    sourceType: "local",
-    sourceRef: "用户提供：【MiniMax H3】短剧工作流（pika6步加速）",
-    version: 3,
+    version: 5,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,

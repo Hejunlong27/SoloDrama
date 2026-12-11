@@ -132,6 +132,14 @@ export const shotSchema = z.object({
     useShotImageReference: z.boolean().default(true),
     useBlockingReference: z.boolean().default(true),
     continueFromPreviousShot: z.boolean().default(false),
+    imageModelKey: z.string().max(1024).optional(),
+    videoModelKey: z.string().max(1024).optional(),
+    promptModelKey: z.string().max(1024).optional(),
+    videoPromptMode: z.enum(["h3", "general"]).optional(),
+    videoResolution: z.string().max(64).optional(),
+    videoRatio: z.string().max(32).optional(),
+    imageSize: z.string().max(64).optional(),
+    imageRatio: z.string().max(32).optional(),
   }).optional(),
   confirmed: z.boolean().default(false),
   revision: z.number().int().nonnegative().default(0),
@@ -192,6 +200,7 @@ export const characterSchema = z.object({
   age: z.string().max(80).default(""),
   clothingVersions: z.array(z.object({ id, name: z.string().max(160), description: z.string().max(10000).default(""), assetIds: z.array(id).default([]), confirmed: z.boolean().default(false) })).default([]),
   visualProfile: z.object({ face: z.string().max(10000).default(""), hair: z.string().max(10000).default(""), body: z.string().max(10000).default(""), style: z.string().max(10000).default("") }).default({ face: "", hair: "", body: "", style: "" }),
+  imagePrompt: z.string().max(100000).optional(),
   masterImageAssetId: id.optional(),
   variants: z.array(productionVariantSchema).optional(),
   referenceImages: z.array(referenceImageSchema).default([]),
@@ -212,6 +221,7 @@ export const locationSchema = z.object({
   colorPalette: z.string().max(10000).default(""),
   timeOfDay: z.string().max(200).default(""),
   atmosphere: z.string().max(10000).default(""),
+  imagePrompt: z.string().max(100000).optional(),
   masterImageAssetId: id.optional(),
   variants: z.array(productionVariantSchema).optional(),
   referenceImages: z.array(referenceImageSchema).default([]),
@@ -226,6 +236,7 @@ export const propSchema = z.object({
   id,
   name: z.string().min(1).max(200),
   description: z.string().max(20000).default(""),
+  imagePrompt: z.string().max(100000).optional(),
   masterImageAssetId: id.optional(),
   variants: z.array(productionVariantSchema).optional(),
   referenceImages: z.array(referenceImageSchema).default([]),
@@ -276,8 +287,8 @@ export const storyboardSheetSchema = z.object({
   status: z.enum(["draft", "generating", "completed", "failed"]).default("draft"),
   width: z.number().int().positive(),
   height: z.number().int().positive(),
-  rows: z.literal(5).default(5),
-  columns: z.literal(5).default(5),
+  rows: z.union([z.literal(3), z.literal(5)]).default(5),
+  columns: z.union([z.literal(3), z.literal(5)]).default(5),
   prompt: z.string().max(100000).default(""),
   providerId: z.string().max(96).optional(),
   modelId: z.string().max(256).optional(),
@@ -363,7 +374,17 @@ export const productionDocumentSchema = z.object({
     height: z.number().int().min(2).max(8192).default(1920),
     fps: z.number().positive().max(120).default(30),
     format: z.enum(["mp4", "mov"]).default("mp4"),
-  }).default({ aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4" }),
+    subtitle: z.object({
+      enabled: z.boolean().default(true),
+      preset: z.enum(["tiktok", "hongguo", "custom"]).default("tiktok"),
+      fontFamily: z.string().max(200).default("思源黑体"),
+      fontSize: z.number().positive().max(200).default(42),
+      textColor: z.string().max(32).default("#FFFFFF"),
+      strokeColor: z.string().max(32).default("#111111"),
+      backgroundColor: z.string().max(32).default("transparent"),
+      safeArea: z.number().min(0).max(0.4).default(0.08),
+    }).default({ enabled: true, preset: "tiktok", fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.08 }),
+  }).default({ aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4", subtitle: { enabled: true, preset: "tiktok", fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.08 } }),
   sources: z.array(z.object({ id, kind: z.string().max(80), providerId: z.string().max(96).optional(), modelId: z.string().max(256).optional(), inputHash: z.string().max(128), section: z.string().max(120), rawResponse: z.string().max(500000).optional(), createdAt: timestamp })).default([]),
   revisions: z.array(z.object({ revision: z.number().int().nonnegative(), action: z.string().max(120), createdAt: timestamp, snapshot: z.string().max(16 * 1024 * 1024) })).max(20).default([]),
   confirmedSections: z.record(z.string(), z.boolean()).default({}),
@@ -403,7 +424,7 @@ export type ScriptUnderstanding = z.infer<typeof scriptUnderstandingSchema>;
 
 export function emptyProductionDocument(name: string): ProductionDocument {
   const now = Date.now();
-  return { schemaVersion: 1, revision: 0, id: crypto.randomUUID(), name, description: "", storyIdea: "", synopsis: "", world: "", characters: [], locations: [], props: [], storyTimeline: [], continuityWarnings: [], episodes: [], assets: [], timeline: [], canvasBindings: [], generationJobs: [], storyboardSheets: [], episodeVideoJobs: [], output: { aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4" }, sources: [], revisions: [], confirmedSections: {}, createdAt: now, updatedAt: now };
+  return { schemaVersion: 1, revision: 0, id: crypto.randomUUID(), name, description: "", storyIdea: "", synopsis: "", world: "", characters: [], locations: [], props: [], storyTimeline: [], continuityWarnings: [], episodes: [], assets: [], timeline: [], canvasBindings: [], generationJobs: [], storyboardSheets: [], episodeVideoJobs: [], output: { aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4", subtitle: { enabled: true, preset: "tiktok", fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.08 } }, sources: [], revisions: [], confirmedSections: {}, createdAt: now, updatedAt: now };
 }
 
 

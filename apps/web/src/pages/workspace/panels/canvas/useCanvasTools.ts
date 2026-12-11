@@ -17,6 +17,7 @@ import { canvasEdgeSummary, canvasNodeSummary, createCanvasQueries, isCanvasRead
 export function useCanvasTools(options: {
   availableNodes: Ref<{ type: string; label: string }[]>;
   flushSave(): Promise<void>;
+  flushSaveNodes(nodeIds: string[]): Promise<void>;
   reloadPlugin(type: "node" | "tool", name: string): Promise<void>;
   menu(): {
     getCanvases(signal?: AbortSignal): Promise<{ id: string; name: string }[]>;
@@ -109,7 +110,10 @@ export function useCanvasTools(options: {
                 canvasSignal.throwIfAborted();
                 result = await execute({ name: "getCanvas", args: {} }, callSignal, id);
               }
-              if (!isCanvasRead(request.name) && !["selectNodes", "transcribeAudio", "developPlugin"].includes(request.name)) await options.flushSave();
+              if (!isCanvasRead(request.name) && !["selectNodes", "transcribeAudio", "developPlugin"].includes(request.name)) {
+                const nodeId = request.name === "nodeTools" && typeof request.args.nodeId === "string" ? request.args.nodeId : undefined;
+                await options.flushSaveNodes(nodeId ? [nodeId] : []);
+              }
               callSignal.throwIfAborted();
               canvasSignal.throwIfAborted();
               return result;

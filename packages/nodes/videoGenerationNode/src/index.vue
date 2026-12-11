@@ -152,6 +152,7 @@ import promptEnhancer from "@solodrama/node-shared/promptEnhancer";
 import generationSettings from "./components/generationSettings.vue";
 import upscaleDialog from "@solodrama/node-shared/upscaleDialog";
 import { useMediaUpscale } from "@solodrama/node-shared/upscaleMedia";
+import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
 
 defineOptions({
   inheritAttrs: false,
@@ -398,7 +399,7 @@ function loadModels() {
   modelsLoading.value = true;
   modelsRequest = ai.getMediaModels().then((items) => {
     if (disposed || generating.value || deleting.value) return;
-    models.value = items.filter((item) => item.type === "video");
+    models.value = filterGenerationModels(items.filter((item) => item.type === "video"));
     // ACT: 只给空配置选默认模型，保留暂时不可用的旧选择及其参数。
     if (!data.value.model) {
       const first = modelGroups.value[0]?.models[0];

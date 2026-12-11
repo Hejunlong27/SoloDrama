@@ -13,9 +13,12 @@ import {
 } from "element-plus";
 import type { NodeMediaModel } from "@solodrama/nodes-scaffold/runtime";
 
-const props = defineProps<{ rules?: NodeMediaModel["rules"]; disabled?: boolean }>();
+const props = defineProps<{ rules?: NodeMediaModel["rules"]; excludeFields?: string[]; disabled?: boolean }>();
 const other = defineModel<Record<string, unknown>>({ required: true });
-const formState = computed(() => ({ rules: formCreate.copyRules(props.rules ?? []), key: Symbol() }));
+const formState = computed(() => {
+  const excluded = new Set(props.excludeFields ?? []);
+  return { rules: formCreate.copyRules(props.rules ?? []).filter(rule => typeof rule.field !== "string" || !excluded.has(rule.field)), key: Symbol() };
+});
 const formOptions = computed<Options>(() => ({
   form: { labelPosition: "top", size: "small", disabled: props.disabled },
   appendValue: false,

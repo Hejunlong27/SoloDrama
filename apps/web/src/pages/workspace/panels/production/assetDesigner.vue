@@ -38,15 +38,15 @@
           </div>
         </template>
         <template v-else-if="character">
-          <div class="formSection characterSection"><div class="sectionTitle"><h3>角色生图提示词</h3><span>用于角色主图与变体生成</span></div><el-form labelPosition="top"><div class="inlineFields"><el-form-item label="姓名"><el-input v-model="character.name" @input="emit('dirty')" /></el-form-item><el-form-item label="年龄"><el-input v-model="character.age" @input="emit('dirty')" /></el-form-item></div><el-form-item label="生图提示词"><el-input v-model="visualDescription" type="textarea" :rows="8" placeholder="直接填写用于生图的面孔、发型、身材、服装、气质和辨识特征提示词" @input="emit('dirty')" /></el-form-item><el-form-item label="性格与表演"><el-input v-model="character.personality" type="textarea" :rows="3" @input="emit('dirty')" /></el-form-item></el-form></div>
+          <div class="formSection characterSection"><div class="sectionTitle"><h3>角色生图提示词</h3><span>用于角色主图与变体生成</span></div><el-form labelPosition="top"><div class="inlineFields"><el-form-item label="姓名"><el-input v-model="character.name" @input="emit('dirty')" /></el-form-item><el-form-item label="年龄"><el-input v-model="character.age" @input="emit('dirty')" /></el-form-item></div><el-form-item label="生图提示词"><el-input v-model="imagePrompt" type="textarea" :rows="10" placeholder="直接填写用于生图的面孔、发型、身材、服装、气质和辨识特征提示词" @input="emit('dirty')" /></el-form-item><el-form-item label="性格与表演"><el-input v-model="character.personality" type="textarea" :rows="3" @input="emit('dirty')" /></el-form-item></el-form></div>
           <div class="formSection voiceSection">
             <div class="sectionTitle"><div><h3>智能音色</h3><span>根据角色设定设计并试听声音</span></div><el-button size="small" type="primary" plain @click="emit('voiceDesign', character.id)">智能音色设计</el-button></div>
             <el-form labelPosition="top"><div class="inlineFields"><el-form-item label="Provider"><el-input v-model="character.voice.providerId" @input="emit('dirty')" /></el-form-item><el-form-item label="音色 ID"><el-input v-model="character.voice.voiceId" @input="emit('dirty')" /></el-form-item><el-form-item label="语速"><el-input-number v-model="character.voice.speed" :min="0.5" :max="3" :step="0.1" @change="emit('dirty')" /></el-form-item><el-form-item label="语言"><el-input v-model="character.voice.language" @input="emit('dirty')" /></el-form-item></div><el-form-item label="音色提示词"><el-input v-model="character.voice.designPrompt" type="textarea" :rows="4" placeholder="直接填写音色提示词，例如：年轻女性，克制冷静，声线清亮，尾音轻微下沉" @input="emit('dirty')" /></el-form-item></el-form>
           </div>
           <div class="formSection clothingSection"><div class="sectionTitle"><div><h3>服装版本</h3><span>服装、状态和造型作为独立版本维护</span></div><el-button size="small" @click="addClothing">新增服装</el-button></div><div v-for="version in character.clothingVersions" :key="version.id" class="clothingRow"><el-input v-model="version.name" placeholder="服装名称" @input="emit('dirty')" /><el-input v-model="version.description" placeholder="直接填写服装生图提示词" @input="emit('dirty')" /><el-switch v-model="version.confirmed" activeText="确认" @change="emit('dirty')" /></div></div>
         </template>
-        <template v-else-if="location"><div class="formSection"><div class="sectionTitle"><h3>场景设定</h3><span>空间、光线和氛围</span></div><el-form labelPosition="top"><el-form-item label="场景名称"><el-input v-model="location.name" @input="emit('dirty')" /></el-form-item><el-form-item label="场景描述"><el-input v-model="location.description" type="textarea" :rows="4" @input="emit('dirty')" /></el-form-item><el-form-item label="空间结构"><el-input v-model="location.spatialStructure" type="textarea" :rows="3" @input="emit('dirty')" /></el-form-item><div class="inlineFields"><el-form-item label="时间"><el-input v-model="location.timeOfDay" @input="emit('dirty')" /></el-form-item><el-form-item label="光线"><el-input v-model="location.lighting" @input="emit('dirty')" /></el-form-item><el-form-item label="色彩"><el-input v-model="location.colorPalette" @input="emit('dirty')" /></el-form-item></div><el-form-item label="环境氛围"><el-input v-model="location.atmosphere" type="textarea" :rows="3" @input="emit('dirty')" /></el-form-item></el-form></div></template>
-        <template v-else-if="prop"><div class="formSection"><div class="sectionTitle"><h3>道具设定</h3><span>外形与叙事用途</span></div><el-form labelPosition="top"><el-form-item label="道具名称"><el-input v-model="propName" @input="emit('dirty')" /></el-form-item><el-form-item label="描述"><el-input v-model="propDescription" type="textarea" :rows="6" @input="emit('dirty')" /></el-form-item></el-form></div></template>
+        <template v-else-if="location"><div class="formSection"><div class="sectionTitle"><h3>场景生图设定</h3><span>只保留实际提交给图像模型的提示词</span></div><el-form labelPosition="top"><el-form-item label="场景名称"><el-input v-model="location.name" @input="emit('dirty')" /></el-form-item><el-form-item label="场景生图提示词"><el-input v-model="imagePrompt" type="textarea" :rows="16" placeholder="填写可直接提交给图像模型的场景提示词：时代、空间结构、材质、光线、机位、氛围、画幅和负向约束" @input="emit('dirty')" /></el-form-item></el-form></div></template>
+        <template v-else-if="prop"><div class="formSection"><div class="sectionTitle"><h3>道具生图设定</h3><span>提示词用于生成设定图，描述字段保留外形与叙事用途</span></div><el-form labelPosition="top"><el-form-item label="道具名称"><el-input v-model="propName" @input="emit('dirty')" /></el-form-item><el-form-item label="道具生图提示词"><el-input v-model="imagePrompt" type="textarea" :rows="10" placeholder="填写可直接提交给图像模型的道具提示词：结构、材质、尺寸、视图布局、背景、光线和负向约束" @input="emit('dirty')" /></el-form-item><el-form-item label="道具内容描述"><el-input v-model="propDescription" type="textarea" :rows="4" @input="emit('dirty')" /></el-form-item></el-form></div></template>
         <div v-if="!variantOwner" class="formSection variantSection">
           <div class="sectionTitle"><div><h3>资产变体</h3><span>每个变体可独立维护提示词，生成时直接引用主图</span></div><el-button size="small" @click="addVariant">新增变体</el-button></div>
           <div class="masterHint" :class="{ missing: !masterReference }">当前主图：{{ masterReference?.name || "尚未设置，请先从参考图中设为主图" }}</div>
@@ -153,6 +153,20 @@ watch([() => props.imageModels, () => props.defaultImageModelKey], () => {
 }, { immediate: true });
 const propName = computed({ get: () => props.prop?.name ?? "", set: (value: string) => { if (props.prop) props.prop.name = value; } });
 const propDescription = computed({ get: () => props.prop?.description ?? "", set: (value: string) => { if (props.prop) props.prop.description = value; } });
+const imagePrompt = computed({
+  get() {
+    if (props.character) return props.character.imagePrompt || visualDescription.value;
+    if (props.location) return props.location.imagePrompt || [props.location.description, props.location.spatialStructure, props.location.lighting, props.location.colorPalette, props.location.timeOfDay, props.location.atmosphere].filter(Boolean).join("\n");
+    if (props.prop) return props.prop.imagePrompt || props.prop.description;
+    return "";
+  },
+  set(value: string) {
+    if (props.character) props.character.imagePrompt = value;
+    else if (props.location) props.location.imagePrompt = value;
+    else if (props.prop) props.prop.imagePrompt = value;
+    emit("dirty");
+  },
+});
 const visualDescription = computed({
   get() {
     const character = props.character;

@@ -44,6 +44,17 @@
         <span v-if="!incomingVideos.length && !scene.manualClips.length" class="emptyHint">把视频节点的输出连到左侧“视频片段”端口</span>
       </div>
 
+      <div class="povSection">
+        <div class="sectionHeader">
+          <span>第一人称分镜</span>
+          <el-button text :icon="IconUser" @click="shotEditorVisible = true">编辑分镜</el-button>
+        </div>
+        <div class="povStatus">
+          <span>{{ scene.shots.length }} 个分镜 / {{ videoCount }} 个视频片段</span>
+          <span>{{ scene.povState.eyeHeight || '未填写眼睛高度' }} · {{ scene.povState.bodyState || '未填写身体状态' }}</span>
+        </div>
+        <span class="emptyHint">固定玩家 POV；每个分镜必须写清视线、动作、手部状态和 H3 音画提示词。</span>
+      </div>
       <div v-if="scene.mode === 'next'" class="routeSection">
         <div class="sectionHeader"><span>自动续接</span></div>
         <div class="routeStatus" :class="{ connected: nextTargetLabel }">
@@ -72,21 +83,24 @@
       </div>
     </div>
   </nodeSkeleton>
+  <firstPersonEditor v-model:visible="shotEditorVisible" :scene="scene" :videoCount="videoCount" />
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useVueFlow } from "@vue-flow/core";
 import { ElButton, ElInput, ElRadioButton, ElRadioGroup, ElTag } from "element-plus";
-import { IconGitBranch, IconPlus, IconTrash } from "@tabler/icons-vue";
+import { IconGitBranch, IconPlus, IconTrash, IconUser } from "@tabler/icons-vue";
 import { isNodeOutput, nodeSkeleton, nodeTools, useNode, z, type NodeHandle } from "@solodrama/nodes-scaffold/runtime";
 import {
+  createFirstPersonPovState,
   createInteractiveSceneData,
   interactiveSceneNodeType,
   type InteractiveSceneChoice,
   type InteractiveSceneData,
   type InteractiveSceneMode,
 } from "@solodrama/node-shared/interactiveDrama";
+import firstPersonEditor from "./components/firstPersonEditor.vue";
 
 defineOptions({
   inheritAttrs: false,
@@ -104,12 +118,20 @@ const { id, node, nodeProps, handles, nodeEvent, updateNodeInternals } = useNode
 const flow = useVueFlow();
 const data = computed(() => node.data as SceneNodeData);
 data.value.scene ??= createInteractiveSceneData(String(node.data.label || "新场景"));
+data.value.scene.povState = { ...createFirstPersonPovState(), ...(data.value.scene.povState ?? {}) };
+if (!data.value.scene.shots) data.value.scene.shots = [];
+for (const shot of data.value.scene.shots) {
+  shot.generationMode ||= "T2VA";
+  shot.references ||= [];
+}
 const scene = computed(() => data.value.scene!);
+const shotEditorVisible = ref(false);
 
 const modeLabel = computed(() => ({ end: "结局", next: "自动续接", choices: "互动选项" })[scene.value.mode]);
 const modeType = computed(() => scene.value.mode === "end" ? "info" : scene.value.mode === "next" ? "success" : "primary");
 
 const incomingVideoEdges = computed(() => flow.getEdges.value.filter(edge => edge.target === id && edge.targetHandle === "video"));
+const videoCount = computed(() => incomingVideos.value.length + scene.value.manualClips.length);
 const incomingVideos = computed(() => incomingVideoEdges.value.flatMap(edge => {
   const sourceNode = flow.findNode(edge.source);
   const output = sourceNode?.data?.outputs?.video;
@@ -264,13 +286,14 @@ nodeEvent.on("copy", () => ({ scene: JSON.parse(JSON.stringify(scene.value)) as 
 .sceneTitle { display: grid; gap: 3px; min-width: 0; }
 .sceneTitle strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .sceneTitle span { color: var(--el-text-color-secondary); font-size: 11px; }
-.videoSection, .routeSection, .choiceSection { display: grid; gap: 7px; padding-top: 8px; border-top: 1px solid var(--el-border-color-lighter); }
+.videoSection, .povSection, .routeSection, .choiceSection { display: grid; gap: 7px; padding-top: 8px; border-top: 1px solid var(--el-border-color-lighter); }
 .sectionHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--el-text-color-secondary); font-size: 11px; }
 .videoList { display: grid; gap: 4px; }
 .videoItem { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; font-size: 11px; }
 .videoItem span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .manualClip { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px; }
 .clipIndex { color: var(--el-text-color-placeholder); font-size: 10px; }
+.povStatus { display: grid; gap: 3px; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.5; }
 .emptyHint, .routeStatus { color: var(--el-text-color-placeholder); font-size: 11px; line-height: 1.5; }
 .routeStatus.connected { color: var(--el-color-success); }
 .choiceItem { display: grid; grid-template-columns: 8px minmax(0, 1fr) minmax(80px, auto) auto; align-items: center; gap: 6px; }

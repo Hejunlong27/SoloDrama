@@ -176,11 +176,11 @@ export function buildGameHtml(manifest: GameManifest) {
   <style>
     :root { color-scheme: dark; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #090a0d; color: #fff; }
     * { box-sizing: border-box; }
-    html, body, #game { width: 100%; height: 100%; margin: 0; }
+    html, body, #game { width: 100%; height: 100%; height: 100dvh; margin: 0; }
     body { overflow: hidden; background: #090a0d; }
-    #game { position: relative; display: grid; place-items: center; }
-    .stage { position: absolute; inset: 0; display: grid; place-items: center; background: #090a0d; }
-    .stageVideo { width: 100%; height: 100%; object-fit: contain; background: #000; }
+    #game { position: relative; display: flex; align-items: center; justify-content: center; }
+    .stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #090a0d; }
+    .stageVideo { display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; object-position: center center; background: #000; }
     .startScreen, .endScreen { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 50% 20%, #252b3c 0, #090a0d 62%); text-align: center; }
     .startCard, .endCard { max-width: 520px; }
     .kicker { margin: 0 0 10px; color: #96a6c7; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; }
@@ -193,7 +193,6 @@ export function buildGameHtml(manifest: GameManifest) {
     .choiceButton { width: 100%; padding: 14px 18px; text-align: left; line-height: 1.45; }
     .toolbar { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 12px; display: flex; gap: 8px; }
     .toolbar button { padding: 8px 12px; font-size: 12px; }
-    @media (max-aspect-ratio: 3/4) { .stageVideo { object-fit: cover; } }
   </style>
 </head>
 <body>
@@ -206,6 +205,7 @@ export function buildGameHtml(manifest: GameManifest) {
     let currentClip = 0;
     let video;
     let played = false;
+    let choiceShown = false;
 
     function button(label, onClick, className = "") {
       const element = document.createElement("button");
@@ -231,6 +231,7 @@ export function buildGameHtml(manifest: GameManifest) {
       if (!scene) return showEnd("剧情场景缺失");
       currentScene = scene;
       currentClip = 0;
+      choiceShown = false;
       playClip();
     }
 
@@ -270,6 +271,8 @@ export function buildGameHtml(manifest: GameManifest) {
     }
 
     function showChoices() {
+      if (choiceShown) return;
+      choiceShown = true;
       const panel = document.createElement("section");
       panel.className = "choicePanel";
       const list = document.createElement("div");

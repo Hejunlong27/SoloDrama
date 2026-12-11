@@ -65,9 +65,9 @@ function headers(instance: RuntimeComfyInstance, json = false) {
   return result;
 }
 
-async function request(instance: RuntimeComfyInstance, path: string, init: RequestInit = {}) {
+async function request(instance: RuntimeComfyInstance, path: string, init: RequestInit = {}, timeoutMs = instance.connectionTimeoutMs) {
   const url = endpointUrl(instance, path);
-  const timeout = AbortSignal.timeout(instance.connectionTimeoutMs);
+  const timeout = AbortSignal.timeout(timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   return fetch(url, { ...init, headers: { ...headers(instance, typeof init.body === "string"), ...(init.headers as Record<string, string> | undefined) }, redirect: "error", signal });
 }
@@ -98,8 +98,8 @@ function errorForStatus(status: number) {
   return `ComfyUI 请求失败（HTTP ${status}）`;
 }
 
-async function optionalJson(instance: RuntimeComfyInstance, path: string) {
-  const response = await request(instance, path);
+async function optionalJson(instance: RuntimeComfyInstance, path: string, timeoutMs?: number) {
+  const response = await request(instance, path, {}, timeoutMs);
   if (!response.ok) throw Object.assign(new Error(errorForStatus(response.status)), { status: response.status });
   return json(response);
 }
@@ -108,6 +108,10 @@ function queueCounts(payload: Record<string, unknown>) {
   const running = Array.isArray(payload.queue_running) ? payload.queue_running.length : 0;
   const pending = Array.isArray(payload.queue_pending) ? payload.queue_pending.length : 0;
   return { running, pending };
+}
+
+function queueContainsPrompt(payload: Record<string, unknown>, promptId: string) {
+  return ["queue_running", "queue_pending"].some(key => Array.isArray(payload[key]) && payload[key].some(item => Array.isArray(item) && String(item[1]) === promptId));
 }
 
 function featureNames(value: Record<string, unknown>) {
@@ -149,14 +153,23 @@ export async function probeInstance(instance: RuntimeComfyInstance): Promise<Con
   let features: string[] = [];
   let queueRunning: number | undefined;
   let queuePending: number | undefined;
+  let objectInfoError: string | undefined;
   let degraded = false;
   try {
-    const objectInfo = await optionalJson(instance, "object_info");
+    // ACT: 大型云端实例的 /object_info 首次加载可能超过连接超时，单独给予节点清单更长的读取窗口。
+    const objectInfo = await optionalJson(instance, "object_info", Math.max(instance.connectionTimeoutMs, 60000));
     nodeNames = Object.keys(objectInfo).sort();
+    if (!nodeNames.length) throw new Error("节点清单为空");
     const models = new Set<string>();
     collectModelNames(objectInfo, models);
     modelNames = [...models].sort();
-  } catch { degraded = true; }
+  } catch (error) {
+    degraded = true;
+    const message = error instanceof Error ? error.message : String(error || "");
+    objectInfoError = /timeout|timed out|abort/i.test(message)
+      ? "ComfyUI 节点清单读取超时；实例可能仍在加载节点，请稍后重试"
+      : `ComfyUI 节点清单读取失败：${message || "实例未返回节点信息"}`;
+  }
   try { const counts = queueCounts(await optionalJson(instance, "queue")); queueRunning = counts.running; queuePending = counts.pending; }
   catch { degraded = true; }
   try { features = featureNames(await optionalJson(instance, "features")); }
@@ -168,7 +181,7 @@ export async function probeInstance(instance: RuntimeComfyInstance): Promise<Con
     health: {
       status: degraded ? "degraded" : "online", checkedAt: Date.now(), latency: Math.round(performance.now() - startedAt),
       version: typeof versionValue === "string" ? versionValue : undefined, system, features, nodeCount: nodeNames.length,
-      queueRunning, queuePending, websocket,
+      queueRunning, queuePending, websocket, ...(objectInfoError ? { error: objectInfoError } : {}),
     },
     nodeNames, modelNames, features,
   };
@@ -176,7 +189,7 @@ export async function probeInstance(instance: RuntimeComfyInstance): Promise<Con
 
 export async function verifyWorkflow(instance: RuntimeComfyInstance, workflow: RuntimeComfyWorkflow) {
   const probe = await probeInstance(instance);
-  if (probe.health.status === "offline") return { compatible: false, missingNodes: workflow.requiredNodes, missingModels: workflow.requiredModels, health: probe.health, nodeNames: [] as string[] };
+  if (probe.health.status === "offline" || !probe.nodeNames.length) return { compatible: false, missingNodes: [] as string[], missingModels: [] as string[], health: probe.health, nodeNames: [] as string[] };
   const availableNodes = new Set(probe.nodeNames);
   const availableModels = new Set(probe.modelNames);
   const missingNodes = workflow.requiredNodes.filter(node => !availableNodes.has(node));
@@ -289,8 +302,22 @@ export async function waitForResult(instance: RuntimeComfyInstance, promptId: st
   };
   ws.onerror = event => { socketError = event; wake?.(); };
   ws.onclose = () => wake?.();
+  const queueExtensionMs = 30 * 60 * 1000;
+  const maxQueueDeadline = Math.max(deadline, Date.now()) + 12 * 60 * 60 * 1000;
+  let effectiveDeadline = deadline;
   try {
-    while (Date.now() <= deadline) {
+    while (true) {
+      if (Date.now() > effectiveDeadline) {
+        signal?.throwIfAborted();
+        const queue = await optionalJson(instance, "queue").catch(() => undefined);
+        if (queue && queueContainsPrompt(queue, promptId) && Date.now() < maxQueueDeadline) {
+          // ACT: ComfyUI 排队可能超过普通生成时限；仅当队列仍包含当前任务时续期，避免无限等待。
+          effectiveDeadline = Math.min(maxQueueDeadline, Date.now() + queueExtensionMs);
+        } else {
+          break;
+        }
+      }
+
       signal?.throwIfAborted();
       try {
         const response = await request(instance, `history/${encodeURIComponent(promptId)}`, { signal });

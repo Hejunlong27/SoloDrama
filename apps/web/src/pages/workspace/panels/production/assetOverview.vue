@@ -2,7 +2,7 @@
   <div class="assetOverview">
     <header class="assetHeader">
       <div><p class="eyebrow">ASSET MATRIX</p><h2>角色与场景</h2><p>矩阵浏览角色、场景和道具；点击资产打开参考图、生图提示词与变体设置。</p></div>
-      <div class="headerActions"><el-button size="small" @click="emit('globalStyle')">全局画风</el-button><el-button size="small" type="primary" @click="emit('add', activeKind)">新增{{ kindLabel(activeKind) }}</el-button></div>
+      <div class="headerActions"><el-button size="small" @click="emit('extract')">提取资产</el-button><el-button size="small" :disabled="!activeItems.length" @click="toggleAll">{{ allSelected ? "清空勾选" : "全选当前类" }}</el-button><el-button size="small" type="primary" :disabled="!selectedItems.length" @click="generateSelected">生成已选 {{ selectedItems.length }}</el-button><el-button size="small" @click="emit('globalStyle')">全局画风</el-button><el-button size="small" type="primary" plain @click="emit('add', activeKind)">新增{{ kindLabel(activeKind) }}</el-button></div>
     </header>
     <div class="assetToolbar">
       <button v-for="item in filters" :key="item.kind" type="button" :class="{ active: activeKind === item.kind }" @click="activeKind = item.kind">{{ item.label }}<span>{{ item.count }}</span></button>
@@ -12,6 +12,7 @@
         <article v-for="group in characterGroups" :key="group.id" class="characterGroup">
           <button type="button" class="assetCard" :class="{ active: group.id === selectedId }" @click="emit('design', 'character', group.id)">
             <div class="assetVisual character">
+              <span class="assetSelect" :class="{ active: selectedIds.has(group.id) }" role="checkbox" :aria-checked="selectedIds.has(group.id)" tabindex="0" @click.stop="toggleSelection(group.id)" @keydown.enter.stop="toggleSelection(group.id)">{{ selectedIds.has(group.id) ? "✓" : "" }}</span>
               <img v-if="group.images.length" :src="group.images[0]" :alt="group.name" />
               <icon-user v-else :size="22" />
             </div>
@@ -34,6 +35,7 @@
       <template v-else>
         <button v-for="card in cards" :key="card.id" type="button" class="assetCard" :class="{ active: card.id === selectedId }" @click="emit('design', card.kind, card.id)">
           <div class="assetVisual" :class="card.kind">
+            <span class="assetSelect" :class="{ active: selectedIds.has(card.id) }" role="checkbox" :aria-checked="selectedIds.has(card.id)" tabindex="0" @click.stop="toggleSelection(card.id)" @keydown.enter.stop="toggleSelection(card.id)">{{ selectedIds.has(card.id) ? "✓" : "" }}</span>
             <img v-if="card.images.length" :src="card.images[0]" :alt="card.name" />
             <component v-else :is="fallbackIcon(card.kind)" :size="22" />
           </div>
@@ -61,8 +63,9 @@ type CharacterVariant = { id: string; name: string; code: string; images: string
 type CharacterGroup = { id: string; name: string; confirmed: boolean; voice: string; images: string[]; variants: CharacterVariant[]; variantCount: number };
 
 const props = defineProps<{ document: ProductionDocument; directory: string; selectedId?: string }>();
-const emit = defineEmits<{ design: [kind: AssetKind, id: string, variantOwnerId?: string]; add: [kind: AssetKind]; globalStyle: [] }>();
+const emit = defineEmits<{ design: [kind: AssetKind, id: string, variantOwnerId?: string]; add: [kind: AssetKind]; globalStyle: []; extract: []; generateSelected: [items: Array<{ kind: AssetKind; id: string }>] }>();
 const activeKind = ref<AssetKind>("character");
+const selectedIds = ref(new Set<string>());
 const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets);
 
 function parseCharacterVariant(name: string) {
@@ -121,6 +124,24 @@ const cards = computed<AssetCard[]>(() => {
   }));
   return [];
 });
+const activeItems = computed(() => activeKind.value === "character"
+  ? characterGroups.value.map(item => ({ kind: "character" as const, id: item.id }))
+  : cards.value.map(item => ({ kind: item.kind, id: item.id })));
+const selectedItems = computed(() => activeItems.value.filter(item => selectedIds.value.has(item.id)));
+const allSelected = computed(() => activeItems.value.length > 0 && activeItems.value.every(item => selectedIds.value.has(item.id)));
+function toggleSelection(id: string) {
+  const next = new Set(selectedIds.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  selectedIds.value = next;
+}
+function toggleAll() {
+  selectedIds.value = allSelected.value ? new Set() : new Set(activeItems.value.map(item => item.id));
+}
+function generateSelected() {
+  if (!selectedItems.value.length) return;
+  emit("generateSelected", selectedItems.value);
+}
 function kindLabel(kind: AssetKind) { return { character: "角色", location: "场景", prop: "道具" }[kind]; }
 function fallbackIcon(kind: AssetKind) { return kind === "character" ? IconUser : kind === "location" ? IconBuilding : IconBox; }
 </script>
@@ -142,7 +163,7 @@ function fallbackIcon(kind: AssetKind) { return kind === "character" ? IconUser 
 .assetCard { display: grid; width: 100%; height: 260px; grid-template-rows: 205px 55px; padding: 0; overflow: hidden; border: 1px solid var(--el-border-color-lighter); border-radius: 12px; color: inherit; background: var(--el-fill-color-lighter); text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease, transform .16s ease; }
 .assetCard:hover { transform: translateY(-2px); }
 .assetCard:hover, .assetCard.active { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
-.assetVisual { display: grid; width: 100%; height: 205px; place-items: center; overflow: hidden; color: var(--el-text-color-placeholder); background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 16px 16px; }
+.assetVisual { position: relative; display: grid; width: 100%; height: 205px; place-items: center; overflow: hidden; color: var(--el-text-color-placeholder); background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 16px 16px; }.assetSelect { position: absolute; z-index: 2; left: 9px; top: 9px; display: grid; width: 24px; height: 24px; place-items: center; border: 1px solid color-mix(in srgb, var(--el-border-color) 72%, transparent); border-radius: 7px; color: transparent; background: color-mix(in srgb, var(--el-bg-color) 78%, transparent); font-size: 14px; font-weight: 800; cursor: pointer; }.assetSelect.active { border-color: var(--el-color-primary); color: #fff; background: var(--el-color-primary); }
 .assetVisual img { width: 100%; height: 100%; object-fit: contain; background: var(--el-bg-color); }
 .assetCaption { display: grid; min-width: 0; align-content: center; gap: 4px; padding: 5px 9px; }
 .assetName { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 6px; }

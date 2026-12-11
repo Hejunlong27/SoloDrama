@@ -5,10 +5,13 @@ import { z } from "zod";
 import type { ProductionAsset, ProductionDocument, ProductionEpisode, ProductionShot } from "@solodrama/production";
 import type { ToolContext, ToolPlugin } from "@solodrama/tools-scaffold/runtime";
 import { captureReviewScreenshots } from "./capture";
+import { generateShortDramaCover, planShortDramaCover } from "./coverDesign";
 import { platformSpecs, resolvePlatform } from "./platforms";
-import { renderReviewCover } from "./render";
-import { createRightsStatementDocx } from "./rights";
+import { normalizeCoverImage } from "./render";
+import { createRightsStatementDocx, createTitleConfirmationDocx } from "./rights";
 import {
+  coverPlanRequestSchema,
+  generateCoverSchema,
   inspectSchema,
   pluginConfigSchema,
   prepareSchema,
@@ -137,33 +140,6 @@ function summarizeProduction(document: ProductionDocument) {
   };
 }
 
-function chooseCoverSource(document: ProductionDocument, requestedPath?: string) {
-  if (requestedPath) {
-    const extension = extname(requestedPath).toLowerCase();
-    return { path: requestedPath, type: [".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"].includes(extension) ? "video" as const : "image" as const };
-  }
-  const assets = assetMap(document);
-  const preferredIds = [
-    ...allShots(document).flatMap(({ shot }) => storyboardAssetIds(shot)),
-    ...document.characters.flatMap(item => entityAssetIds(document, item)),
-    ...document.locations.flatMap(item => entityAssetIds(document, item)),
-    ...document.props.flatMap(item => entityAssetIds(document, item)),
-  ];
-  for (const id of preferredIds) {
-    const asset = assets.get(id);
-    if (imageAsset(asset)) return { path: asset.path, type: "image" as const };
-  }
-  for (const { shot } of allShots(document)) {
-    const take = shot.takes.find(item => item.id === shot.selectedTakeId) ?? shot.takes.find(item => item.outputAssetId);
-    const asset = take?.outputAssetId ? assets.get(take.outputAssetId) : undefined;
-    if (asset?.type === "video") return { path: asset.path, type: "video" as const };
-  }
-  const image = document.assets.find(asset => asset.type === "image");
-  if (image) return { path: image.path, type: "image" as const };
-  const video = document.assets.find(asset => asset.type === "video");
-  if (video) return { path: video.path, type: "video" as const };
-  throw new Error("没有可用于封面的角色、场景、分镜图片或视频");
-}
 type AiDraft = Omit<AiCaptureItem, "outputPath">;
 
 function buildAiDrafts(document: ProductionDocument, limit: number) {
@@ -383,11 +359,14 @@ async function writePackageDocuments(input: {
   height: number;
   rightsPath: string;
   rightsStatus: "provided" | "unsigned";
+  rightsEditablePath: string;
+  titleConfirmationPath: string;
+  titleConfirmationEditablePath: string;
   rawMaterials: RawMaterial[];
   spec: ReturnType<typeof resolvePlatform>;
   outputDirectory: string;
 }) {
-  const { context, tempRoot, document, capture, coverPath, width, height, rightsPath, rightsStatus, rawMaterials, spec, outputDirectory } = input;
+  const { context, tempRoot, document, capture, coverPath, width, height, rightsPath, rightsStatus, rightsEditablePath, titleConfirmationPath, titleConfirmationEditablePath, rawMaterials, spec, outputDirectory } = input;
   const finalPath = (path: string) => path.startsWith(`${tempRoot}/`) ? pathJoin(outputDirectory, path.slice(tempRoot.length + 1)) : path;
   const aiFiles = capture.files.filter(file => file.kind === "ai");
   const rawInfoFiles = capture.files.filter(file => file.kind === "rawInfo");
@@ -418,8 +397,9 @@ async function writePackageDocuments(input: {
     title: document.name,
     platform: spec.id,
     platformLabel: spec.label,
-    cover: { path: finalPath(coverPath), width, height, aspect: "3:4" },
-    rights: { status: rightsStatus, path: finalPath(rightsPath) },
+    cover: { path: finalPath(coverPath), width, height, aspect: "3:4", textRendering: "image-model-baked" },
+    rights: { status: rightsStatus, path: finalPath(rightsPath), ...(rightsEditablePath ? { editablePath: finalPath(rightsEditablePath) } : {}) },
+    titleConfirmation: { path: finalPath(titleConfirmationPath), editablePath: finalPath(titleConfirmationEditablePath) },
     aiCreation: { count: aiFiles.length, min: spec.aiEvidence.min, max: spec.aiEvidence.max, screenshots: aiFiles.map(file => ({ title: file.title, path: finalPath(file.path), width: file.width, height: file.height, bytes: file.bytes })) },
     rawMaterials: { files: rawMaterials.map(({ stagePath: _stagePath, previewText: _previewText, ...item }) => item), fileInfoScreenshots: rawInfoFiles.map(file => ({ title: file.title, path: finalPath(file.path), width: file.width, height: file.height, bytes: file.bytes })) },
     requirements: { ready: requirementsReady, aiEvidence: spec.aiEvidence, rawEvidence: spec.rawEvidence },
@@ -428,7 +408,7 @@ async function writePackageDocuments(input: {
   };
   await writeJson(context, pathJoin(tempRoot, "review-package.json"), manifest);
   await writeJson(context, pathJoin(tempRoot, "平台规格.json"), spec);
-  await writeText(context, pathJoin(tempRoot, "提审包清单.md"), `# 短剧提审包 · ${document.name}\n\n- 平台：${spec.label}\n- 剧壳：\`${coverPath}\`（${width}×${height}，3:4）\n- 权利声明：\`${rightsPath}\`（${rightsStatus === "provided" ? "用户提供" : "未签章模板"}）\n- AI 创作记录：${aiFiles.length} 张（要求 ${spec.aiEvidence.min}-${spec.aiEvidence.max} 张）\n- 原始资料：${rawMaterials.length} 个文件\n- 原始文件信息截图：${rawInfoFiles.length} 张（要求 ${spec.rawEvidence.min}-${spec.rawEvidence.max} 张）\n- 平台材料数量校验：${requirementsReady ? "通过" : "未通过，请按平台后台字段补齐"}\n\n## 使用提醒\n\n- 封面尺寸默认 1080×1440，按 3:4 输出；${spec.coverVerification}\n- ${spec.countVerification}\n- 权利声明仅生成模板或复制用户提供文件，不核验签章真实性。\n- 所有截图均经过非空内容与非空白像素检查，未使用空白界面或占位内容。\n`);
+  await writeText(context, pathJoin(tempRoot, "提审包清单.md"), `# 短剧提审包 · ${document.name}\n\n- 平台：${spec.label}\n- 剧壳：\`${coverPath}\`（${width}×${height}，3:4）\n- 权利声明：\`${rightsPath}\`（${rightsStatus === "provided" ? "用户提供" : "未签章模板"}）\n- AI 创作记录：${aiFiles.length} 张（要求 ${spec.aiEvidence.min}-${spec.aiEvidence.max} 张）\n- 原始资料：${rawMaterials.length} 个文件\n- 原始文件信息截图：${rawInfoFiles.length} 张（要求 ${spec.rawEvidence.min}-${spec.rawEvidence.max} 张）\n- 平台材料数量校验：${requirementsReady ? "通过" : "未通过，请按平台后台字段补齐"}\n\n## 使用提醒\n\n- 封面由闭源模型直接生成标题与字体效果，插件只做尺寸归一化，不二次叠字；${spec.coverVerification}\n- ${spec.countVerification}\n- 权利声明仅生成模板或复制用户提供文件，不核验签章真实性。\n- 所有截图均经过非空内容与非空白像素检查，未使用空白界面或占位内容。\n`);
   await writeText(context, pathJoin(tempRoot, "README.md"), `# ${document.name} · 短剧提审包\n\n目录结构：\n\n- \`01-剧壳/\`\n- \`02-权利声明/\`\n- \`03-AI创作记录/\`\n- \`05-原始资料/\`\n\n先阅读 \`提审包清单.md\` 和 \`review-package.json\`。平台字段或像素要求发生变化时，以目标平台当前后台上传提示为准。\n`);
   return { manifest, requirementsReady, aiFiles, rawInfoFiles };
 }
@@ -437,7 +417,7 @@ async function preparePackage(context: ToolContext, config: PluginConfig, reques
   const document = await readProduction(context);
   const summary = summarizeProduction(document);
   if (!summary.ready) throw new Error(`当前 Production 数据不足以生成提审包：${summary.issues.join("；")}`);
-  const spec = resolvePlatform(request.platform ?? config.defaultPlatform, request.coverWidth ?? config.coverWidth, request.coverHeight ?? config.coverHeight);
+  const spec = resolvePlatform(request.platform ?? config.defaultPlatform, config.coverWidth, config.coverHeight);
   const outputDirectory = request.outputDirectory ?? config.defaultOutputDirectory;
   await ensureUsableOutput(context, outputDirectory, request.overwrite);
   const title = request.title?.trim() || document.name;
@@ -445,11 +425,6 @@ async function preparePackage(context: ToolContext, config: PluginConfig, reques
   const token = crypto.randomUUID();
   const tempRoot = pathJoin(workingRoot, `capture-${token}`);
   for (const directory of finalDirectories) await ensureDirectory(context, pathJoin(tempRoot, directory));
-  const coverSource = chooseCoverSource(document, request.coverBackgroundPath);
-  if (request.coverBackgroundPath) {
-    const absolute = await context.resolvePath(request.coverBackgroundPath, true);
-    await context.files.access(absolute, true);
-  }
   const aiItems = assignAiOutputPaths(buildAiDrafts(document, screenshotLimit), tempRoot);
   const rawMaterials = await stageRawMaterials(context, document, tempRoot);
   const rawInfoItems = request.createFileInfoScreenshots ? assignRawInfoItems(rawMaterials, tempRoot) : [];
@@ -472,38 +447,32 @@ async function preparePackage(context: ToolContext, config: PluginConfig, reques
   const rawInfoCount = capture.files.filter(file => file.kind === "rawInfo").length;
   if (aiCount < spec.aiEvidence.min || aiCount > spec.aiEvidence.max) throw new Error(`AI 创作记录截图为 ${aiCount} 张，不符合 ${spec.aiEvidence.min}-${spec.aiEvidence.max} 张要求`);
   if (request.createFileInfoScreenshots && (rawInfoCount < spec.rawEvidence.min || rawInfoCount > spec.rawEvidence.max)) throw new Error(`原始文件信息截图为 ${rawInfoCount} 张，不符合 ${spec.rawEvidence.min}-${spec.rawEvidence.max} 张要求`);
-  const coverPath = pathJoin(tempRoot, "01-剧壳", `cover-${spec.width}x${spec.height}.png`);
-  await renderReviewCover(context, {
-    sourcePath: coverSource.path,
-    sourceType: coverSource.type,
-    outputPath: coverPath,
-    title,
-    subtitle: request.subtitle,
-    episodeCount: document.episodes.length,
-    width: spec.width,
-    height: spec.height,
-    safeArea: spec.safeArea,
-    fontPath: request.fontPath || config.fontPath,
-    signal,
-  });
+  const coverExtension = extname(request.coverPath) || ".png";
+  const coverPath = pathJoin(tempRoot, "01-剧壳", `cover-${spec.width}x${spec.height}${coverExtension}`);
+  await normalizeCoverImage(context, request.coverPath, coverPath, spec.width, spec.height, signal);
   const rightsStatus = request.rightsDocumentPath ? "provided" : "unsigned";
+  const licenseeName = request.licenseeName ?? config.licenseeName;
+  const licensorName = request.licensorName ?? config.licensorName;
+  const contractName = request.contractName ?? config.contractName;
+  const statementDate = request.statementDate ?? "";
   let rightsPath = "";
+  let rightsEditablePath = "";
   if (request.rightsDocumentPath) {
     const extension = extname(request.rightsDocumentPath) || ".pdf";
     rightsPath = pathJoin(tempRoot, "02-权利声明", `权利声明（用户提供）${extension}`);
     await context.files.copyFile(await context.resolvePath(request.rightsDocumentPath, true), await context.resolvePath(rightsPath));
   } else {
     rightsPath = pathJoin(tempRoot, "02-权利声明", "权利声明（未签章）.docx");
-    const bytes = createRightsStatementDocx({
-      title,
-      licenseeName: request.licenseeName ?? config.licenseeName,
-      licensorName: request.licensorName ?? config.licensorName,
-      contractName: request.contractName ?? config.contractName,
-      statementDate: request.statementDate,
-    });
+    const bytes = createRightsStatementDocx({ title, licenseeName, licensorName, contractName, statementDate });
     await writeAtomic(await context.resolvePath(rightsPath), bytes);
+    rightsEditablePath = pathJoin(tempRoot, "02-权利声明", "权利声明.md");
+    await writeText(context, rightsEditablePath, `# 权利声明\n\n- 项目：${document.name}\n- 剧名：《${title}》\n- 甲方／发行方：${licenseeName || "【甲方／发行方名称】"}\n- 乙方／承制方：${licensorName || "【承制方名称】"}\n- 合同名称：${contractName || "【短剧承制合同名称】"}\n- 确认日期：${statementDate || "【　　　】年【　　】月【　　】日"}\n\n本公司${licensorName || "【承制方名称】"}与贵方已签署《${contractName || "【短剧承制合同名称】"}》，依约负责短剧的拍摄、制作等服务，并确认短剧成果不存在侵权、违法有害或违背公序良俗的内容；短剧成果的相关著作权及权益按双方协议归甲方永久独占所有。\n\n本声明自签章之日起生效并永久有效。未签章版本不构成已签署或已盖章文件。\n`);
   }
-  const docs = await writePackageDocuments({ context, tempRoot, document, capture, coverPath, width: spec.width, height: spec.height, rightsPath, rightsStatus, rawMaterials, spec, outputDirectory });
+  const titleConfirmationPath = pathJoin(tempRoot, "01-剧壳", "剧名确认书（未签章）.docx");
+  await writeAtomic(await context.resolvePath(titleConfirmationPath), createTitleConfirmationDocx({ projectName: document.name, title, licenseeName, licensorName, statementDate }));
+  const titleConfirmationEditablePath = pathJoin(tempRoot, "01-剧壳", "剧名确认书.md");
+  await writeText(context, titleConfirmationEditablePath, `# 剧名确认书\n\n- 项目名称：${document.name}\n- 确认剧名：《${title}》\n- 甲方／发行方：${licenseeName || "【甲方／发行方名称】"}\n- 乙方／承制方：${licensorName || "【承制方名称】"}\n- 确认日期：${statementDate || "【　　　】年【　　】月【　　】日"}\n\n双方确认上述剧名为本项目用于提审及上线申报的剧名，信息真实、准确，并同意以该版本提交平台审核。后续如变更剧名，应重新确认并更新提审资料。\n\n（甲方签章）（乙方签章）\n`);
+  const docs = await writePackageDocuments({ context, tempRoot, document, capture, coverPath, width: spec.width, height: spec.height, rightsPath, rightsStatus, rightsEditablePath, titleConfirmationPath, titleConfirmationEditablePath, rawMaterials, spec, outputDirectory });
   await ensureUsableOutput(context, outputDirectory, request.overwrite);
   await copyDirectory(context, tempRoot, outputDirectory, new Set([".capture"]));
   const finalRoot = await context.resolvePath(outputDirectory, true);
@@ -513,6 +482,8 @@ async function preparePackage(context: ToolContext, config: PluginConfig, reques
     pathJoin(outputDirectory, "README.md"),
     pathJoin(outputDirectory, coverPath.slice(`${tempRoot}/`.length)),
     pathJoin(outputDirectory, rightsPath.slice(`${tempRoot}/`.length)),
+    pathJoin(outputDirectory, titleConfirmationPath.slice(`${tempRoot}/`.length)),
+    pathJoin(outputDirectory, titleConfirmationEditablePath.slice(`${tempRoot}/`.length)),
   ]) await context.files.access(await context.resolvePath(required, true), true);
   await removeOwnedTemp(context, tempRoot);
   return {
@@ -521,7 +492,8 @@ async function preparePackage(context: ToolContext, config: PluginConfig, reques
     platform: spec.id,
     platformLabel: spec.label,
     cover: pathJoin(outputDirectory, coverPath.slice(`${tempRoot}/`.length)),
-    rights: { status: rightsStatus, path: pathJoin(outputDirectory, rightsPath.slice(`${tempRoot}/`.length)) },
+    rights: { status: rightsStatus, path: pathJoin(outputDirectory, rightsPath.slice(`${tempRoot}/`.length)), ...(rightsEditablePath ? { editablePath: pathJoin(outputDirectory, rightsEditablePath.slice(`${tempRoot}/`.length)) } : {}) },
+    titleConfirmation: { path: pathJoin(outputDirectory, titleConfirmationPath.slice(`${tempRoot}/`.length)), editablePath: pathJoin(outputDirectory, titleConfirmationEditablePath.slice(`${tempRoot}/`.length)) },
     aiCreationScreenshots: docs.aiFiles.length,
     rawFileInfoScreenshots: docs.rawInfoFiles.length,
     rawMaterials: rawMaterials.length,
@@ -541,6 +513,28 @@ const plugin: ToolPlugin = {
   createTools(context) {
     const config = pluginConfigSchema.parse(context.config);
     return [{
+      name: "planShortDramaCover",
+      label: "规划短剧封面",
+      description: "先确定语种、题材风格、人物与背景构图、标题位置和字体设计，再输出可直接提交给闭源图生图模型的完整封面提示词和参考图清单。该工具不生成图片、不添加文字。",
+      parameters: z.toJSONSchema(coverPlanRequestSchema, { io: "input", target: "draft-07" }),
+      async execute(_id, params, signal) {
+        const request = coverPlanRequestSchema.parse(params);
+        const details = await planShortDramaCover(context, config, request, signal);
+        return { content: [{ type: "text", text: JSON.stringify(details, null, 2) }], details };
+      },
+    }, {
+      name: "generateShortDramaCover",
+      label: "闭源模型生成含字封面",
+      description: "把已确认的封面方案交给闭源图片模型做图生图，标题、副标题、文字位置和字体效果必须由模型直接生成并烘焙进最终封面。插件不添加任何文字，只做尺寸归一化。",
+      parameters: z.toJSONSchema(generateCoverSchema, { io: "input", target: "draft-07" }),
+      promptSnippet: "先调用 planShortDramaCover 确认语种、构图、文字位置和字体设计；提交闭源模型前必须确认可能产生的未知费用。",
+      executionMode: "sequential",
+      async execute(_id, params, signal) {
+        const request = generateCoverSchema.parse(params);
+        const details = await generateShortDramaCover(context, config, request, signal);
+        return { content: [{ type: "text", text: JSON.stringify(details, null, 2) }], details };
+      },
+    }, {
       name: "getReviewPackagePlatformSpecs",
       label: "读取提审包平台规格",
       description: "读取内置的 TikTok Drama Center、ReelShort、DramaBox、ShortMax 和通用 3:4 提审包预设，包括 3:4 封面尺寸、AI 创作过程截图和原始文件信息截图数量范围及查证边界。",
@@ -548,7 +542,7 @@ const plugin: ToolPlugin = {
       async execute(_id, params) {
         const request = inspectSchema.parse(params);
         const specs = request.platform ? [platformSpecs[request.platform]] : Object.values(platformSpecs);
-        return { content: [{ type: "text", text: JSON.stringify(specs, null, 2) }], details: { specs } };
+        return { content: [{ type: "text", text: JSON.stringify({ specs, coverFlow: ["确认语种", "规划构图与文字位置", "确认字体设计", "闭源图生图生成含字封面", "3:4 尺寸归一化"] }, null, 2) }], details: { specs, coverFlow: ["确认语种", "规划构图与文字位置", "确认字体设计", "闭源图生图生成含字封面", "3:4 尺寸归一化"] } };
       },
     }, {
       name: "inspectShortDramaReviewPackage",
@@ -566,7 +560,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "prepareShortDramaReviewPackage",
       label: "生成短剧提审包",
-      description: "从当前 Production 生成 3:4 剧壳、权利声明、4-20 张真实工作台 AI 创作记录截图、原始角色/场景/道具/剧本文档和 4-20 张文件信息截图。截图在文本非空、图片加载完成且像素非空白后才保存。",
+      description: "接收闭源模型直接生成的含字封面路径，只做 3:4 尺寸归一化；随后生成权利声明、4-20 张真实工作台 AI 创作记录截图、原始角色/场景/道具/剧本文档和 4-20 张文件信息截图。插件不添加封面文字。",
       parameters: z.toJSONSchema(prepareSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
       async execute(_id, params, signal, _onUpdate, executionContext) {
@@ -579,11 +573,3 @@ const plugin: ToolPlugin = {
 };
 
 export default plugin;
-
-
-
-
-
-
-
-

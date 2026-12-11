@@ -29,7 +29,8 @@
     "./interactiveDrama": "./src/interactiveDrama.ts",
     "./imagePromptPreset": "./src/components/imagePromptPreset.vue",
     "./upscaleDialog": "./src/components/upscaleDialog.vue",
-    "./upscaleMedia": "./src/upscaleMedia.ts"
+    "./upscaleMedia": "./src/upscaleMedia.ts",
+    "./mediaModelFilter": "./src/mediaModelFilter.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"

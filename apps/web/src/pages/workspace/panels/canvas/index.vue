@@ -381,6 +381,7 @@ async function selectAsset(entry: { name: string; path: string; type: string }) 
 const { createCanvasContext, getNodeRevision } = useCanvasTools({
   availableNodes,
   flushSave: flushCanvasSave,
+  flushSaveNodes: nodeIds => flushCanvasSave(undefined, nodeIds),
   async reloadPlugin(type, name) {
     const event = new CustomEvent("solodrama:plugin-installed", { detail: { type, name } });
     // ACT: 当前画布等待目标节点加载，其他监听者仍通过安装事件刷新，避免本画布重复请求。
@@ -852,9 +853,9 @@ watch(() => props.active, (active) => {
   resetCanvasKeys();
 }, { flush: "sync" });
 
-function flushCanvasSave(action?: () => Promise<void>): Promise<void> {
+function flushCanvasSave(action?: () => Promise<void>, nodeIds?: string[]): Promise<void> {
   // ACT: 完整保存及其文件操作串行执行，重命名暂停期间的显式保存也必须等待。
-  const next = flushing.then(() => saveCanvasState(action)).then(() => { canvasSaveError.value = ""; }, error => {
+  const next = flushing.then(() => saveCanvasState(action, nodeIds)).then(() => { canvasSaveError.value = ""; }, error => {
     canvasSaveError.value = axios.isAxiosError<{ message?: string }>(error) ? error.response?.data.message || error.message : error instanceof Error ? error.message : "画布保存失败";
     throw error;
   });
@@ -862,9 +863,11 @@ function flushCanvasSave(action?: () => Promise<void>): Promise<void> {
   return next;
 }
 
-async function saveCanvasState(action?: () => Promise<void>) {
+async function saveCanvasState(action?: () => Promise<void>, nodeIds?: string[]) {
   if (saveCancelled) throw new Error("画布保存已取消");
-  await Promise.all(flow.getNodes.value.map((node) => useNodeEvent(node.id, flow).emit("save")));
+  // ACT: Agent 节点操作只保存目标节点，避免无关节点的文件收尾或加载任务阻塞整次画布调用。
+  const saveTargets = () => nodeIds === undefined ? flow.getNodes.value : flow.getNodes.value.filter(node => nodeIds.includes(node.id));
+  await Promise.all(saveTargets().map((node) => useNodeEvent(node.id, flow).emit("save")));
   await nextTick();
   if (saveCancelled) throw new Error("画布保存已取消");
   if (saveError && project.value?.directory && canvasId.value) saveCanvas(project.value.directory, canvasId.value);
@@ -882,7 +885,7 @@ async function saveCanvasState(action?: () => Promise<void>) {
       await saving;
       if (saveError) throw saveError;
       // 画布写入期间节点可能完成生成，等新增落盘后重新保存变化。
-      await Promise.all(flow.getNodes.value.map((node) => useNodeEvent(node.id, flow).emit("save")));
+      await Promise.all(saveTargets().map((node) => useNodeEvent(node.id, flow).emit("save")));
       await nextTick();
     } while (revision !== saveRevision);
     if (saveCancelled) throw new Error("画布保存已取消");

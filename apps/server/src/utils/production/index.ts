@@ -7,5 +7,7 @@ export { importCanvasSource, previewCanvasSources } from "./canvasImport";
 export { createStoryboardSheet, sliceStoryboardSheet } from "./storyboard";
 export { getEpisodeVideoStatus, startEpisodeVideoGeneration } from "./episode";
 export { importPackProduction, syncPackProduction } from "./packImport";
+export { syncProjectFiles } from "./projectSync";
 export { exportCreationRecord } from "./creationRecord";
+export { getReviewPackageInfo, prepareReviewPackage, saveReviewPackageInfo } from "./reviewPackage";
 

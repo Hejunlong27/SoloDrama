@@ -38,7 +38,9 @@ export function arrangeSelection(flow: ReturnType<typeof useVueFlow>, selection:
     ? a.position.x - b.position.x || a.position.y - b.position.y
     : a.position.y - b.position.y || a.position.x - b.position.x);
   const origin = { x: Math.min(...items.map(item => item.position.x)), y: Math.min(...items.map(item => item.position.y)) };
-  const columns = mode === "horizontal" ? items.length : mode === "vertical" ? 1 : Math.ceil(Math.sqrt(items.length));
+  const gridWidth = Math.max(...items.map(({ node }) => node.dimensions.width));
+  const gridColumns = Math.max(1, Math.min(items.length, Math.floor((1480 + 80) / (gridWidth + 80))));
+  const columns = mode === "horizontal" ? items.length : mode === "vertical" ? 1 : gridColumns;
   const columnWidths = Array<number>(columns).fill(0);
   const rowHeights = Array<number>(Math.ceil(items.length / columns)).fill(0);
   items.forEach(({ node }, index) => {

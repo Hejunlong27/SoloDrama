@@ -6,6 +6,7 @@ import type { MediaGenerationRequest, MediaModel, MediaReference, ToolContext } 
 import type { BatchConfig, DramaPlan, DramaJob } from "./types";
 import { burnEpisodeSubtitles, extractVideoFrame, probeMedia, renderCover, renderEpisodeBase, writeEpisodeSrt, type EpisodeClip } from "./render";
 import { buildH3VideoPrompt } from "./videoPrompt";
+import { filterGenerationModels, normalizeWorkflowKey } from "./workflowKeys";
 
 type ModelType = "image" | "video" | "audio";
 
@@ -50,14 +51,16 @@ function pathJoin(...parts: string[]) {
   return parts.filter(Boolean).map(part => part.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "")).join("/");
 }
 
-export async function resolveMediaModel(context: ToolContext, key: string, type: ModelType) {
+export async function resolveMediaModel(context: ToolContext, key: string, type: ModelType, options: { allowUpscale?: boolean } = {}) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
-  const models = (await context.media.listModels()).filter(model => model.type === type);
-  const [providerId, explicitModelId] = key.includes("::") ? key.split("::", 2) : ["", key];
+  const normalizedKey = normalizeWorkflowKey(key);
+  const available = (await context.media.listModels()).filter(model => model.type === type);
+  const models = options.allowUpscale ? available : filterGenerationModels(available);
+  const [providerId, explicitModelId] = normalizedKey.includes("::") ? normalizedKey.split("::", 2) : ["", normalizedKey];
   const model = explicitModelId
     ? models.find(item => (!providerId || item.providerId === providerId) && (item.modelId === explicitModelId || item.label === explicitModelId))
     : undefined;
-  if (!model) throw new Error(`找不到可用的${type === "image" ? "图片" : type === "video" ? "视频" : "音频"}工作流：${key}`);
+  if (!model) throw new Error(`找不到可用的${type === "image" ? "图片" : type === "video" ? "视频" : "音频"}工作流：${normalizedKey}`);
   return model;
 }
 
@@ -441,9 +444,9 @@ function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]
 export async function generateDramaMedia(context: ToolContext, job: DramaJob, plan: DramaPlan, config: BatchConfig, onStage: (stage: DramaJob["status"]) => Promise<void>, signal?: AbortSignal, onEpisodeComplete?: () => Promise<void>) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const textToImage = await resolveMediaModel(context, config.textToImageModel, "image");
-  const referenceUpscaler = await resolveMediaModel(context, referenceUpscalerWorkflowKey, "image");
+  const referenceUpscaler = await resolveMediaModel(context, referenceUpscalerWorkflowKey, "image", { allowUpscale: true });
   const video = await resolveMediaModel(context, config.videoModel, "video");
-  const rtxUpscaler = await resolveMediaModel(context, rtxVsrWorkflowKey, "video");
+  const rtxUpscaler = await resolveMediaModel(context, rtxVsrWorkflowKey, "video", { allowUpscale: true });
   let dispatchIndex = 0;
   const nextInstance = () => config.instanceIds.length ? config.instanceIds[dispatchIndex++ % config.instanceIds.length] : undefined;
   const progress = await loadProgress(context, job.directory);

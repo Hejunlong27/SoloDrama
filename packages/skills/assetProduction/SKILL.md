@@ -27,6 +27,6 @@ metadata:
 
 - 已确认的标准参考图不能被新生成自动覆盖。
 - 角色、场景、道具 ID 必须使用 Production 返回的稳定 ID。
-- 不把 ComfyUI output 目录当作项目素材目录。
+- 不把 ComfyUI output 目录当作项目素材目录。资产文件和导出命名遵守仓库 [项目命名规范](../../../docs/projectNaming.md)，业务关联只使用 Production ID。
 - 不通过 `web_fetch`、浏览器截图、读取本机 `/view` 地址或绝对输出目录取回生成文件。
 - `generateCreativeImage` 与 `startProductionGeneration` 返回的工作区路径才是正式来源。

@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import { batchStateSchema, type BatchConfig, type BatchState } from "./types";
+import { normalizeWorkflowKey } from "./workflowKeys";
 
 export const batchStatePath = ".solodrama/tiktokDramaCenter/batch.json";
 
@@ -30,7 +31,16 @@ export async function loadBatchState(context: ToolContext): Promise<BatchState |
   } catch {
     return undefined;
   }
-  return batchStateSchema.parse(JSON.parse((await context.files.readFile(absolute, true, { maxBytes: 32 * 1024 * 1024 })).toString("utf8")));
+  const state = batchStateSchema.parse(JSON.parse((await context.files.readFile(absolute, true, { maxBytes: 32 * 1024 * 1024 })).toString("utf8")));
+  return {
+    ...state,
+    config: {
+      ...state.config,
+      textToImageModel: normalizeWorkflowKey(state.config.textToImageModel),
+      imageEditModel: normalizeWorkflowKey(state.config.imageEditModel),
+      videoModel: normalizeWorkflowKey(state.config.videoModel),
+    },
+  };
 }
 
 export async function saveBatchState(context: ToolContext, state: BatchState) {

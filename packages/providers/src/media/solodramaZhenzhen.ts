@@ -216,7 +216,10 @@ function imagePayload(request: ImageRequest, images: string[]): Record<string, u
   const ratio = [request.size, request.ratio]
     .map(value => value?.trim() ?? "")
     .find(value => /^\d+:\d+$/.test(value));
-  return {
+  const resolution = [request.size, typeof request.other?.resolution === "string" ? request.other.resolution : ""]
+    .map(value => typeof value === "string" ? value.trim().toLowerCase() : "")
+    .find(value => /^(?:0\.5k|1k|2k|4k)$/.test(value));
+  const payload: Record<string, unknown> = {
     model: request.model,
     prompt: request.prompt,
     images,
@@ -225,8 +228,38 @@ function imagePayload(request: ImageRequest, images: string[]): Record<string, u
     ...(request.outputFormat ? { output_format: request.outputFormat } : {}),
     n: Number.isSafeInteger(request.n) && request.n! > 0 ? request.n : 1,
   };
+  if (resolution && request.model.startsWith("zhenzhen-image-g")) payload.resolution = resolution;
+  else if (resolution) payload.metadata = { resolution };
+  return payload;
 }
 
+const probeImageRatios = ["auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"];
+const probeImageRatiosPro = [...probeImageRatios, "1:4", "4:1", "1:8", "8:1"];
+const probeImageRatiosG = ["auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "21:9", "9:21", "1:2", "2:1"];
+const probeVideoDurations = (start: number, end: number) => Array.from({ length: end - start + 1 }, (_, index) => start + index);
+function inferredModelCapabilities(modelId: string): Record<string, unknown> | undefined {
+  const id = modelId.trim().toLowerCase();
+  if (id.startsWith("zhenzhen-image-")) {
+    if (id === "zhenzhen-image-g-v2.6-lowprice") return { type: "image", mode: ["text", "singleImage", "multiReference"], imageSizes: ["1k", "2k", "4k"], imageRatios: probeImageRatiosG };
+    if (id === "zhenzhen-image-nb-2") return { type: "image", mode: ["text", "singleImage", "multiReference"], imageSizes: ["0.5k", "1k", "2k", "4k"], imageRatios: probeImageRatiosPro };
+    if (id === "zhenzhen-image-nb-flash" || id === "zhenzhen-image-nb-2-lite") return { type: "image", mode: ["text", "singleImage", "multiReference"], imageSizes: ["1k"], imageRatios: probeImageRatios };
+    return { type: "image", mode: ["text", "singleImage", "multiReference"], imageSizes: ["1k", "2k", "4k"], imageRatios: probeImageRatiosPro };
+  }
+  if (id === "happywan-standard-r2v") return { type: "video", mode: [["imageReference:50", "audioReference:10"]], audio: "optional", durationResolutionMap: [{ duration: probeVideoDurations(2, 45), resolution: ["480p", "720p", "1080p"] }], imageRatios: ["16:9", "9:16"] };
+  if (id === "minimax-h3-comfyui-max") return { type: "video", mode: ["text", "singleImage", ["imageReference:9", "audioReference:3"]], audio: true, durationResolutionMap: [{ duration: probeVideoDurations(3, 15), resolution: ["480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"] }], imageRatios: ["16:9", "9:16"] };
+  if (id === "minimax-h3-comfyui-wenxi") return { type: "video", mode: ["text", "singleImage", ["imageReference:9", "videoReference:3", "audioReference:3"]], audio: true, durationResolutionMap: [{ duration: probeVideoDurations(5, 15), resolution: ["480P", "704P", "768P", "928P", "1088P", "1440P", "2160P"] }], imageRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"] };
+  if (id.startsWith("zhenzhen-video-") || id.includes("r2v") || id.includes("t2v")) return { type: "video", mode: ["text", "singleImage"], audio: false, durationResolutionMap: [{ duration: probeVideoDurations(2, 15), resolution: ["480p", "720p", "1080p"] }], imageRatios: ["16:9", "9:16"] };
+  return undefined;
+}
+async function probeModelCapabilities(context: Context, modelId: string) {
+  const id = modelId.trim();
+  const catalog = await requestJson(context, "GET", "/v1/models");
+  const list = Array.isArray(catalog.data) ? catalog.data : Array.isArray(catalog.models) ? catalog.models : [];
+  if (!list.some(item => item && typeof item === "object" && String((item as Record<string, unknown>).id) === id)) throw new Error(`真真 AI 模型目录中没有 ${id}`);
+  const capabilities = inferredModelCapabilities(id);
+  if (!capabilities) throw new Error(`真真 AI 已找到模型 ${id}，但当前供应商无法自动识别它的媒体能力，请手动填写`);
+  return { ...capabilities, id, label: id };
+}
 const videoResolutions = ["480p", "608p", "672p", "704p", "768p", "896p", "928p", "1088p", "1280p", "1440p", "2160p"];
 const videoResolutionAliases: Record<string, string> = { "720p": "768p", "1080p": "1088p", "2k": "1440p", "4k": "1440p" };
 
@@ -287,7 +320,9 @@ async function requestJson(context: Context, method: "GET" | "POST", path: strin
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
   if (!response.ok) {
     const message = context.tool.errorMessage(payload) || "真真 AI 请求失败 HTTP " + response.status;
-    throw Object.assign(new Error(message), { status: response.status, retryable: response.status === 429 || response.status >= 500 });
+    const error = Object.assign(new Error(message), { status: response.status, retryable: response.status === 429 || response.status >= 500 });
+    if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) Object.assign(error, { notSubmitted: true });
+    throw error;
   }
   return payload;
 }
@@ -366,8 +401,14 @@ async function pollOnce(context: Context, mediaType: "image" | "video", taskId: 
 }
 
 async function submitOnce(context: Context, mediaType: "image" | "video", payload: Record<string, unknown>, maxCost: number): Promise<string> {
-  const payloadResponse = await requestJson(context, "POST", "/v1/" + mediaType + "/generations", payload, maxCost);
-  return taskIdOf(payloadResponse);
+  try {
+    return taskIdOf(await requestJson(context, "POST", "/v1/" + mediaType + "/generations", payload, maxCost));
+  } catch (error) {
+    // ACT: 部分第三方模型在完成后才产生费用，提交接口会拒绝 X-Max-Cost；该请求未被接单，可去掉上限头安全重试一次。
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/price is only known after completion/i.test(message) && !/X-Max-Cost.*(?:cannot|can't).*check/i.test(message) && !/remove the header/i.test(message)) throw error;
+    return taskIdOf(await requestJson(context, "POST", "/v1/" + mediaType + "/generations", payload));
+  }
 }
 
 async function awaitResult(context: Context, data: ZhenzhenTaskData): Promise<MediaAsset[]> {
@@ -408,7 +449,7 @@ async function download(context: Context, url: string, mediaType: "image" | "vid
 function confirmedMaxCost(request: ImageRequest | VideoRequest, mediaType: "image" | "video"): number {
   const value = Number(request.other?.confirmedMaxCost);
   if (!Number.isFinite(value) || value <= 0) {
-    throw new Error("这是付费任务。请先在当前模型设置中填写本次单任务 CNY 费用上限；未设置上限不会提交。");
+    throw new Error("这是付费任务。请先在节点上方的预算栏填写单任务 CNY 上限；未设置上限不会提交。");
   }
   if (mediaType === "image" && value > 100) throw new Error("图片单任务 CNY 上限过高，请核对后重试");
   if (mediaType === "video" && value > 10_000) throw new Error("视频单任务 CNY 上限过高，请核对后重试");
@@ -484,6 +525,9 @@ export default {
       rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 5, props: { min: 0, max: 10000, step: 0.01 } }],
     },
   ] satisfies ProviderModel[],
+  async probeModel(this: Context, modelId: string) {
+    return probeModelCapabilities(this, modelId);
+  },
   async getPrice(this: Context, request: { type: "image" | "video" | "audio"; model: string; prompt?: string; images?: unknown[]; duration?: number; ratio?: string; resolution?: string; size?: string; quality?: string; n?: number; other?: Record<string, unknown> }) {
     if (request.type === "audio") return { price: "未知", tips: "真真 AI 当前未配置音频模型。" };
     const payload = request.type === "image"

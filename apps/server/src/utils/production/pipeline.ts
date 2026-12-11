@@ -4,7 +4,7 @@ import { lstat, mkdir, realpath, stat } from "@solodrama/file";
 import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
 import type { GeneratedMedia, MediaGenerationRequest } from "@solodrama/tools-scaffold/runtime";
 import { buildImagePromptPreset, propReferenceComposition, sceneReferenceComposition, stripLegacyComposition } from "@solodrama/production";
-import type { ProductionAsset, ProductionDocument, ProductionGenerationJob, ProductionShot, ShotTake } from "@solodrama/production";
+import type { ProductionAsset, ProductionCharacter, ProductionDocument, ProductionGenerationJob, ProductionShot, ShotTake } from "@solodrama/production";
 import { loadProduction, mutateProduction } from "./store";
 import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
@@ -53,6 +53,32 @@ function allShots(document: ProductionDocument) {
   return document.episodes.flatMap(episode => episode.scenes.flatMap(scene => scene.shots));
 }
 
+function safeFilePart(value: string, fallback: string) {
+  const safe = value.normalize("NFKC").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/\s+/g, " ").trim().replace(/[. ]+$/g, "").slice(0, 80);
+  return safe || fallback;
+}
+function fileTimestamp() {
+  const date = new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+function productionVideoOutputBase(document: ProductionDocument, shot: ProductionShot, takeNumber: number) {
+  const episode = document.episodes.find(item => item.scenes.some(scene => scene.shots.some(candidate => candidate.id === shot.id)));
+  const prompt = shot.h3VideoPrompt || shot.videoPrompt;
+  const match = prompt.match(/^(G\d+)｜对应镜(\d+)-(\d+)镜｜/);
+  const group = match?.[1] || `G${String(shot.number).padStart(2, "0")}`;
+  const start = Number(match?.[2] || shot.number);
+  const end = Number(match?.[3] || shot.number);
+  const range = `${String(start).padStart(2, "0")}-${String(end).padStart(2, "0")}`;
+  return [
+    safeFilePart(document.name, "未命名短剧"),
+    `第${String(episode?.number ?? 0).padStart(3, "0")}集`,
+    safeFilePart(group, "未分组"),
+    `分段${range}`,
+    `Take${String(takeNumber).padStart(2, "0")}`,
+    fileTimestamp(),
+  ].join("_");
+}
 function locateShot(document: ProductionDocument, shotId: string) {
   return allShots(document).find(item => item.id === shotId);
 }
@@ -78,12 +104,33 @@ function referenceAssets(document: ProductionDocument, ids: string[]) {
 
 const maxShotReferences = 6;
 
+function normalizeReferenceText(value: string) {
+  return value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+function preferredCharacterAssetId(character: ProductionCharacter, shot: ProductionShot) {
+  const context = normalizeReferenceText([shot.h3VideoPrompt, shot.videoPrompt, shot.description, shot.action, shot.positions, shot.expressions].filter(Boolean).join(" "));
+  const candidates = [
+    ...(character.variants ?? []).flatMap(variant => variant.assetId ? [{ assetId: variant.assetId, name: variant.name, prompt: variant.prompt }] : []),
+    ...character.clothingVersions.flatMap(version => version.assetIds.map(assetId => ({ assetId, name: version.name, prompt: version.description }))),
+  ];
+  const scored = candidates.map(candidate => {
+    const shortName = candidate.name.replace(character.name, "").replace(/^[_\s·・-]+/, "");
+    const tokens = [shortName, candidate.name, candidate.prompt].map(normalizeReferenceText).filter(token => token.length >= 2);
+    const score = Math.max(0, ...tokens.map(token => context.includes(token) ? token.length * 10 : 0), ...tokens.flatMap(token => token.match(/[\p{Script=Han}]{2,8}/gu) ?? []).map(token => context.includes(token) ? token.length : 0));
+    return { ...candidate, score };
+  }).sort((left, right) => right.score - left.score);
+  return scored[0]?.score ? scored[0].assetId : character.masterImageAssetId ?? character.referenceImages[0]?.assetId;
+}
 function shotReferenceAssets(document: ProductionDocument, shot: ProductionShot) {
   const scene = document.episodes.flatMap(episode => episode.scenes).find(item => item.id === shot.sceneId);
-  const characterAssets = shot.characterIds.flatMap(id => document.characters.find(item => item.id === id)?.referenceImages ?? [])
-    .filter(reference => ["sheet", "fourview", "turnaround", "charactersheet", "board"].includes(reference.kind.toLowerCase()))
-    .sort((left, right) => Number(right.kind.toLowerCase() === "sheet") - Number(left.kind.toLowerCase() === "sheet"))
-    .map(item => item.assetId);
+  const characterAssets = shot.characterIds.flatMap(id => {
+    const character = document.characters.find(item => item.id === id);
+    if (!character) return [];
+    const preferred = preferredCharacterAssetId(character, shot);
+    return preferred ? [preferred] : character.referenceImages
+      .filter(reference => ["sheet", "fourview", "turnaround", "charactersheet", "board"].includes(reference.kind.toLowerCase()))
+      .map(reference => reference.assetId);
+  });
   const locationAssets = scene?.locationId ? document.locations.find(item => item.id === scene.locationId)?.referenceImages.map(item => item.assetId) ?? [] : [];
   const propAssets = shot.propIds.flatMap(id => document.props.find(item => item.id === id)?.referenceImages ?? []).map(item => item.assetId);
   return referenceAssets(document, [...locationAssets, ...characterAssets, ...propAssets]).slice(0, maxShotReferences);
@@ -141,7 +188,7 @@ function promptFor(document: ProductionDocument, input: ProductionGenerationInpu
   }
   if (input.targetType === "characterReference") {
     const item = document.characters.find(entry => entry.id === input.targetId) ?? invalid("角色不存在", 404);
-    const appearance = stripLegacyComposition([item.visualDescription, item.appearance, item.visualProfile.face, item.visualProfile.hair, item.visualProfile.body, item.visualProfile.style].filter(Boolean).join("；"));
+    const appearance = stripLegacyComposition(item.imagePrompt || [item.visualDescription, item.appearance, item.visualProfile.face, item.visualProfile.hair, item.visualProfile.body, item.visualProfile.style].filter(Boolean).join("；"));
     const outfit = stripLegacyComposition(item.clothingVersions.find(version => version.confirmed)?.description
       || item.clothingVersions[0]?.description
       || item.visualProfile.style);
@@ -154,11 +201,11 @@ function promptFor(document: ProductionDocument, input: ProductionGenerationInpu
   }
   if (input.targetType === "locationReference") {
     const item = document.locations.find(entry => entry.id === input.targetId) ?? invalid("场景不存在", 404);
-    return [stripLegacyComposition([item.description, item.spatialStructure, item.lighting, item.colorPalette, item.timeOfDay, item.atmosphere].filter(Boolean).join("\n") || item.name), sceneReferenceComposition].join("\n");
+    return [stripLegacyComposition(item.imagePrompt || [item.description, item.spatialStructure, item.lighting, item.colorPalette, item.timeOfDay, item.atmosphere].filter(Boolean).join("\n") || item.name), sceneReferenceComposition].join("\n");
   }
   if (input.targetType === "propReference") {
     const item = document.props.find(entry => entry.id === input.targetId) ?? invalid("道具不存在", 404);
-    return [stripLegacyComposition(item.description || item.name), propReferenceComposition].join("\n");
+    return [stripLegacyComposition(item.imagePrompt || item.description || item.name), propReferenceComposition].join("\n");
   }
   return "生成短剧制作素材";
 }
@@ -268,6 +315,7 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
   if (input.variantId && !targetVariant(document, input)) invalid("资产变体不存在", 404);
   if (input.targetType === "shot") {
     const numbering = Math.max(0, ...shot!.takes.map(item => item.number)) + 1;
+    if (input.mediaType === "video") request = { ...request, outputBaseName: productionVideoOutputBase(document, shot!, numbering) };
     const take: ShotTake = {
       id: itemId, shotId: shot!.id, number: numbering, status: "generating", selected: false, taskId,
       ...(input.workflowId ? { workflowId: input.workflowId } : {}), ...(input.workflowVersion ? { workflowVersion: input.workflowVersion } : {}),

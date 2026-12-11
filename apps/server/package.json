@@ -50,6 +50,7 @@
     "@solodrama/tool-canvas": "workspace:*",
     "@solodrama/tool-jianying-draft": "workspace:*",
     "@solodrama/tool-sandbox": "workspace:*",
+    "@solodrama/tool-short-drama-review-package": "workspace:*",
     "@solodrama/tools-scaffold": "workspace:*",
     "conf": "^15.1.0",
     "cors": "^2.8.6",

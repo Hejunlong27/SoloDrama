@@ -153,6 +153,7 @@ import imageMultiAngle from "@solodrama/node-image/imageMultiAngle";
 import imageGenerationSettings from "@solodrama/node-shared/imageGenerationSettings";
 import upscaleDialog from "@solodrama/node-shared/upscaleDialog";
 import { useMediaUpscale } from "@solodrama/node-shared/upscaleMedia";
+import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
 import budgetControl from "@solodrama/node-shared/budgetControl";
 
 defineOptions({
@@ -347,7 +348,7 @@ function loadModels() {
   modelsLoading.value = true;
   modelsRequest = ai.getMediaModels().then((items) => {
     if (disposed || generating.value || deleting.value) return;
-    models.value = items.filter((item) => item.type === "image");
+    models.value = filterGenerationModels(items.filter((item) => item.type === "image"));
     // ACT: 只给空配置选默认模型，保留暂时不可用的旧选择及其参数。
     if (!data.value.model) {
       const first = modelGroups.value[0]?.models[0];

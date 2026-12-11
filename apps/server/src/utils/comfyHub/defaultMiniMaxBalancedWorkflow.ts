@@ -1,8 +1,8 @@
 const minimaxBalancedSourceWorkflow = {
   "id": "452afd62-5475-437a-bcca-7168b42282ea",
   "revision": 0,
-  "last_node_id": 76,
-  "last_link_id": 139,
+  "last_node_id": 79,
+  "last_link_id": 147,
   "nodes": [
     {
       "id": 30,
@@ -18,7 +18,7 @@ const minimaxBalancedSourceWorkflow = {
       "flags": {
         "collapsed": false
       },
-      "order": 25,
+      "order": 28,
       "mode": 0,
       "inputs": [
         {
@@ -565,7 +565,7 @@ const minimaxBalancedSourceWorkflow = {
         98.0570068359375
       ],
       "flags": {},
-      "order": 35,
+      "order": 38,
       "mode": 0,
       "inputs": [
         {
@@ -633,7 +633,7 @@ const minimaxBalancedSourceWorkflow = {
         202.10231018066406
       ],
       "flags": {},
-      "order": 26,
+      "order": 29,
       "mode": 0,
       "inputs": [
         {
@@ -701,7 +701,7 @@ const minimaxBalancedSourceWorkflow = {
         58
       ],
       "flags": {},
-      "order": 30,
+      "order": 33,
       "mode": 0,
       "inputs": [
         {
@@ -753,7 +753,7 @@ const minimaxBalancedSourceWorkflow = {
         82
       ],
       "flags": {},
-      "order": 33,
+      "order": 36,
       "mode": 0,
       "inputs": [
         {
@@ -816,7 +816,7 @@ const minimaxBalancedSourceWorkflow = {
         82
       ],
       "flags": {},
-      "order": 34,
+      "order": 37,
       "mode": 0,
       "inputs": [
         {
@@ -879,7 +879,7 @@ const minimaxBalancedSourceWorkflow = {
         82
       ],
       "flags": {},
-      "order": 37,
+      "order": 40,
       "mode": 0,
       "inputs": [
         {
@@ -942,7 +942,7 @@ const minimaxBalancedSourceWorkflow = {
         97.07902526855469
       ],
       "flags": {},
-      "order": 38,
+      "order": 41,
       "mode": 0,
       "inputs": [
         {
@@ -1005,7 +1005,7 @@ const minimaxBalancedSourceWorkflow = {
         102
       ],
       "flags": {},
-      "order": 32,
+      "order": 35,
       "mode": 0,
       "inputs": [
         {
@@ -1075,7 +1075,7 @@ const minimaxBalancedSourceWorkflow = {
         342
       ],
       "flags": {},
-      "order": 31,
+      "order": 34,
       "mode": 0,
       "inputs": [
         {
@@ -1252,10 +1252,10 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "size": [
         390,
-        776
+        856
       ],
       "flags": {},
-      "order": 27,
+      "order": 30,
       "mode": 0,
       "inputs": [
         {
@@ -1340,11 +1340,35 @@ const minimaxBalancedSourceWorkflow = {
           "link": null
         },
         {
+          "name": "ref_video_audios.ref_video_audio_1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "ref_video_audios.ref_video_audio_2",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
           "label": "ref_audios.ref_audio_0",
           "name": "ref_audios.ref_audio_0",
           "shape": 7,
           "type": "AUDIO",
-          "link": null
+          "link": 142
+        },
+        {
+          "name": "ref_audios.ref_audio_1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 143
+        },
+        {
+          "name": "ref_audios.ref_audio_2",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 144
         },
         {
           "label": "semantic_bridge",
@@ -1619,7 +1643,7 @@ const minimaxBalancedSourceWorkflow = {
         994
       ],
       "flags": {},
-      "order": 54,
+      "order": 57,
       "mode": 0,
       "inputs": [
         {
@@ -1939,7 +1963,7 @@ const minimaxBalancedSourceWorkflow = {
         132
       ],
       "flags": {},
-      "order": 55,
+      "order": 58,
       "mode": 0,
       "inputs": [
         {
@@ -1984,7 +2008,7 @@ const minimaxBalancedSourceWorkflow = {
         82
       ],
       "flags": {},
-      "order": 42,
+      "order": 45,
       "mode": 0,
       "inputs": [
         {
@@ -2047,7 +2071,7 @@ const minimaxBalancedSourceWorkflow = {
         82
       ],
       "flags": {},
-      "order": 41,
+      "order": 44,
       "mode": 0,
       "inputs": [
         {
@@ -2163,7 +2187,7 @@ const minimaxBalancedSourceWorkflow = {
         132
       ],
       "flags": {},
-      "order": 46,
+      "order": 49,
       "mode": 0,
       "inputs": [
         {
@@ -2437,7 +2461,7 @@ const minimaxBalancedSourceWorkflow = {
         183.25352714188693
       ],
       "flags": {},
-      "order": 36,
+      "order": 39,
       "mode": 0,
       "inputs": [
         {
@@ -2505,7 +2529,7 @@ const minimaxBalancedSourceWorkflow = {
         46
       ],
       "flags": {},
-      "order": 29,
+      "order": 32,
       "mode": 0,
       "inputs": [
         {
@@ -2554,7 +2578,7 @@ const minimaxBalancedSourceWorkflow = {
         210
       ],
       "flags": {},
-      "order": 56,
+      "order": 59,
       "mode": 0,
       "inputs": [
         {
@@ -2738,14 +2762,14 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {
           "image": true
         },
-        "guhaiImageValue": "jimeng-2026-11-27-7188-切换宫殿正面的拍摄视角。.png"
+        "guhaiImageValue": "jimeng-2026-12-09-4103-[Emotion & Scene] Shocked awe and urgenc....png"
       },
       "widgets_values": [
-        "jimeng-2026-11-27-7188-切换宫殿正面的拍摄视角。.png",
+        "jimeng-2026-12-09-4103-[Emotion & Scene] Shocked awe and urgenc....png",
         "image"
       ],
       "widgets_values_named": {
-        "image": "jimeng-2026-11-27-7188-切换宫殿正面的拍摄视角。.png",
+        "image": "jimeng-2026-12-09-4103-[Emotion & Scene] Shocked awe and urgenc....png",
         "upload": "image"
       }
     },
@@ -2807,14 +2831,14 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {
           "image": true
         },
-        "guhaiImageValue": "KOOKAIGC-MinimaxH3-_00001_zniph_1796045629.jpg"
+        "guhaiImageValue": "jimeng-2026-12-06-2850-An original high-mobility aerial assault....png"
       },
       "widgets_values": [
-        "KOOKAIGC-MinimaxH3-_00001_zniph_1796045629.jpg",
+        "jimeng-2026-12-06-2850-An original high-mobility aerial assault....png",
         "image"
       ],
       "widgets_values_named": {
-        "image": "KOOKAIGC-MinimaxH3-_00001_zniph_1796045629.jpg",
+        "image": "jimeng-2026-12-06-2850-An original high-mobility aerial assault....png",
         "upload": "image"
       }
     },
@@ -2916,10 +2940,10 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "size": [
         431.6265625,
-        776
+        856
       ],
       "flags": {},
-      "order": 50,
+      "order": 53,
       "mode": 0,
       "inputs": [
         {
@@ -3004,11 +3028,35 @@ const minimaxBalancedSourceWorkflow = {
           "link": null
         },
         {
+          "name": "ref_video_audios.ref_video_audio_1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "ref_video_audios.ref_video_audio_2",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
           "label": "ref_audios.ref_audio_0",
           "name": "ref_audios.ref_audio_0",
           "shape": 7,
           "type": "AUDIO",
-          "link": null
+          "link": 145
+        },
+        {
+          "name": "ref_audios.ref_audio_1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 146
+        },
+        {
+          "name": "ref_audios.ref_audio_2",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 147
         },
         {
           "label": "semantic_bridge",
@@ -3282,7 +3330,7 @@ const minimaxBalancedSourceWorkflow = {
         200
       ],
       "flags": {},
-      "order": 49,
+      "order": 52,
       "mode": 4,
       "inputs": [
         {
@@ -3448,14 +3496,14 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {
           "image": true
         },
-        "guhaiImageValue": "jimeng-2026-10-31-6206-Cinematic full-body portrait photograph ....png"
+        "guhaiImageValue": "Gemini_Generated_Image_mb4hs5mb4hs5mb4h.jpeg"
       },
       "widgets_values": [
-        "jimeng-2026-10-31-6206-Cinematic full-body portrait photograph ....png",
+        "Gemini_Generated_Image_mb4hs5mb4hs5mb4h.jpeg",
         "image"
       ],
       "widgets_values_named": {
-        "image": "jimeng-2026-10-31-6206-Cinematic full-body portrait photograph ....png",
+        "image": "Gemini_Generated_Image_mb4hs5mb4hs5mb4h.jpeg",
         "upload": "image"
       }
     },
@@ -3471,7 +3519,7 @@ const minimaxBalancedSourceWorkflow = {
         58
       ],
       "flags": {},
-      "order": 59,
+      "order": 62,
       "mode": 0,
       "inputs": [
         {
@@ -3524,7 +3572,7 @@ const minimaxBalancedSourceWorkflow = {
         200
       ],
       "flags": {},
-      "order": 51,
+      "order": 54,
       "mode": 4,
       "inputs": [
         {
@@ -3595,7 +3643,7 @@ const minimaxBalancedSourceWorkflow = {
         46
       ],
       "flags": {},
-      "order": 52,
+      "order": 55,
       "mode": 0,
       "inputs": [
         {
@@ -3644,7 +3692,7 @@ const minimaxBalancedSourceWorkflow = {
         82
       ],
       "flags": {},
-      "order": 40,
+      "order": 43,
       "mode": 0,
       "inputs": [
         {
@@ -3707,7 +3755,7 @@ const minimaxBalancedSourceWorkflow = {
         546
       ],
       "flags": {},
-      "order": 48,
+      "order": 51,
       "mode": 0,
       "inputs": [
         {
@@ -3895,7 +3943,7 @@ const minimaxBalancedSourceWorkflow = {
         138
       ],
       "flags": {},
-      "order": 24,
+      "order": 27,
       "mode": 0,
       "inputs": [
         {
@@ -4054,10 +4102,10 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {}
       },
       "widgets_values": [
-        "subject_definitions:\n<Picture 1>: The first reference image establishing the grand traditional Chinese palace terrace above a golden sea of clouds at sunset, featuring carved white marble balustrades, stone stairs, and sweeping eaves.\n<Subject 1>: A cold, sharp-featured silver-white-haired swordsman wearing an intricate silver-white brocade high-collar robe with lace trim, wielding a double-edged Jian sword with an ornate hilt, defined by the second reference image.\n<Subject 2>: A poised black-haired East Asian woman wearing flowing pale lavender-grey silk hanfu with silver embroidery, a dark burgundy sash, silver hairpins, and dangling earrings, defined by the third reference image.\n\nsummary:\n[reference generation] A cinematic wuxia duel on the sunset cloud-sea terrace of <Picture 1>. <Subject 1> launches a rapid sword thrust across the marble courtyard, while <Subject 2> evades with flowing silk sleeves and counters in a graceful yet lethal close-quarters clash along the cliffside balustrade.\n\nretention_analysis:\n<Picture 1> (guides [Shot 1], [Shot 2], [Shot 3]): partially_preserved - Retain the grand palace architecture, white marble terrace, carved balustrades, and golden sunset cloud sea backdrop.\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - Maintain the silver-white windblown hair, piercing gaze, silver-embroidered white robe, and ornate sword design.\n<Subject 2> (appears in [Shot 1], [Shot 3]): fully_preserved - Preserve her long black hair, silver hair ornament, earrings, flowing lavender-grey hanfu, and dark burgundy waist sash.\n\ndetailed_description:\nCinematic Eastern wuxia film style, golden hour backlighting, natural cloth physics, and dynamic camera choreography.\n\n[Shot 1] Wide establishing tracking shot on the white marble terrace of <Picture 1> overlooking the golden sea of clouds. <Subject 1> stands near the palace steps on the left, while <Subject 2> stands beside the carved marble balustrade on the right. <Subject 1> suddenly dashes forward in a blur of white silk, lunging low with a straight sword thrust aimed at <Subject 2>.\n\n[Shot 2] At 00:03.500, fast medium close-up tracking <Subject 1>'s intense eyes and silver hair whipping in the wind as the gleaming blade slashes diagonally across the frame, sending golden dust motes and drifting cloud mist swirling in its wake.\n\n[Shot 3] At 00:06.500, dynamic low-angle arc shot near the cliffside balustrade. <Subject 2> pivots backward, whipping her long lavender-grey silk sleeve to deflect <Subject 1>'s blade with a sharp snap of fabric. She spins gracefully onto the marble railing, kicking off mid-air as <Subject 1> swings upward; her billowing sleeve wraps around the sword hilt, locking both fighters in a dramatic silhouette against the blazing sunset and parting clouds.\n\noverall_soundscape:\nHigh-altitude wind sweeping across the palace terrace, crisp footsteps on marble stone, the sharp metallic ring of a drawn sword slicing the air, explosive snaps of heavy silk sleeves, and muffled echoes through the cloud sea.\n\nnon_diegetic_music:\nDramatic traditional Chinese wuxia score featuring tense guzheng plucks and deep taiko percussion accelerating into soaring erhu and orchestral strings at the mid-air clash."
+        "subject_definitions:\n<Subject 1>: A young East Asian woman with messy windblown short black hair, glowing crimson eyes, wearing an oversized beige windbreaker over a grey shirt, dark pants, and a black vintage film camera slung across her chest. Defined by the first reference image and her appearance in <Picture 1>.\n<Subject 2>: A colossal red, black, and gold-trimmed high-mobility mecha with a horned head, glowing red visor, wing-like dorsal thrusters, and a blazing crimson energy beam saber in its right hand. Defined by the second reference image and its full-body stance in <Picture 1>.\n<Picture 1>: The third composite reference image establishing the coastal seawall foreground, the erupting volcano across the bay at sunset, and the initial confrontation positions between <Subject 1> and <Subject 2>.\n\nsummary:\n[reference generation] A high-intensity anime action sequence continuing directly from the standoff in <Picture 1>. <Subject 1> unleashes superhuman strength, launching off the coastal seawall across the churning surf to evade <Subject 2>'s crimson energy saber, tearing off its heavy red-and-gold armor barehanded, and shattering its torso core in a devastating close-quarters takedown.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - Maintain her short black windblown hair, glowing red irises, beige windbreaker, dark pants, and vintage camera strap throughout rapid combat maneuvers.\n<Subject 2> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - Preserve its red, black, and gold-trimmed armor plating, horned head, dorsal thrusters, and glowing crimson beam saber while showing progressive battle damage.\n<Picture 1> (guides [Shot 1]): partially_preserved - Inherit the sunset lighting, erupting volcano backdrop, seawall starting position, and spatial layout before breaking into dynamic combat motion.\n\ndetailed_description:\nHigh-octane Japanese sci-fi anime action choreography with dynamic impact frames, speed lines, volumetric seawater spray, sparks, and dramatic sunset rim lighting.\n\n[Shot 1] Continuing directly from the standoff in <Picture 1>, medium close-up of <Subject 1> beside the concrete seawall as her glowing crimson eyes flare intensely. She plants her foot and kicks off the seawall with explosive force, shattering the concrete edge beneath her heel and launching herself forward like a projectile over the crashing waves, her beige windbreaker billowing violently in the slipstream.\n\n[Shot 2] At 00:02.500, the camera cuts to a fast tracking wide shot over the churning surf. <Subject 2> roars mechanically and swings its blazing crimson energy saber in a massive horizontal arc, slicing a wall of boiling seawater into the air. <Subject 1> twists mid-air in a tight acrobatic flip just inches above the glowing red blade, landing lightly onto <Subject 2>'s extended right forearm and sprinting rapidly up its massive red-and-gold armored arm toward its shoulder.\n\n[Shot 3] At 00:06.500, the camera cuts to a tight dynamic low-angle medium shot on <Subject 2>'s upper torso. <Subject 1> leaps onto the mecha's right shoulder, grabs the edge of a thick red-and-gold armor plate with both bare hands, and rips it clean off with a shower of electric sparks and snapped hydraulic cables. Dropping down onto the chest hatch, she winds up a devastating right punch, her glowing red eyes locked onto the cockpit.\n\n[Shot 4] At 00:10.000, the camera cuts to a dramatic impact close-up as <Subject 1>'s bare fist slams straight into <Subject 2>'s central chest armor. A shockwave of compressed air and crimson sparks erupts outward, caving in the heavy metal plating and extinguishing the mecha's glowing red visor and beam saber. <Subject 1> backflips gracefully off the collapsing giant, landing back on the coastal seawall in a crouched silhouette as <Subject 2> crashes backward into the ocean in a towering column of seawater against the erupting sunset volcano.\n\noverall_soundscape:\nCracking concrete, supersonic wind rush, roaring ocean surf, deafening electrical hum of the sweeping energy saber, screaming torn metal, snapping hydraulic lines, explosive metallic impact, and a massive ocean splash echoing across the bay.\n\nnon_diegetic_music:\nHigh-tempo, aggressive hybrid orchestral and electronic action score driven by relentless taiko percussion, distorted bass synths, and soaring brass stabs, peaking on the chest-shattering impact before dropping to a resonant low-frequency boom as the mecha falls."
       ],
       "widgets_values_named": {
-        "prompt": "subject_definitions:\n<Picture 1>: The first reference image establishing the grand traditional Chinese palace terrace above a golden sea of clouds at sunset, featuring carved white marble balustrades, stone stairs, and sweeping eaves.\n<Subject 1>: A cold, sharp-featured silver-white-haired swordsman wearing an intricate silver-white brocade high-collar robe with lace trim, wielding a double-edged Jian sword with an ornate hilt, defined by the second reference image.\n<Subject 2>: A poised black-haired East Asian woman wearing flowing pale lavender-grey silk hanfu with silver embroidery, a dark burgundy sash, silver hairpins, and dangling earrings, defined by the third reference image.\n\nsummary:\n[reference generation] A cinematic wuxia duel on the sunset cloud-sea terrace of <Picture 1>. <Subject 1> launches a rapid sword thrust across the marble courtyard, while <Subject 2> evades with flowing silk sleeves and counters in a graceful yet lethal close-quarters clash along the cliffside balustrade.\n\nretention_analysis:\n<Picture 1> (guides [Shot 1], [Shot 2], [Shot 3]): partially_preserved - Retain the grand palace architecture, white marble terrace, carved balustrades, and golden sunset cloud sea backdrop.\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - Maintain the silver-white windblown hair, piercing gaze, silver-embroidered white robe, and ornate sword design.\n<Subject 2> (appears in [Shot 1], [Shot 3]): fully_preserved - Preserve her long black hair, silver hair ornament, earrings, flowing lavender-grey hanfu, and dark burgundy waist sash.\n\ndetailed_description:\nCinematic Eastern wuxia film style, golden hour backlighting, natural cloth physics, and dynamic camera choreography.\n\n[Shot 1] Wide establishing tracking shot on the white marble terrace of <Picture 1> overlooking the golden sea of clouds. <Subject 1> stands near the palace steps on the left, while <Subject 2> stands beside the carved marble balustrade on the right. <Subject 1> suddenly dashes forward in a blur of white silk, lunging low with a straight sword thrust aimed at <Subject 2>.\n\n[Shot 2] At 00:03.500, fast medium close-up tracking <Subject 1>'s intense eyes and silver hair whipping in the wind as the gleaming blade slashes diagonally across the frame, sending golden dust motes and drifting cloud mist swirling in its wake.\n\n[Shot 3] At 00:06.500, dynamic low-angle arc shot near the cliffside balustrade. <Subject 2> pivots backward, whipping her long lavender-grey silk sleeve to deflect <Subject 1>'s blade with a sharp snap of fabric. She spins gracefully onto the marble railing, kicking off mid-air as <Subject 1> swings upward; her billowing sleeve wraps around the sword hilt, locking both fighters in a dramatic silhouette against the blazing sunset and parting clouds.\n\noverall_soundscape:\nHigh-altitude wind sweeping across the palace terrace, crisp footsteps on marble stone, the sharp metallic ring of a drawn sword slicing the air, explosive snaps of heavy silk sleeves, and muffled echoes through the cloud sea.\n\nnon_diegetic_music:\nDramatic traditional Chinese wuxia score featuring tense guzheng plucks and deep taiko percussion accelerating into soaring erhu and orchestral strings at the mid-air clash."
+        "prompt": "subject_definitions:\n<Subject 1>: A young East Asian woman with messy windblown short black hair, glowing crimson eyes, wearing an oversized beige windbreaker over a grey shirt, dark pants, and a black vintage film camera slung across her chest. Defined by the first reference image and her appearance in <Picture 1>.\n<Subject 2>: A colossal red, black, and gold-trimmed high-mobility mecha with a horned head, glowing red visor, wing-like dorsal thrusters, and a blazing crimson energy beam saber in its right hand. Defined by the second reference image and its full-body stance in <Picture 1>.\n<Picture 1>: The third composite reference image establishing the coastal seawall foreground, the erupting volcano across the bay at sunset, and the initial confrontation positions between <Subject 1> and <Subject 2>.\n\nsummary:\n[reference generation] A high-intensity anime action sequence continuing directly from the standoff in <Picture 1>. <Subject 1> unleashes superhuman strength, launching off the coastal seawall across the churning surf to evade <Subject 2>'s crimson energy saber, tearing off its heavy red-and-gold armor barehanded, and shattering its torso core in a devastating close-quarters takedown.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - Maintain her short black windblown hair, glowing red irises, beige windbreaker, dark pants, and vintage camera strap throughout rapid combat maneuvers.\n<Subject 2> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - Preserve its red, black, and gold-trimmed armor plating, horned head, dorsal thrusters, and glowing crimson beam saber while showing progressive battle damage.\n<Picture 1> (guides [Shot 1]): partially_preserved - Inherit the sunset lighting, erupting volcano backdrop, seawall starting position, and spatial layout before breaking into dynamic combat motion.\n\ndetailed_description:\nHigh-octane Japanese sci-fi anime action choreography with dynamic impact frames, speed lines, volumetric seawater spray, sparks, and dramatic sunset rim lighting.\n\n[Shot 1] Continuing directly from the standoff in <Picture 1>, medium close-up of <Subject 1> beside the concrete seawall as her glowing crimson eyes flare intensely. She plants her foot and kicks off the seawall with explosive force, shattering the concrete edge beneath her heel and launching herself forward like a projectile over the crashing waves, her beige windbreaker billowing violently in the slipstream.\n\n[Shot 2] At 00:02.500, the camera cuts to a fast tracking wide shot over the churning surf. <Subject 2> roars mechanically and swings its blazing crimson energy saber in a massive horizontal arc, slicing a wall of boiling seawater into the air. <Subject 1> twists mid-air in a tight acrobatic flip just inches above the glowing red blade, landing lightly onto <Subject 2>'s extended right forearm and sprinting rapidly up its massive red-and-gold armored arm toward its shoulder.\n\n[Shot 3] At 00:06.500, the camera cuts to a tight dynamic low-angle medium shot on <Subject 2>'s upper torso. <Subject 1> leaps onto the mecha's right shoulder, grabs the edge of a thick red-and-gold armor plate with both bare hands, and rips it clean off with a shower of electric sparks and snapped hydraulic cables. Dropping down onto the chest hatch, she winds up a devastating right punch, her glowing red eyes locked onto the cockpit.\n\n[Shot 4] At 00:10.000, the camera cuts to a dramatic impact close-up as <Subject 1>'s bare fist slams straight into <Subject 2>'s central chest armor. A shockwave of compressed air and crimson sparks erupts outward, caving in the heavy metal plating and extinguishing the mecha's glowing red visor and beam saber. <Subject 1> backflips gracefully off the collapsing giant, landing back on the coastal seawall in a crouched silhouette as <Subject 2> crashes backward into the ocean in a towering column of seawater against the erupting sunset volcano.\n\noverall_soundscape:\nCracking concrete, supersonic wind rush, roaring ocean surf, deafening electrical hum of the sweeping energy saber, screaming torn metal, snapping hydraulic lines, explosive metallic impact, and a massive ocean splash echoing across the bay.\n\nnon_diegetic_music:\nHigh-tempo, aggressive hybrid orchestral and electronic action score driven by relentless taiko percussion, distorted bass synths, and soaring brass stabs, peaking on the chest-shattering impact before dropping to a resonant low-frequency boom as the mecha falls."
       }
     },
     {
@@ -4072,7 +4120,7 @@ const minimaxBalancedSourceWorkflow = {
         82
       ],
       "flags": {},
-      "order": 39,
+      "order": 42,
       "mode": 0,
       "inputs": [
         {
@@ -4197,7 +4245,7 @@ const minimaxBalancedSourceWorkflow = {
         26
       ],
       "flags": {},
-      "order": 28,
+      "order": 31,
       "mode": 0,
       "inputs": [
         {
@@ -4228,15 +4276,15 @@ const minimaxBalancedSourceWorkflow = {
       "id": 20,
       "type": "MiniMaxH3AVDecodeT8",
       "pos": [
-        2158.2370864209843,
-        -1406.1939797989876
+        2158.237086420984,
+        -1396.3835003493948
       ],
       "size": [
         390,
         158
       ],
       "flags": {},
-      "order": 58,
+      "order": 61,
       "mode": 0,
       "inputs": [
         {
@@ -4308,7 +4356,7 @@ const minimaxBalancedSourceWorkflow = {
         26
       ],
       "flags": {},
-      "order": 57,
+      "order": 60,
       "mode": 0,
       "inputs": [
         {
@@ -4345,7 +4393,7 @@ const minimaxBalancedSourceWorkflow = {
         174
       ],
       "flags": {},
-      "order": 61,
+      "order": 64,
       "mode": 0,
       "inputs": [
         {
@@ -4442,7 +4490,7 @@ const minimaxBalancedSourceWorkflow = {
         154
       ],
       "flags": {},
-      "order": 62,
+      "order": 65,
       "mode": 4,
       "inputs": [
         {
@@ -4538,7 +4586,7 @@ const minimaxBalancedSourceWorkflow = {
         204
       ],
       "flags": {},
-      "order": 63,
+      "order": 66,
       "mode": 4,
       "inputs": [
         {
@@ -4619,7 +4667,7 @@ const minimaxBalancedSourceWorkflow = {
         310
       ],
       "flags": {},
-      "order": 60,
+      "order": 63,
       "mode": 0,
       "inputs": [
         {
@@ -4814,7 +4862,7 @@ const minimaxBalancedSourceWorkflow = {
         352
       ],
       "flags": {},
-      "order": 44,
+      "order": 47,
       "mode": 0,
       "inputs": [
         {
@@ -4941,7 +4989,7 @@ const minimaxBalancedSourceWorkflow = {
         82
       ],
       "flags": {},
-      "order": 43,
+      "order": 46,
       "mode": 0,
       "inputs": [
         {
@@ -5123,7 +5171,7 @@ const minimaxBalancedSourceWorkflow = {
         238
       ],
       "flags": {},
-      "order": 45,
+      "order": 48,
       "mode": 0,
       "inputs": [
         {
@@ -5217,7 +5265,7 @@ const minimaxBalancedSourceWorkflow = {
         210
       ],
       "flags": {},
-      "order": 47,
+      "order": 50,
       "mode": 0,
       "inputs": [
         {
@@ -5286,7 +5334,7 @@ const minimaxBalancedSourceWorkflow = {
         262
       ],
       "flags": {},
-      "order": 53,
+      "order": 56,
       "mode": 0,
       "inputs": [
         {
@@ -5380,6 +5428,129 @@ const minimaxBalancedSourceWorkflow = {
         "second_pass_audio_source": "legacy_policy",
         "second_pass_audio_strength": 0
       }
+    },
+    {
+      "id": 77,
+      "type": "LoadAudio",
+      "pos": [
+        -640.0792084115552,
+        -88.87122068144991
+      ],
+      "size": [
+        270,
+        136
+      ],
+      "flags": {
+        "disabled": false
+      },
+      "order": 24,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            144,
+            147
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadAudio"
+      },
+      "widgets_values": [
+        "E001_母版.mp4",
+        ""
+      ],
+      "widgets_values_named": {
+        "audio": "E001_母版.mp4",
+        "upload": ""
+      },
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 78,
+      "type": "LoadAudio",
+      "pos": [
+        -641.7351314477843,
+        -323.63605819148347
+      ],
+      "size": [
+        270,
+        136
+      ],
+      "flags": {
+        "disabled": false
+      },
+      "order": 25,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            143,
+            146
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadAudio"
+      },
+      "widgets_values": [
+        "E001_母版.mp4",
+        ""
+      ],
+      "widgets_values_named": {
+        "audio": "E001_母版.mp4",
+        "upload": ""
+      },
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 79,
+      "type": "LoadAudio",
+      "pos": [
+        -643.324673549691,
+        -546.3449929277576
+      ],
+      "size": [
+        270,
+        136
+      ],
+      "flags": {
+        "disabled": false
+      },
+      "order": 26,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            142,
+            145
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadAudio"
+      },
+      "widgets_values": [
+        "E001_母版.mp4",
+        ""
+      ],
+      "widgets_values_named": {
+        "audio": "E001_母版.mp4",
+        "upload": ""
+      },
+      "color": "#232",
+      "bgcolor": "#353"
     }
   ],
   "links": [
@@ -5944,11 +6115,35 @@ const minimaxBalancedSourceWorkflow = {
       "IMAGE"
     ],
     [
+      142,
+      79,
+      0,
+      7,
+      14,
+      "AUDIO"
+    ],
+    [
+      143,
+      78,
+      0,
+      7,
+      15,
+      "AUDIO"
+    ],
+    [
+      144,
+      77,
+      0,
+      7,
+      16,
+      "AUDIO"
+    ],
+    [
       47,
       28,
       0,
       7,
-      14,
+      18,
       "STRING"
     ],
     [
@@ -5956,7 +6151,7 @@ const minimaxBalancedSourceWorkflow = {
       29,
       0,
       7,
-      15,
+      19,
       "INT"
     ],
     [
@@ -5964,7 +6159,7 @@ const minimaxBalancedSourceWorkflow = {
       29,
       1,
       7,
-      16,
+      20,
       "INT"
     ],
     [
@@ -5972,7 +6167,7 @@ const minimaxBalancedSourceWorkflow = {
       30,
       1,
       7,
-      17,
+      21,
       "INT"
     ],
     [
@@ -5980,7 +6175,7 @@ const minimaxBalancedSourceWorkflow = {
       37,
       0,
       7,
-      27,
+      31,
       "IMAGE"
     ],
     [
@@ -5988,7 +6183,7 @@ const minimaxBalancedSourceWorkflow = {
       38,
       0,
       7,
-      28,
+      32,
       "IMAGE"
     ],
     [
@@ -5996,7 +6191,7 @@ const minimaxBalancedSourceWorkflow = {
       39,
       0,
       7,
-      29,
+      33,
       "IMAGE"
     ],
     [
@@ -6004,7 +6199,7 @@ const minimaxBalancedSourceWorkflow = {
       40,
       0,
       7,
-      30,
+      34,
       "IMAGE"
     ],
     [
@@ -6012,7 +6207,7 @@ const minimaxBalancedSourceWorkflow = {
       41,
       0,
       7,
-      31,
+      35,
       "IMAGE"
     ],
     [
@@ -6020,7 +6215,7 @@ const minimaxBalancedSourceWorkflow = {
       42,
       0,
       7,
-      32,
+      36,
       "IMAGE"
     ],
     [
@@ -6072,11 +6267,35 @@ const minimaxBalancedSourceWorkflow = {
       "IMAGE"
     ],
     [
+      145,
+      79,
+      0,
+      14,
+      14,
+      "AUDIO"
+    ],
+    [
+      146,
+      78,
+      0,
+      14,
+      15,
+      "AUDIO"
+    ],
+    [
+      147,
+      77,
+      0,
+      14,
+      16,
+      "AUDIO"
+    ],
+    [
       48,
       28,
       0,
       14,
-      14,
+      18,
       "STRING"
     ],
     [
@@ -6084,7 +6303,7 @@ const minimaxBalancedSourceWorkflow = {
       13,
       1,
       14,
-      15,
+      19,
       "INT"
     ],
     [
@@ -6092,7 +6311,7 @@ const minimaxBalancedSourceWorkflow = {
       13,
       2,
       14,
-      16,
+      20,
       "INT"
     ],
     [
@@ -6100,7 +6319,7 @@ const minimaxBalancedSourceWorkflow = {
       30,
       1,
       14,
-      17,
+      21,
       "INT"
     ],
     [
@@ -6108,7 +6327,7 @@ const minimaxBalancedSourceWorkflow = {
       37,
       0,
       14,
-      27,
+      31,
       "IMAGE"
     ],
     [
@@ -6116,7 +6335,7 @@ const minimaxBalancedSourceWorkflow = {
       38,
       0,
       14,
-      28,
+      32,
       "IMAGE"
     ],
     [
@@ -6124,7 +6343,7 @@ const minimaxBalancedSourceWorkflow = {
       39,
       0,
       14,
-      29,
+      33,
       "IMAGE"
     ],
     [
@@ -6132,7 +6351,7 @@ const minimaxBalancedSourceWorkflow = {
       40,
       0,
       14,
-      30,
+      34,
       "IMAGE"
     ],
     [
@@ -6140,7 +6359,7 @@ const minimaxBalancedSourceWorkflow = {
       41,
       0,
       14,
-      31,
+      35,
       "IMAGE"
     ],
     [
@@ -6148,7 +6367,7 @@ const minimaxBalancedSourceWorkflow = {
       42,
       0,
       14,
-      32,
+      36,
       "IMAGE"
     ]
   ],
@@ -6296,6 +6515,54 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "color": "#8a8a8a",
       "flags": {}
+    },
+    {
+      "id": 16,
+      "title": "音频",
+      "bounding": [
+        -673.5764840213093,
+        -644.4725074716725,
+        367.5338313704764,
+        731.3039421485973
+      ],
+      "color": "#8A8",
+      "flags": {}
+    },
+    {
+      "id": 13,
+      "title": "2音频3",
+      "bounding": [
+        -654.5595179967364,
+        -159.74975857678157,
+        309.5526576707198,
+        223.56283423214245
+      ],
+      "color": "#8A8",
+      "flags": {}
+    },
+    {
+      "id": 14,
+      "title": "2音频2",
+      "bounding": [
+        -656.5846990438973,
+        -380.71951283377916,
+        304.60221511099076,
+        201.2858427133615
+      ],
+      "color": "#8A8",
+      "flags": {}
+    },
+    {
+      "id": 15,
+      "title": "2音频1",
+      "bounding": [
+        -659.172430381937,
+        -608.6648906976643,
+        314.2780801140975,
+        215.12457986896698
+      ],
+      "color": "#8A8",
+      "flags": {}
     }
   ],
   "config": {},
@@ -6310,10 +6577,10 @@ const minimaxBalancedSourceWorkflow = {
     "VHS_latentpreview": false,
     "workflow_title": "MiniMax H3 learned latent two-pass I2VA · upstream parity",
     "ds": {
-      "scale": 0.21435888100000114,
+      "scale": 0.13310000000000094,
       "offset": [
-        5811.396790472654,
-        2459.0428431889686
+        7273.477865442094,
+        4547.353812055402
       ]
     },
     "VHS_KeepIntermediate": true,
@@ -6329,6 +6596,6 @@ const minimaxBalancedSourceWorkflow = {
   "seed_widgets": {
     "11": 0
   }
-}
+};
 
 export default minimaxBalancedSourceWorkflow;

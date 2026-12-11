@@ -14,12 +14,14 @@ export function createCanvasContext(cwd: string, canvas: CanvasInfo, send: (even
   const activeCalls = new Set<string>();
   let queue = Promise.resolve();
   let disposed = false;
+  let unavailableReason: Error | undefined;
   const context: CanvasContext = {
     ...canvas,
     async call(request, signal) {
       // 前端顺序执行画布变更；轮到当前调用再发送和计时，避免排队消耗执行超时。
       const pending = queue.then(() => {
         if (disposed) throw new Error("画布调用所属对话已结束");
+        if (unavailableReason) throw unavailableReason;
         signal?.throwIfAborted();
         const schema = request.name === "developPlugin" ? pluginDevelopmentSchema
           : request.name === "transcribeAudio" ? asrRequestSchema : canvasOperations.find(item => item.name === request.name)?.parameters;
@@ -35,14 +37,17 @@ export function createCanvasContext(cwd: string, canvas: CanvasInfo, send: (even
             if (error === undefined && !cancelled && !unavailable) { resolve(result); return; }
             const reason = new Error(error || (cancelled ? "画布调用已取消" : unavailable ? "画布不可用" : "画布调用失败"));
             reject(reason);
-            if (cancelled || unavailable) {
+            if (cancelled) {
               disposed = true;
               onCancel(reason);
+            } else if (unavailable) {
+              // ACT: 单次画布超时只终止后续画布工具，不再中断整轮 Agent；模型可继续给出结果或等待用户恢复画布。
+              unavailableReason = reason;
             }
           };
           const abort = () => finish({ error: signal?.reason instanceof Error ? signal.reason.message : "画布调用已取消" });
           // ACT: 音频按实际时长播放，转写由浏览器检测停滞与收尾超时，仍接受本轮取消。
-          const timer = request.name === "transcribeAudio" ? undefined : setTimeout(() => finish({ error: "画布调用超时，请确认画布仍然打开", unavailable: true }), request.name === "developPlugin" ? 360000 : 120000);
+          const timer = request.name === "transcribeAudio" ? undefined : setTimeout(() => finish({ error: "画布调用超时：画布保存或节点操作在时限内未完成；本次 Agent 不会因此中断，可稍后重试", unavailable: true }), request.name === "developPlugin" ? 360000 : 120000);
           pendingCalls.set(callId, { cwd, finish });
           activeCalls.add(callId);
           signal?.addEventListener("abort", abort, { once: true });

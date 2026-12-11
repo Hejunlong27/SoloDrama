@@ -13,7 +13,7 @@
           <el-input v-model="draft.label" clearable aria-label="模型显示名称" />
         </el-form-item>
         <el-form-item label="模型 ID" required>
-          <el-input v-model="draft.id" clearable aria-label="模型 ID" />
+          <el-input v-model="draft.id" clearable aria-label="模型 ID" @blur="autoProbe" />
         </el-form-item>
         <el-form-item label="模型类型">
           <el-select v-model="draft.type" aria-label="模型类型">
@@ -24,7 +24,7 @@
         <div class="probeRow">
           <el-button size="small" :loading="probing" :disabled="!draft.id.trim() || !fileName" @click="probeCapabilities()">自动探测能力</el-button>
           <span v-if="probeMessage" class="probeMessage">{{ probeMessage }}</span>
-          <span v-else class="probeHint">从供应商自动读取时长、分辨率、参考模式和比例，通常无需手填。</span>
+          <span v-else class="probeHint">输入模型 ID 后失焦自动探测，也可手动重试，通常无需手填。</span>
         </div>
         <el-alert v-if="probeError" :title="probeError" type="error" :closable="false" showIcon />
         <el-form-item v-if="draft.type === 'image'" label="图片生成模式" required>
@@ -215,6 +215,12 @@ function hasCapabilities() {
   return true;
 }
 
+async function autoProbe() {
+  const modelId = draft.value.id.trim();
+  if (!modelId || modelId === String(original.id ?? "").trim()) return;
+  await probeCapabilities(false);
+}
+
 async function probeCapabilities(showResult = true) {
   const modelId = draft.value.id.trim();
   if (!fileName || !modelId || probing.value) return false;
@@ -277,8 +283,11 @@ async function confirmModel() {
   formError.value = "";
   try {
     if (!hasCapabilities() && fileName) {
-      const detected = await probeCapabilities(false);
-      if (!detected) return;
+      while (probing.value) await new Promise(resolve => setTimeout(resolve, 20));
+      if (!hasCapabilities()) {
+        const detected = await probeCapabilities(false);
+        if (!detected) return;
+      }
     }
     const id = draft.value.id.trim();
     const label = draft.value.label.trim();

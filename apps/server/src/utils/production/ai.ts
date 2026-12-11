@@ -192,6 +192,7 @@ export async function understandScript(inputValue: unknown, providerId: string, 
 export async function optimizeShotPrompt(cwd: string, providerId: string, modelId: string, inputValue: unknown, signal: AbortSignal) {
   const input = z.object({
     shotId: z.uuid(),
+    shotIds: z.array(z.uuid()).min(1).max(5).optional(),
     mode: z.enum(["general", "h3"]),
     instructions: z.string().max(10000).optional(),
   }).parse(inputValue);
@@ -215,13 +216,20 @@ export async function optimizeShotPrompt(cwd: string, providerId: string, modelI
     const project = JSON.parse(await readFile(join(root, ".solodrama/project.json"), "utf8")) as Record<string, unknown>;
     stylePrompt = typeof project.stylePrompt === "string" ? project.stylePrompt : "";
   } catch { /* ACT: 项目没有画风配置时由镜头字段和模型自行组织。 */ }
-  const characters = shot.characterIds.flatMap(id => document.characters.filter(item => item.id === id)).map(item => ({
+  const targetIds = new Set([shot.id, ...(input.shotIds ?? [])]);
+  const targetShots = episode.scenes.slice().sort((left, right) => left.number - right.number)
+    .flatMap(currentScene => currentScene.shots.slice().sort((left, right) => left.number - right.number).filter(item => targetIds.has(item.id)));
+  const targetScenes = episode.scenes.filter(item => targetShots.some(currentShot => currentShot.sceneId === item.id));
+  const characterIds = [...new Set(targetShots.flatMap(item => item.characterIds))];
+  const characters = characterIds.flatMap(id => document.characters.filter(item => item.id === id)).map(item => ({
     name: item.name,
-    visual: item.visualDescription || [item.appearance, item.visualProfile.face, item.visualProfile.hair, item.visualProfile.body, item.visualProfile.style].filter(Boolean).join("，"),
+    visual: item.imagePrompt || item.visualDescription || [item.appearance, item.visualProfile.face, item.visualProfile.hair, item.visualProfile.body, item.visualProfile.style].filter(Boolean).join("，"),
     voice: item.voice.voiceId || "",
   }));
-  const location = scene.locationId ? document.locations.find(item => item.id === scene.locationId) : undefined;
-  const props = shot.propIds.flatMap(id => document.props.filter(item => item.id === id)).map(item => ({ name: item.name, description: item.description }));
+  const targetLocations = targetScenes.flatMap(currentScene => currentScene.locationId ? document.locations.filter(item => item.id === currentScene.locationId) : []);
+  const location = scene.locationId ? document.locations.find(item => item.id === scene.locationId) : targetLocations[0];
+  const propIds = [...new Set(targetShots.flatMap(item => item.propIds))];
+  const props = propIds.flatMap(id => document.props.filter(item => item.id === id)).map(item => ({ name: item.name, prompt: item.imagePrompt || "", description: item.description }));
   const source = {
     project: document.name,
     globalStyle: stylePrompt,
@@ -233,6 +241,9 @@ export async function optimizeShotPrompt(cwd: string, providerId: string, modelI
       description: shot.description, action: shot.action, positions: shot.positions, expressions: shot.expressions,
       dialogue: shot.dialogue, ambientSound: shot.ambientSound, generalPrompt: shot.videoPrompt, h3Prompt: shot.h3VideoPrompt,
     },
+    shots: targetShots.map(item => ({ number: item.number, duration: item.duration, shotSize: item.shotSize, cameraAngle: item.cameraAngle, cameraMovement: item.cameraMovement, description: item.description, action: item.action, positions: item.positions, expressions: item.expressions, dialogue: item.dialogue, ambientSound: item.ambientSound, generalPrompt: item.videoPrompt, h3Prompt: item.h3VideoPrompt })),
+    taskDuration: targetShots.reduce((sum, item) => sum + item.duration, 0),
+    locations: targetLocations.map(item => ({ name: item.name, prompt: item.imagePrompt || "", description: item.description, lighting: item.lighting, colorPalette: item.colorPalette, timeOfDay: item.timeOfDay, atmosphere: item.atmosphere })),
     characters, props, userInstructions: input.instructions ?? "",
   };
   const prompt = input.mode === "h3"

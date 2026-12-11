@@ -33,7 +33,7 @@ function mediaAsset(path: string | undefined, metadata: Record<string, string | 
 }
 
 export async function importPackProduction(cwd: string, manifestRelativePath = "imported/solodrama/production-manifest.json") {
-  const manifestPath = await resolveWorkspacePath(cwd, manifestRelativePath);
+  const manifestPath = await resolveWorkspacePath(cwd, manifestRelativePath, true);
   const info = await lstat(manifestPath.path).catch(() => null);
   if (!info?.isFile() || info.isSymbolicLink()) return undefined;
   const manifest = JSON.parse((await readFile(manifestPath.path, "utf8")).replace(/^\uFEFF/, "")) as PackManifest;
@@ -176,7 +176,7 @@ export async function importPackProduction(cwd: string, manifestRelativePath = "
 }
 
 export async function syncPackProduction(cwd: string, expectedRevision: number, manifestRelativePath = "imported/solodrama/production-manifest.json") {
-  const manifestPath = await resolveWorkspacePath(cwd, manifestRelativePath);
+  const manifestPath = await resolveWorkspacePath(cwd, manifestRelativePath, true);
   const info = await lstat(manifestPath.path).catch(() => null);
   if (!info?.isFile() || info.isSymbolicLink()) return undefined;
   const manifest = JSON.parse((await readFile(manifestPath.path, "utf8")).replace(/^\uFEFF/, "")) as PackManifest;

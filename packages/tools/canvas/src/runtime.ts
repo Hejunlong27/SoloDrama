@@ -83,7 +83,7 @@ export const canvasSchemas = {
   groupNodes: z.strictObject({
     nodeIds: z.array(nodeId).min(2).max(64).refine(value => new Set(value).size === value.length, "nodeIds 不能重复，请先去重"),
     label: z.string().trim().min(1).max(200),
-    layout: z.enum(["horizontal", "vertical", "grid"]).default("horizontal"),
+    layout: z.enum(["horizontal", "vertical", "grid"]).default("grid"),
   }),
   deleteNodes: z.strictObject({ nodeIds: z.array(nodeId).min(1).max(64) }),
   moveNodes: z.strictObject({ moves: z.array(z.strictObject({ nodeId, position })).min(1).max(64) }),
@@ -112,7 +112,7 @@ export const canvasOperations = [
   { name: "addCanvas", label: "新增画布", description: "在当前工作区创建空白画布 JSON 并切换到新画布。name 可选且不含 .json 扩展名；省略时自动使用未占用的画布N，同名文件不会被覆盖。返回新画布状态，本轮后续调用可继续新增节点。", parameters: canvasSchemas.addCanvas },
   { name: "switchCanvas", label: "切换画布", description: "先从 getCanvas({include:['canvases']}) 分页获取 canvasId，再切换激活画布。等待当前修改保存，返回新画布概览，本轮后续操作继续作用于新画布。", parameters: canvasSchemas.switchCanvas },
   { name: "renameCanvas", label: "重命名画布", description: "重命名当前工作区画布，同时修改对应 JSON 文件名。省略 canvasId 时重命名激活画布；name 不含 .json 扩展名。不会覆盖已有文件，返回操作后的激活画布概览。", parameters: canvasSchemas.renameCanvas },
-  { name: "addNode", label: "新增节点", description: "新增节点必须使用 getCanvas({include:['nodeTypes']}) 返回的 type。省略 position 时自动寻找不覆盖现有节点的空位；也可用 anchorNodeId 加 placement=right/below 表达相对位置。提供的 position 若与现有节点重叠也会就近避让。返回实际节点与位置；节点函数通过 getNodeTools 按需查询。", parameters: canvasSchemas.addNode },
+  { name: "addNode", label: "新增节点", description: "新增节点必须使用 getCanvas({include:['nodeTypes']}) 返回的 type。省略 position 时按节点类型和名称优先放进同语义区域，并自动寻找不覆盖现有节点的空位；也可用 anchorNodeId 加 placement=right/below 表达相对位置。提供的 position 若与现有节点重叠也会就近避让。返回实际节点与位置；节点函数通过 getNodeTools 按需查询。", parameters: canvasSchemas.addNode },
   { name: "groupNodes", label: "节点分组", description: "把同一层级的 2–64 个节点放入一个新的命名分组，并按 layout 排列组内节点。先用它组织分集、镜头或素材区块；返回 group 和成员节点。分组只调整画布结构，不修改节点内容或连线。", parameters: canvasSchemas.groupNodes },
   { name: "deleteNodes", label: "删除节点", description: "从激活画布批量删除指定 nodeIds 的节点及其连接边；同一批次内的父子节点可以一起删除，任一节点校验失败则整体不执行。返回 removedEdgeCount、最多 100 项 removedEdgeIds 及 truncated；截断只影响删除回执，不代表仅删除了部分连线。", parameters: canvasSchemas.deleteNodes },
   { name: "moveNodes", label: "移动节点", description: "将激活画布指定节点批量移动到各自的画布坐标 position，一次可传入多个节点，任一项校验失败则整体不执行。", parameters: canvasSchemas.moveNodes },
@@ -120,7 +120,7 @@ export const canvasOperations = [
   { name: "connectNodes", label: "连接节点", description: "批量连接激活画布的输出端口 sourceHandle 和输入端口 targetHandle，一次可传入多组连接。先用 getCanvasNodes 的 ports 字段确认目标节点与端口；沿用画布和节点的连接校验，任一项校验失败则整体不执行。", parameters: canvasSchemas.connectNodes },
   { name: "deleteEdges", label: "删除连线", description: "从激活画布批量删除指定 edgeIds 的连线，任一项校验失败则整体不执行。", parameters: canvasSchemas.deleteEdges },
   { name: "selectNodes", label: "选择节点", description: "选择激活画布中指定 nodeIds 的节点；传空数组取消节点选择。", parameters: canvasSchemas.selectNodes },
-  { name: "arrangeCanvas", label: "整理画布", description: "根据节点实际尺寸和连线，将激活画布的全部顶层节点从左到右自动排列，并适应视图。子节点保持相对位置，不修改内容、连线或选择，不触发生成。返回 arrangedCount、最多 100 项 arrangedNodeIds、truncated 和 viewport；truncated 仅指 ID 回执缩略，不代表仅整理了部分节点。节点尺寸未就绪或存在不可移动节点时拒绝整理。仅在需要整理整幅画布时调用；局部调整使用 moveNodes，单纯查看使用 fitCanvas。", parameters: canvasSchemas.arrangeCanvas },
+  { name: "arrangeCanvas", label: "整理画布", description: "按角色/场景/道具资产、分镜、视频、配音和文本规划等语义分带，将激活画布的全部顶层节点自适应拼组排列，并适应视图；同一语义块内按实际尺寸自动换行，已有分组节点按分组名称归入对应区域。子节点保持相对位置，不修改内容、连线或选择，不触发生成。返回 arrangedCount、最多 100 项 arrangedNodeIds、truncated 和 viewport；truncated 仅指 ID 回执缩略，不代表仅整理了部分节点。节点尺寸未就绪或存在不可移动节点时拒绝整理。仅在需要整理整幅画布时调用；局部调整使用 moveNodes，单纯查看使用 fitCanvas。", parameters: canvasSchemas.arrangeCanvas },
   { name: "fitCanvas", label: "适应画布", description: "调整激活画布视口以展示 nodeIds 指定的节点；省略 nodeIds 则展示全部节点。返回 fitted、viewport、nodeCount，传入 nodeIds 时另返回最多 100 项 nodeIds 和 truncated；截断只影响回执。", parameters: canvasSchemas.fitCanvas },
   { name: "nodeTools", label: "调用节点函数", description: "调用激活画布节点注册的 node:functionName。先通过 getNodeTools 读取该节点实际函数的完整 parameters，再按 schema 填写 args。新建节点可在同轮查询和调用；不要通过修改画布 JSON 代替节点函数。返回值由具体业务函数决定，五个画布读取工具的 64 KiB 限制不适用于此执行入口。", parameters: canvasSchemas.nodeTools },
 ] as const;

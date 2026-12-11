@@ -13,6 +13,7 @@ const sharedFields = {
   prompt: z.string().trim().min(1).max(100000),
   other: z.record(z.string(), z.json()).optional(),
   outputDirectory: relativePath.optional(),
+  outputBaseName: z.string().trim().min(1).max(160).refine(value => !/[<>:"/\\|?*\u0000-\u001f]/.test(value) && !/[. ]$/.test(value), "输出文件名包含无效字符").optional(),
   images: z.array(imageReference).max(64).optional(),
   ratio: z.string().regex(/^[1-9]\d{0,3}:[1-9]\d{0,3}$/).optional(),
 };
