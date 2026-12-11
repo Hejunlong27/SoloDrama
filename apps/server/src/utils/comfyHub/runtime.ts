@@ -23,7 +23,7 @@ type Mapping = Record<string, unknown> & {
   ratioValues?: Record<string, string>;
   extra?: Record<string, Target | Target[]>;
 };
-type HubTaskData = { kind: "solodramaComfyHub"; promptId: string; instanceId: string; baseUrl: string; mediaType: "image" | "video" | "audio"; deadline: number };
+type HubTaskData = { kind: "solodramaComfyHub"; promptId: string; instanceId: string; baseUrl: string; mediaType: "image" | "video" | "audio"; deadline?: number };
 export type ComfyHubGenerationObservation = { imageSlotCount: number; imageCount: number; videoSlotCount?: number; videoCount?: number; audioSlotCount?: number; audioCount?: number; closedNodeIds: string[] };
 type HubRequest = {
   model: string;
@@ -337,8 +337,6 @@ export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskDa
       let selected: RuntimeComfyInstance;
       let workflow: RuntimeComfyWorkflow;
       let prepared: ReturnType<typeof buildWorkflow>;
-      // ACT: ComfyUI 常受 GPU 队列影响，默认允许两小时；排队中的任务还会在 connector 中按队列状态续期。
-      const deadline = Date.now() + Math.max(1, Number(request.other?.timeoutMinutes) || 120) * 60000;
       try {
         workflow = await comfyHubStore.getWorkflow(request.model, typeof request.other?.workflowVersion === "number" ? request.other.workflowVersion : undefined);
         selected = await selectInstance(request, workflow, activeSignal);
@@ -352,12 +350,12 @@ export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskDa
         throw markNotSubmitted(error);
       }
       let promptId = "";
-      const taskData: HubTaskData = { kind: "solodramaComfyHub", promptId: "", instanceId: selected.id, baseUrl: selected.endpoint, mediaType, deadline };
+      const taskData: HubTaskData = { kind: "solodramaComfyHub", promptId: "", instanceId: selected.id, baseUrl: selected.endpoint, mediaType };
       try {
         promptId = await submitWorkflow(selected, workflow, prepared.workflow);
         taskData.promptId = promptId;
         await saveTaskData?.(taskData);
-        return await waitForResult(selected, promptId, deadline, mediaType, activeSignal);
+        return await waitForResult(selected, promptId, mediaType, activeSignal);
       } catch (error) {
         console.error("ComfyHub 提交或等待阶段异常", error);
         if (activeSignal.aborted && promptId) await cancelQueuedPrompt(selected, promptId).catch(() => {});
@@ -366,11 +364,11 @@ export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskDa
     },
     async resume(data: ProviderTaskData, signal?: AbortSignal) {
       if (data.kind !== "solodramaComfyHub" || typeof data.promptId !== "string" || typeof data.instanceId !== "string"
-        || !["image", "video", "audio"].includes(String(data.mediaType)) || typeof data.deadline !== "number") throw new Error("云端 ComfyUI 任务恢复数据无效");
+        || !["image", "video", "audio"].includes(String(data.mediaType))) throw new Error("云端 ComfyUI 任务恢复数据无效");
       const task = data as HubTaskData;
       const instance = await comfyHubStore.getRuntimeInstance(task.instanceId);
       if (!instance) throw new Error("原 ComfyUI 实例已被删除，无法恢复任务");
-      return waitForResult(instance, task.promptId, task.deadline, task.mediaType, signal);
+      return waitForResult(instance, task.promptId, task.mediaType, signal);
     },
     async capability(workflowId: string, instanceId?: string) {
       const workflow = await comfyHubStore.getWorkflow(workflowId);

@@ -110,10 +110,6 @@ function queueCounts(payload: Record<string, unknown>) {
   return { running, pending };
 }
 
-function queueContainsPrompt(payload: Record<string, unknown>, promptId: string) {
-  return ["queue_running", "queue_pending"].some(key => Array.isArray(payload[key]) && payload[key].some(item => Array.isArray(item) && String(item[1]) === promptId));
-}
-
 function featureNames(value: Record<string, unknown>) {
   return Object.keys(value).filter(key => value[key] !== false && value[key] != null).sort();
 }
@@ -289,35 +285,21 @@ function historyFailure(status: Record<string, unknown>) {
   return "";
 }
 
-export async function waitForResult(instance: RuntimeComfyInstance, promptId: string, deadline: number, expected: "image" | "video" | "audio", signal?: AbortSignal) {
+export async function waitForResult(instance: RuntimeComfyInstance, promptId: string, expected: "image" | "video" | "audio", signal?: AbortSignal) {
   const wsUrl = websocketUrl(instance);
   const ws = new WebSocket(wsUrl);
   let wake: (() => void) | undefined;
-  let socketError: unknown;
   ws.onmessage = event => {
     try {
       const message = JSON.parse(String(event.data)) as Record<string, unknown>;
       if (["executed", "execution_error", "execution_interrupted"].includes(String(message.type ?? ""))) wake?.();
     } catch { /* 忽略非 JSON 扩展事件，最终以 history 为准。 */ }
   };
-  ws.onerror = event => { socketError = event; wake?.(); };
+  ws.onerror = () => wake?.();
   ws.onclose = () => wake?.();
-  const queueExtensionMs = 30 * 60 * 1000;
-  const maxQueueDeadline = Math.max(deadline, Date.now()) + 12 * 60 * 60 * 1000;
-  let effectiveDeadline = deadline;
   try {
+    // ACT: ComfyUI 任务没有总等待上限；由 Agent 通过任务状态循环查询，用户取消时才终止等待。
     while (true) {
-      if (Date.now() > effectiveDeadline) {
-        signal?.throwIfAborted();
-        const queue = await optionalJson(instance, "queue").catch(() => undefined);
-        if (queue && queueContainsPrompt(queue, promptId) && Date.now() < maxQueueDeadline) {
-          // ACT: ComfyUI 排队可能超过普通生成时限；仅当队列仍包含当前任务时续期，避免无限等待。
-          effectiveDeadline = Math.min(maxQueueDeadline, Date.now() + queueExtensionMs);
-        } else {
-          break;
-        }
-      }
-
       signal?.throwIfAborted();
       try {
         const response = await request(instance, `history/${encodeURIComponent(promptId)}`, { signal });
@@ -351,8 +333,6 @@ export async function waitForResult(instance: RuntimeComfyInstance, promptId: st
         new Promise<void>(resolve => { wake = resolve; }),
       ]).finally(() => { wake = undefined; });
     }
-    if (socketError) throw Object.assign(new Error("ComfyUI WebSocket 和 HTTP 查询均未完成任务"), { retryable: true });
-    throw Object.assign(new Error("ComfyUI 任务等待超时；任务可能仍在执行"), { retryable: true });
   } finally {
     try { ws.close(); } catch { /* 已经断开。 */ }
   }
