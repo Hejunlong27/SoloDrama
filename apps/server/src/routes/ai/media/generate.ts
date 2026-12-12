@@ -5,6 +5,7 @@ import { validateFields } from "@/lib/middleware";
 import { success, error, errorFromCause } from "@/lib/responseFormat";
 import u from "@/utils";
 import { translateMessage, validationOptions } from "@/lib/i18n";
+import { applyProjectStyle, readProductionProjectContext } from "@/utils/production/projectContext";
 
 export default Router().post("/", validateFields({
   directory: z.string().min(1).max(4096), mediaType: z.enum(["image", "video", "audio"]), taskId: z.uuid().optional(),
@@ -17,6 +18,10 @@ export default Router().post("/", validateFields({
     return;
   }
   const cwd = await u.workspace.resolveWorkspace(req, directory);
+  if (mediaType !== "audio") {
+    const project = await readProductionProjectContext(cwd);
+    parsed.data.prompt = applyProjectStyle(parsed.data.prompt, project.stylePrompt);
+  }
   const owner = u.multiTenant.requestIdentity(req);
   if (taskId) {
     if (req.aborted || res.destroyed) return;

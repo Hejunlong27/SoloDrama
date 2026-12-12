@@ -26,6 +26,7 @@ import { currentIdentity } from "@/utils/multiTenant/context";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import * as mediaTasks from "@/utils/media/tasks";
 import * as production from "@/utils/production";
+import { applyProjectStyle, readProductionProjectContext } from "@/utils/production/projectContext";
 
 export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext, workspaceAvailable = true): ToolContext {
   const actor = currentIdentity();
@@ -49,9 +50,16 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
   }
   const skillsDirectory = join(dirname(conf.path), "skills");
   const requireWorkspace = () => { if (!workspaceAvailable) throw new Error("此对话未提供工作目录，无法使用文件或媒体操作"); };
+  async function projectStyledRequest(mediaType: "image" | "video" | "audio", request: MediaGenerationRequest) {
+    if (mediaType === "audio") return request;
+    const project = await readProductionProjectContext(cwd);
+    if (!project.stylePrompt) return request;
+    return { ...request, prompt: applyProjectStyle(request.prompt, project.stylePrompt) };
+  }
   async function generate(mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal) {
     requireWorkspace();
     signal?.throwIfAborted();
+    request = await projectStyledRequest(mediaType, request);
     if (!modelGateway.enabled()) return generateMedia(cwd, mediaType, request, signal);
     if (!actor) throw Object.assign(new Error("请先登录 SoloDrama"), { status: 401 });
     const taskId = crypto.randomUUID();
@@ -60,6 +68,7 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
   }
   async function startMediaTask(mediaType: "image" | "video" | "audio", request: MediaGenerationRequest) {
     requireWorkspace();
+    request = await projectStyledRequest(mediaType, request);
     const taskId = crypto.randomUUID();
     const snapshot = await mediaTasks.start(cwd, taskId, mediaType, request, {}, actor);
     return { taskId, state: snapshot.state };
@@ -185,6 +194,7 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       startGeneration: (expectedRevision, input) => production.startProductionGeneration(cwd, expectedRevision, input, actor),
       createStoryboardSheet: (expectedRevision, episodeId, gridSize) => production.createStoryboardSheet(cwd, expectedRevision, episodeId, gridSize),
       sliceStoryboardSheet: (expectedRevision, sheetId) => production.sliceStoryboardSheet(cwd, expectedRevision, sheetId),
+      syncProjectFiles: async expectedRevision => production.syncProjectFiles(cwd, expectedRevision ?? (await production.loadProduction(cwd)).revision),
       syncGeneration: (expectedRevision, resume = false) => production.syncProductionGeneration(cwd, expectedRevision, resume, actor),
       confirmEntity: (expectedRevision, targetType, targetId, confirmed) => production.confirmProductionEntity(cwd, expectedRevision, targetType, targetId, confirmed),
       attachReference: (expectedRevision, input) => production.attachReference(cwd, expectedRevision, input),

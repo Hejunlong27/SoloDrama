@@ -165,7 +165,7 @@ export async function syncDramaToWorkbench(context: ToolContext, job: DramaJob, 
     latest.storyIdea = plan.logline;
     latest.synopsis = plan.synopsis;
     latest.world = [plan.logline, plan.stylePrompt].filter(Boolean).join("\n");
-    latest.output = { aspectRatio: "9:16", width: config.width, height: config.height, fps: config.fps, format: "mp4" };
+    latest.output = { ...latest.output, aspectRatio: "9:16", width: config.width, height: config.height, fps: config.fps, format: "mp4" };
     const characterByName = new Map(latest.characters.map(item => [item.name.toLowerCase(), item]));
     for (const character of plan.characters) {
       const target = characterByName.get(character.name.toLowerCase());

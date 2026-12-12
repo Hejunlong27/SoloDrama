@@ -14,6 +14,11 @@ import { arrangeCanvas, placeCanvasNode } from "./arrangeCanvas";
 import { arrangeSelection } from "./arrangeSelection";
 import { canvasEdgeSummary, canvasNodeSummary, createCanvasQueries, isCanvasRead } from "./canvasQueries";
 
+const projectSyncCanvasMutations = new Set([
+  "addNode", "groupNodes", "deleteNodes", "moveNodes", "renameNodes",
+  "connectNodes", "deleteEdges", "arrangeCanvas", "nodeTools",
+]);
+
 export function useCanvasTools(options: {
   availableNodes: Ref<{ type: string; label: string }[]>;
   flushSave(): Promise<void>;
@@ -113,6 +118,9 @@ export function useCanvasTools(options: {
               if (!isCanvasRead(request.name) && !["selectNodes", "transcribeAudio", "developPlugin"].includes(request.name)) {
                 const nodeId = request.name === "nodeTools" && typeof request.args.nodeId === "string" ? request.args.nodeId : undefined;
                 await options.flushSaveNodes(nodeId ? [nodeId] : []);
+              }
+              if (projectSyncCanvasMutations.has(request.name) && typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("solodrama:canvas-mutated", { detail: { canvasId: id, operation: request.name } }));
               }
               callSignal.throwIfAborted();
               canvasSignal.throwIfAborted();

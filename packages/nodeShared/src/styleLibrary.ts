@@ -1668,21 +1668,6 @@ export const styleLibrary: StyleLibraryItem[] = [
     "promptEn": "3D Enhanced Cel-Shading Style: Emphasizes 3D volume, realistic or stylized materials, clean silhouettes, controlled lighting, character turnaround displays, and asset-level detail. Materials should reflect PBR texture, subsurface scattering, ambient occlusion, and stable model reusability. Core description: 3D enhanced cel-shading style, suitable for character asset generation, stylized prompts, and short film visual consistency. Color keywords: clean main colors, distinct secondary colors, clear material zoning, subtle gray transitions. Lighting keywords: three-point lighting, rim light, global illumination, ambient occlusion. Camera keywords: full-body asset view. Environment keywords: 3D scene, material display stage, asset-level background. When generating, these style characteristics must be implemented in character design, clothing materials, expressions and movements, background space, and overall image atmosphere, not just listing style names."
   },
   {
-    "number": 25,
-    "title": "粘土动画风格",
-    "groupKey": "3d-special",
-    "groupLabel": "3D",
-    "key": "clay-animation",
-    "id": 219,
-    "sortOrder": 189,
-    "nameZh": "粘土动画风格",
-    "nameEn": "Claymation Style",
-    "nameJa": "クレイアニメーション",
-    "nameKo": "클레이메이션 스타일",
-    "promptZh": "粘土动画风格：强调三维体积、真实或风格化材质、干净轮廓、可控布光、角色转面展示和资产级细节，材质需体现PBR质感、次表面散射、环境遮蔽和稳定的模型可复用性。核心描述：粘土动画风格，适合角色资产生成、风格化提示词和短片视觉统一。。色彩关键词：干净主色、明确辅色、材质分区清晰、高级灰过渡。光影关键词：三点布光、轮廓光、全局光照、环境遮蔽。镜头关键词：三维转面、角色展示构图、半身或全身资产视角。环境关键词：可控棚拍空间、三维场景、材质展示台、资产级背景。生成时必须把这些风格特征落实到角色造型、服装材质、神态动作、背景空间和整体画面气质中，而不是只写风格名称。",
-    "promptEn": "Clay animation style: emphasizes three-dimensional volume, realistic or stylized materials, clean silhouettes, controllable lighting, character turnaround displays, and asset-level details. Materials should exhibit PBR texture, subsurface scattering, ambient occlusion, and stable model reusability. Core description: clay animation style, suitable for character asset generation, stylized prompts, and visual consistency in short films. Color keywords: clean main color, clear secondary color, distinct material zoning, advanced gray transitions. Lighting keywords: three-point lighting, rim light, global illumination, ambient occlusion. Camera keywords: 3D turnaround, character display composition, half-body or full-body asset view. Environment keywords: controllable studio space, 3D scene, material display stand, asset-level background. When generating, these style characteristics must be implemented into character design, clothing materials, expressions and actions, background space, and overall picture temperament, not just write the style name."
-  },
-  {
     "number": 26,
     "title": "3D魔幻角色扮演游戏",
     "groupKey": "3d-special",
@@ -4606,6 +4591,21 @@ export const styleLibrary: StyleLibraryItem[] = [
     "nameKo": "도시 여성 성장물",
     "promptZh": "contemporary female-oriented 2D style, clean elegant linework, muted modern-life palette, refined adult character styling, subtle emotional lighting, realistic everyday visual tone, introspective narrative mood, no subtitles, no logo, no 3D render.",
     "promptEn": "contemporary female-oriented 2D style, clean elegant linework, muted modern-life palette, refined adult character styling, subtle emotional lighting, realistic everyday visual tone, introspective narrative mood, no subtitles, no logo, no 3D render."
+  },
+  {
+    "number": 158,
+    "title": "3D半写实",
+    "groupKey": "3d-special",
+    "groupLabel": "3D",
+    "key": "3d-semi-realistic",
+    "id": 357,
+    "sortOrder": 327,
+    "nameZh": "3D半写实",
+    "nameEn": "3D Semi-Realistic",
+    "nameJa": "3Dセミリアル",
+    "nameKo": "3D 세미 리얼리스틱",
+    "promptZh": "3D半写实国漫风，非真人实拍，电影级3D CG渲染，虚幻引擎5画面质感，东方审美与古装结构，真实人体比例和写实骨相，细腻皮肤、头发、布料、皮革、金属和木石材质，PBR物理渲染，柔和次表面散射，自然体积光和电影级布光，低饱和电影调色，浅景深，角色身份与服装稳定，高清细节，无照片感、无二次元夸张比例、无字幕、无logo、无水印。",
+    "promptEn": "3D semi-realistic Chinese animation style, not live-action photography, cinematic 3D CG rendering, Unreal Engine 5 visual quality, Eastern aesthetics and historical costume structure, realistic human proportions and facial anatomy, detailed skin, hair, fabric, leather, metal, wood and stone materials, physically based rendering, soft subsurface scattering, natural volumetric light and cinematic lighting, low-saturation film grading, shallow depth of field, stable character identity and costume continuity, high-resolution detail, no photographic look, no exaggerated anime proportions, no subtitles, no logo, no watermark."
   }
 ];
 
@@ -4627,15 +4627,25 @@ export const featuredStyleKeys = [
   "ghibli",
   "ink-wash",
   "pixar-disney",
-  "clay-animation",
+  "3d-guochao",
+  "3d-semi-realistic",
+  "otome-game-3d",
+  "jrpg-fantasy-cg",
 ] as const;
 export const defaultEnabledStyleKeys = [...featuredStyleKeys];
+export const presetStyleRevision = 2;
+export const presetAddedStyleKeys = ["3d-guochao", "3d-semi-realistic", "otome-game-3d", "jrpg-fantasy-cg"] as const;
 export const stylePreferenceStorageKey = "solodrama.enabledStyleKeys";
 export const stylePreferenceEvent = "solodrama:style-library-changed";
 
 export function normalizeEnabledStyleKeys(value: unknown) {
   const keys = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && styleByKey.has(item)) : [];
   return keys.length ? [...new Set(keys)] : [...defaultEnabledStyleKeys];
+}
+
+export function migrateEnabledStyleKeys(value: unknown, revision: number) {
+  const keys = normalizeEnabledStyleKeys(value);
+  return revision >= presetStyleRevision ? keys : [...new Set([...keys, ...presetAddedStyleKeys])].filter(key => styleByKey.has(key));
 }
 
 export function readEnabledStyleKeys() {

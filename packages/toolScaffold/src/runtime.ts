@@ -236,6 +236,7 @@ export interface ProductionContext {
   startGeneration(expectedRevision: number, input: ProductionGenerationRequest): Promise<{ itemId: string; taskId: string; task: unknown }>;
   createStoryboardSheet(expectedRevision: number, episodeId: string, gridSize: 9 | 25): Promise<ProductionDocument>;
   sliceStoryboardSheet(expectedRevision: number, sheetId: string): Promise<ProductionDocument>;
+  syncProjectFiles(expectedRevision?: number): Promise<ProductionDocument>;
   syncGeneration(expectedRevision?: number, resume?: boolean): Promise<ProductionDocument>;
   confirmEntity(expectedRevision: number, targetType: string, targetId: string | undefined, confirmed: boolean): Promise<ProductionDocument>;
   attachReference(expectedRevision: number, input: { targetType: "character" | "location" | "prop"; targetId: string; assetId: string; kind?: string; confirmed?: boolean }): Promise<ProductionDocument>;

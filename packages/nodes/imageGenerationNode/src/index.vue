@@ -234,12 +234,15 @@ const modelGroups = computed(() => groupNodeModels(models.value));
 const generationPrompt = computed(() => {
   const inpaint = editor.value?.mode === "inpaint";
   const prompt = (inpaint ? data.value.inpaintPrompt : data.value.prompt).trim();
-  return appendStylePrompt([
+  const projectStyle = projectSettings.value?.stylePrompt?.trim() || "";
+  const styled = appendStylePrompt([
     prompt,
     ...refList.value.flatMap((item, index) => (item.dataType === "STRING" && item.value?.trim() ? [`参考 ${index + 1}：\n${item.value.trim()}`] : [])),
   ]
     .filter(Boolean)
-    .join("\n\n"), data.value.styleKey);
+    .join("\n\n"), projectStyle ? "" : data.value.styleKey);
+  if (!projectStyle || styled.includes(projectStyle)) return styled;
+  return `${styled}\n\n【项目统一画风｜最高优先级】\n${projectStyle}\n如果上文出现其他画风描述，一律以本段项目画风为准。`;
 });
 const generationInput = computed<Omit<NodeImageRequest, "directory"> | undefined>(() => {
   const choice = selectedModel.value;

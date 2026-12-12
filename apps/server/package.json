@@ -24,7 +24,8 @@
     "routes": "bun src/core.ts",
     "dev": "NODE_ENV=dev bun --watch src/index.ts",
     "build": "bun scripts/build.ts",
-    "start": "bun ../../build/server/index.js",
+    "start": "SOLODRAMA_LOCAL_SERVER=1 bun ../../build/server/index.js",
+    "start:deploy": "bun ../../build/server/index.js",
     "typecheck": "tsc"
   },
   "dependencies": {

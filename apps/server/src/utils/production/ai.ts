@@ -1,9 +1,9 @@
 import type { Context } from "@earendil-works/pi-ai";
 import { z } from "zod";
 import { scriptUnderstandingSchema, type ScriptUnderstanding } from "@solodrama/production";
-import { readFile, realpath } from "@solodrama/file";
-import { join } from "node:path";
+import { realpath } from "@solodrama/file";
 import { loadProduction } from "./store";
+import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
 import { getConfiguredModel, streamAi } from "@/utils/ai";
 import { translateError } from "@/lib/i18n";
 
@@ -211,11 +211,7 @@ export async function optimizeShotPrompt(cwd: string, providerId: string, modelI
     }
   }
   if (!shot || !scene || !episode) throw Object.assign(new Error("镜头不存在"), { status: 404 });
-  let stylePrompt = "";
-  try {
-    const project = JSON.parse(await readFile(join(root, ".solodrama/project.json"), "utf8")) as Record<string, unknown>;
-    stylePrompt = typeof project.stylePrompt === "string" ? project.stylePrompt : "";
-  } catch { /* ACT: 项目没有画风配置时由镜头字段和模型自行组织。 */ }
+  const stylePrompt = (await readProductionProjectContext(root, document)).stylePrompt;
   const targetIds = new Set([shot.id, ...(input.shotIds ?? [])]);
   const targetShots = episode.scenes.slice().sort((left, right) => left.number - right.number)
     .flatMap(currentScene => currentScene.shots.slice().sort((left, right) => left.number - right.number).filter(item => targetIds.has(item.id)));
@@ -250,5 +246,6 @@ export async function optimizeShotPrompt(cwd: string, providerId: string, modelI
     ? `你是 H3 全参考视频提示词引擎。根据以下镜头资料，输出可直接交给 H3 视频模型的完整中文提示词。必须保留参考角色、场景和道具的一致性；必须使用明确的主体定义和参考关系；对白原文不能改写。输出结构必须包含：subject_definitions、summary、retention_analysis、detailed_description、overall_soundscape、non_diegetic_music。不要输出 Markdown 代码围栏或解释。\n\n镜头资料：\n${JSON.stringify(source, null, 2)}`
     : `你是短剧视频提示词优化引擎。根据以下镜头资料，输出一段可直接用于视频生成的最终中文提示词。必须整合全局画风、角色形象、音色动作、场景、道具、景别、机位、运镜、动作、表情、对白、环境音和连续性；不要输出解释、标题或 Markdown。\n\n镜头资料：\n${JSON.stringify(source, null, 2)}`;
   const raw = await generateText(providerId, modelId, input.mode === "h3" ? "你是严谨的 H3 视频提示词设计师，只输出最终提示词。" : "你是短剧导演和视频提示词设计师，只输出最终提示词。", prompt, signal, "提示词优化失败");
-  return { prompt: raw.trim(), mode: input.mode, raw };
+  const finalPrompt = applyProjectStyle(raw.trim(), stylePrompt);
+  return { prompt: finalPrompt, mode: input.mode, raw };
 }

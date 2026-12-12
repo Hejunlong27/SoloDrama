@@ -295,7 +295,7 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
   const root = await realpath(cwd);
   const continuation = input.targetType === "shot" && input.mediaType === "video" && input.continueFromPreviousShot
     ? await extractPreviousTailFrame(root, document, input.targetId) : undefined;
-  const project = await readProductionProjectContext(root);
+  const project = await readProductionProjectContext(root, document);
   const basePrompt = promptFor(document, input);
   const prompt = input.mediaType === "audio" ? basePrompt : applyProjectStyle(basePrompt, project.stylePrompt);
   let { request, referenceAssetIds } = generationRequest(document, input, prompt);

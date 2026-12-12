@@ -116,6 +116,8 @@ metadata:
 
 - Production 资产、分镜、首帧、镜头视频优先使用 `startProductionGeneration`，完成后必须调用 `syncProductionGeneration` 并核对真实工作区路径。
 - 画布节点生成先调用 `node:getConfig` 核对真实能力，再通过节点函数提交；不能把提交成功当成生成成功。
+- 生成图片或视频前先读取项目 `.solodrama/project.json` 的 `styleKey`/`stylePrompt`；文件缺失时读取 `getProduction` 的 `creationContext.styleLock`，再退回角色/场景/道具已有图片提示词中的画风前缀。项目画风是最高优先级，不得擅自改写成“写实古装短剧”等近似风格。
+- 通过画布新增或替换角色素材、九宫格/25 宫格分镜、视频节点后，调用 `syncProductionProjectFiles`，再 `getProduction` 回读工作台结果；不能只更新画布而让 Production 保持旧索引。
 - 结果以工作区正式 Asset 或返回文件为准，不从 ComfyUI output 目录、浏览器截图或本机 `/view` 地址猜测成片。
 
 ## Seedance 提示词生成的内嵌执行核心

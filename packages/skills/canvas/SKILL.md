@@ -19,6 +19,12 @@ metadata:
 3. 用 `getCanvasNodes` 按需读取目标字段，`getCanvasEdges` 查询局部连接；需要调整节点内容时，用 `getNodeTools` 读取该节点函数的描述和完整 `parameters`，通过 `nodeTools` 调用。
 4. 完成结构调整后，按需调用 `fitCanvas` 展示结果，再用 `getCanvasNodes` / `getCanvasEdges` 只核对受影响节点、名称与连接。`arrangeCanvas` 已自动适配视口，不必重复调用 `fitCanvas`。只报告工具实际完成的操作。
 
+## 项目画风与工作台同步
+
+1. 生成图片或视频前读取项目 `.solodrama/project.json` 的 `styleKey`/`stylePrompt`；文件缺失时读取 `getProduction` 的 `creationContext.styleLock`，再使用资产图片提示词中已确认的画风前缀。项目画风优先级最高，不得自行替换为“写实古装短剧”等相近描述。
+2. 通过画布创建或替换角色资产、九宫格/25 宫格分镜、视频节点后，调用 `syncProductionProjectFiles`，再读取 `getProduction` 核对资产、分镜和镜头索引。画布与工作台不是两套业务数据；不要用画布 JSON 另建平行索引。
+3. 同步只登记真实存在的文件，不删除、不移动用户素材，也不因一次画布整理重写整个 Production。
+
 故事或视频制作先读取 [制作阶段与确认](references/videoProduction.md#0-逐阶段协作)。默认只落实当前已确认阶段；先逐步收集信息，再展示阶段成果并询问调整，等用户明确继续。不因用户说“做一个短片”就一次创建全部分镜与生成节点，也不把提问失败、跳过或沉默当作确认。
 
 默认从本次完整剧本生成角色、场景、道具资产，再拆为多镜头片段；一片段对应一份视频提示词和一个视频节点，资产直接用于多参生成。写资产提示词前读取 [资产图规范](../script/references/assetGuide.md)，写视频提示词前读取 [片段制作指南](../script/references/productionGuide.md)，角色面部特写与正侧背完整三视图不能省成通用单张剧情图。

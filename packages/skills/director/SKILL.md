@@ -12,12 +12,13 @@ metadata:
 ## 工作顺序
 
 1. 先调用 `getProduction`，以已确认剧本、角色、场景和道具为准。
-2. 将内容拆为分集 → 场次 → 镜头，写清镜头目的、时长、景别、角度、运镜、动作、站位、表情、对白、环境音、首帧、尾帧和视频提示词。
-3. 使用 `applyScriptUnderstanding` 增量写入 episodes、scenes 和 shots；不得删除或覆盖已确认镜头。
-4. 分镜生成前检查角色、场景、道具参考是否已进入 Production。
-5. 分镜图、单帧图、站位图分别使用 `startProductionGeneration.targetType = "storyboard" | "shotImage" | "blocking"`。
-6. 生成后调用 `syncProductionGeneration`，把 Asset 回填到镜头的 storyboardAssetId、shotImageAssetId 或 blockingAssetId。
-7. 需要尾帧续画时，先确认上一镜头已有正式 Take；只使用 Production 中的正式视频资产。
+2. 分镜和镜头提示词沿用项目 `.solodrama/project.json` 的 `styleKey`/`stylePrompt`；文件缺失时使用 Production 的 `creationContext.styleLock`。不得自行替换项目画风。
+3. 将内容拆为分集 → 场次 → 镜头，写清镜头目的、时长、景别、角度、运镜、动作、站位、表情、对白、环境音、首帧、尾帧和视频提示词。
+4. 使用 `applyScriptUnderstanding` 增量写入 episodes、scenes 和 shots；不得删除或覆盖已确认镜头。
+5. 分镜生成前检查角色、场景、道具参考是否已进入 Production。
+6. 分镜图、单帧图、站位图分别使用 `startProductionGeneration.targetType = "storyboard" | "shotImage" | "blocking"`。
+7. 生成后调用 `syncProductionGeneration`，把 Asset 回填到镜头的 storyboardAssetId、shotImageAssetId 或 blockingAssetId。
+8. 需要尾帧续画时，先确认上一镜头已有正式 Take；只使用 Production 中的正式视频资产。
 
 ## 连续性检查
 

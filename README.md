@@ -230,6 +230,8 @@ bun run build
 bun run start:server
 ```
 
+`start:server` 以本机工作区模式启动，可访问用户选择的本地项目目录。纯服务器部署请改用 `bun --cwd apps/server run start:deploy`，此时只能访问 `data/workspaces` 内的工作区。
+
 ## 数据与升级
 
 - 项目领域数据：工作区内 `.solodrama/production.json`

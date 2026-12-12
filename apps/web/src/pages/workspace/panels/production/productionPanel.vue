@@ -229,6 +229,8 @@ const syncDocumentLoading = ref(false);
 const canvasSyncLoading = ref(false);
 const documentVersion = ref("");
 let pollBusy = false;
+let projectSyncBusy = false;
+let projectSyncTimer: ReturnType<typeof setTimeout> | undefined;
 const assetDesignerOpen = ref(false);
 const designerKind = ref<"character" | "location" | "prop">("character");
 const designerId = ref("");
@@ -438,7 +440,46 @@ async function syncProjectDocuments() {
     ElMessage.success("项目文档已同步，剧本、资产引用和分镜索引已刷新");
   } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "同步项目文档失败"); }
   finally { syncDocumentLoading.value = false; }
-}function onGlobalStyleSaved() {
+}
+
+function scheduleCanvasProjectSync() {
+  if (projectSyncTimer) clearTimeout(projectSyncTimer);
+  projectSyncTimer = setTimeout(() => { void autoSyncProjectFiles(); }, 1800);
+}
+
+async function autoSyncProjectFiles() {
+  if (projectSyncBusy || syncDocumentLoading.value || loading.value || saving.value || dirty.value || !document.value || !props.directory) return;
+  projectSyncBusy = true;
+  try {
+    const synced = await http<ProductionDocument>({
+      method: "POST", url: "/api/production/pack/sync",
+      data: { directory: props.directory, expectedRevision: document.value.revision }, timeout: 120000,
+    });
+    if (synced.revision === document.value.revision) return;
+    await reloadAfterMutation(synced);
+    const head = await readProductionHead().catch(() => undefined);
+    if (head) documentVersion.value = head.version;
+    await loadCanvasSources();
+  } catch (cause) {
+    // ACT: 并发编辑或暂时冲突不自动覆盖，留给下次画布变更和手动同步处理。
+    if (!(cause instanceof Error) || !/已更新|409/.test(cause.message)) console.warn("自动同步画布项目文档失败", cause);
+  } finally { projectSyncBusy = false; }
+}
+
+function onGlobalStyleSaved(settings: SoloDramaProjectSettings) {
+  projectSettings.value = settings;
+  if (document.value) {
+    const current = document.value.creationContext;
+    document.value.creationContext = {
+      source: current?.source ?? "manual",
+      negativePrompt: current?.negativePrompt ?? "",
+      delivery: current?.delivery ?? {},
+      ...current,
+      styleLock: settings.stylePrompt.trim(),
+    };
+    markDirty();
+    void save(true);
+  }
   ElMessage.success("全局画风已应用，后续生成提示词会自动带入");
 }
 function onGenerationModelsSaved(settings: SoloDramaProjectSettings) {
@@ -1114,8 +1155,15 @@ const pollTimer = setInterval(() => {
   if (pending) void syncGeneration(true);
   else void checkProductionUpdates();
 }, 5000);
-onScopeDispose(() => clearInterval(pollTimer));
-onMounted(load);
+onScopeDispose(() => {
+  clearInterval(pollTimer);
+  if (projectSyncTimer) clearTimeout(projectSyncTimer);
+  window.removeEventListener("solodrama:canvas-mutated", scheduleCanvasProjectSync);
+});
+onMounted(() => {
+  window.addEventListener("solodrama:canvas-mutated", scheduleCanvasProjectSync);
+  void load();
+});
 watch(() => props.directory, load);
 defineExpose({ flushSave: () => save(true) });
 </script>

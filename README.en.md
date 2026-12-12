@@ -230,6 +230,8 @@ bun run build
 bun run start:server
 ```
 
+`start:server` runs in local-workspace mode and can access user-selected project directories. For a server deployment, use `bun --cwd apps/server run start:deploy`; in that mode only workspaces under `data/workspaces` are accessible.
+
 ## Data and Upgrades
 
 - Project domain data: `.solodrama/production.json`

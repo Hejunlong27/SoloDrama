@@ -14,14 +14,15 @@ metadata:
 ## 流程
 
 1. 调用 `getProduction` 获取当前 revision、已确认内容和实体 ID。
-2. 从剧本生成符合 `ScriptUnderstanding` 结构的角色、场景、道具、分集、场次和镜头数据，再调用 `applyScriptUnderstanding`。默认按 sections 增量合并，不覆盖已确认内容。
-3. 选择真实模型前调用 `listCreativeModels`，只使用返回的 providerId、modelId、尺寸和比例。
-4. 每个角色只生成一张标准四视图，不生成定妆照或独立基础图。构图固定为左侧 40% 脸部特写，右侧 60% 三等分为正面全身、侧面全身、背面全身。角色描述只写外貌、服装和配饰，不写构图或视图排版。
-5. 角色参考生成使用 `startProductionGeneration.targetType = "characterReference"`；场景使用 `locationReference`；道具使用 `propReference`。
-6. 场景参考统一保留前景纵深画框、中景开阔平坦站位区、背景空间层次、对称三分法、汇聚引导线和柔和明亮主光；场景描述只写空间、建筑、材质、时段、光照和氛围。
-7. 道具参考统一为纯色米白背景，左侧 50%-55% 为 3/4 英雄视角，右侧 45%-50% 为正面、侧面、背面正交三视图；道具描述只写外形、结构、材质、配色、尺寸关系、磨损和状态。
-8. 生成后调用 `syncProductionGeneration`。成功结果会登记为 Production Asset，并自动写回对应实体的 referenceImages。
-9. 再次 `getProduction` 核对实体 revision、参考图数量和 Asset 路径。
+2. 生成资产前读取 `.solodrama/project.json` 的 `styleKey`/`stylePrompt`；文件缺失时使用 Production 的 `creationContext.styleLock`。不得自行替换项目画风。
+3. 从剧本生成符合 `ScriptUnderstanding` 结构的角色、场景、道具、分集、场次和镜头数据，再调用 `applyScriptUnderstanding`。默认按 sections 增量合并，不覆盖已确认内容。
+4. 选择真实模型前调用 `listCreativeModels`，只使用返回的 providerId、modelId、尺寸和比例。
+5. 每个角色只生成一张标准四视图，不生成定妆照或独立基础图。构图固定为左侧 40% 脸部特写，右侧 60% 三等分为正面全身、侧面全身、背面全身。角色描述只写外貌、服装和配饰，不写构图或视图排版。
+6. 角色参考生成使用 `startProductionGeneration.targetType = "characterReference"`；场景使用 `locationReference`；道具使用 `propReference`。
+7. 场景参考统一保留前景纵深画框、中景开阔平坦站位区、背景空间层次、对称三分法、汇聚引导线和柔和明亮主光；场景描述只写空间、建筑、材质、时段、光照和氛围。
+8. 道具参考统一为纯色米白背景，左侧 50%-55% 为 3/4 英雄视角，右侧 45%-50% 为正面、侧面、背面正交三视图；道具描述只写外形、结构、材质、配色、尺寸关系、磨损和状态。
+9. 生成后调用 `syncProductionGeneration`。成功结果会登记为 Production Asset，并自动写回对应实体的 referenceImages。
+10. 再次 `getProduction` 核对实体 revision、参考图数量和 Asset 路径。
 
 ## 约束
 

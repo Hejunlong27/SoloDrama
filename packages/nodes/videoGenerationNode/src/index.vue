@@ -266,12 +266,15 @@ watch(selectedModel, choice => {
   data.value.other = { ...data.value.other, confirmedMaxCost: Number.isFinite(configured) && configured > 0 ? configured : 5 };
 }, { immediate: true, flush: "sync" });
 function getGenerationPrompt(prompt: string, references = refList.value) {
-  return appendStylePrompt([
+  const projectStyle = projectSettings.value?.stylePrompt?.trim() || "";
+  const styled = appendStylePrompt([
     prompt.trim(),
     ...references.flatMap((item, index) => (item.dataType === "STRING" && item.value?.trim() ? [`参考 ${index + 1}：\n${item.value.trim()}`] : [])),
   ]
     .filter(Boolean)
-    .join("\n\n"), data.value.styleKey);
+    .join("\n\n"), projectStyle ? "" : data.value.styleKey);
+  if (!projectStyle || styled.includes(projectStyle)) return styled;
+  return `${styled}\n\n【项目统一画风｜最高优先级】\n${projectStyle}\n如果上文出现其他画风描述，一律以本段项目画风为准。`;
 }
 const generationPrompt = computed(() => getGenerationPrompt(data.value.prompt));
 const generationInput = computed(() => getGenerationInput(data.value.prompt));

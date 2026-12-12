@@ -8,7 +8,7 @@ import { normalizeNodeMenu, type StoredNodeMenuItem } from "@solodrama/server/no
 import { nodeToolPermissionsSchema } from "@solodrama/tool-canvas/runtime";
 import type { ReasoningEfforts, ThinkingLevel } from "@solodrama/server/modelReasoning";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
-import { defaultEnabledStyleKeys, normalizeEnabledStyleKeys, writeEnabledStyleKeys } from "@solodrama/node-shared/styleLibrary";
+import { defaultEnabledStyleKeys, migrateEnabledStyleKeys, normalizeEnabledStyleKeys, presetStyleRevision, writeEnabledStyleKeys } from "@solodrama/node-shared/styleLibrary";
 import "element-plus/es/components/message/style/css";
 
 export const settings = ref<Record<string, unknown>>({});
@@ -132,13 +132,21 @@ export async function loadSettings() {
   if (data.code !== 200 || !data.data || typeof data.data !== "object" || Array.isArray(data.data)) {
     throw new Error("读取设置失败");
   }
-  settings.value = data.data;
-  writeEnabledStyleKeys(normalizeEnabledStyleKeys((data.data.general as Record<string, unknown> | undefined)?.enabledStyleKeys ?? defaultEnabledStyleKeys));
+  const general = data.data.general && typeof data.data.general === "object" && !Array.isArray(data.data.general)
+    ? data.data.general as Record<string, unknown> : {};
+  const styleRevision = Number(general.styleLibraryRevision) || 0;
+  const enabledStyleKeys = migrateEnabledStyleKeys(general.enabledStyleKeys ?? defaultEnabledStyleKeys, styleRevision);
+  settings.value = {
+    ...data.data,
+    general: { ...general, enabledStyleKeys, styleLibraryRevision: presetStyleRevision },
+  };
+  writeEnabledStyleKeys(enabledStyleKeys);
   settingsRevision = headers["x-solodrama-settings-revision"] === undefined ? undefined : Number(headers["x-solodrama-settings-revision"]);
   await refreshModelChoices();
   // 等初始化引发的监听执行完，再允许自动保存。
   await nextTick();
   settingsReady = true;
+  if (styleRevision < presetStyleRevision) void saveSettings();
 }
 
 export function saveSettings(update?: (current: Record<string, unknown>) => Record<string, unknown> | undefined, signal?: AbortSignal) {

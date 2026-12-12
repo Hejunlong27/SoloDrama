@@ -3,7 +3,7 @@
     <div class="settingHeader">
       <div class="settingInfo">
         <h3 id="styleLibraryTitle">画风库</h3>
-        <p class="description">默认启用 10 项短剧、电影和动画常用风格；其他画风可在画风库中按需开启。</p>
+        <p class="description">默认启用 {{ defaultEnabledStyleKeys.length }} 项短剧、电影和动画常用风格；其他画风可在画风库中按需开启。</p>
       </div>
       <el-button aria-label="管理画风库" @click="open">管理画风库</el-button>
     </div>
@@ -13,7 +13,7 @@
   <el-dialog v-model="visible" title="画风库" width="min(920px, 94vw)" appendToBody destroyOnClose>
     <div class="dialogToolbar">
       <el-input v-model="search" clearable placeholder="搜索中文名、英文名或画风标识" />
-      <el-button @click="restoreRecommended">恢复推荐 10 项</el-button>
+      <el-button @click="restoreRecommended">恢复推荐 {{ defaultEnabledStyleKeys.length }} 项</el-button>
     </div>
     <div class="selectionSummary">已选择 {{ selectedKeys.length }} 项；至少保留一项。</div>
     <el-scrollbar maxHeight="62vh">

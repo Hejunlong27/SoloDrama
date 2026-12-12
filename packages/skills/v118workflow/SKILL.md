@@ -15,6 +15,12 @@ metadata:
 
 本技能同时包含子流程和完成它们所需的专业知识。先读当前阶段的 reference，再按其中要求读取 `references/knowledge/` 的通用方法与所选类型/风格；不能仅按流程表填几个摘要就宣布完成，也不一次套用全部类型与画风。执行参考与产出契约见 [执行参考](references/sourceMap.md)；只通过当前画布、节点、工作区和 Production 工具执行，不自动套用其他 workflow 的模型路由。
 
+## 项目画风锁定
+
+每个项目只保留一套正式画风。所有图片、分镜、视频和提示词任务开始前，先读取 `.solodrama/project.json` 的 `styleKey` 与 `stylePrompt`；文件缺失时读取 Production 的 `creationContext.styleLock`，再以角色、场景、道具已确认图片提示词中的画风前缀兜底。项目画风是最高优先级，Agent 不得自行把“3D半写实”改成“写实古装短剧”或其他相近词，也不得只在画布节点里复制一套风格。当前 `3d-semi-realistic` 对应中文名“3D半写实”。
+
+通过 Agent 修改画布中的角色素材、分镜总图或视频节点后，必须调用 `syncProductionProjectFiles`，再 `getProduction` 回读工作台；工作台已确认内容、Production ID 和文件命名索引以同一项目文档为准。同步采用增量登记，不删除用户素材，不因整理画布而重写全部镜头。
+
 阶段验收按 [产出契约对照](references/sourceMap.md#阶段产出契约对照) 核对内容、数量、引用映射与状态。每个阶段都必须保留可回读的画布成果、真实素材引用和用户确认；不能把阶段名称相同或文件已创建当作产出一致，也不承诺两次 AI 生成逐字或逐帧相同。
 
 ## 先定位进度与画布
