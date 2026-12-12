@@ -2,7 +2,7 @@
 
 只把已确认剧本与导演规划转成可执行分镜。操作见 [canvasOperations.md](canvasOperations.md)。
 
-开始前完整读取 [镜头设计、表演与审阅知识](knowledge/shotCraft.md) 和 [叙事类型](knowledge/narrativeGenres.md) 中已确认的类型，回读导演规划采用的类型方法，实际用其中景别/角度/运镜、空间连续、对白计时、信息释放与问题分级方法处理本集。涉及风格表现时只查 [视觉风格](knowledge/visualStyles.md) 中已确认条目；不能把知识中的示例新增为剧情。
+开始前完整读取 [镜头设计、表演与审阅知识](knowledge/shotCraft.md) 和 [叙事类型](knowledge/narrativeGenres.md) 中已确认的类型，回读导演规划采用的类型方法，实际用其中景别/角度/运镜、空间连续、对白计时、信息释放与问题分级方法处理本集。涉及风格表现时读取 [项目画风与视觉规则](knowledge/visualStyles.md)，画风取项目设置中的 `styleKey/stylePrompt`；不能把知识中的示例新增为剧情。涉及情绪表演时读取 [情绪表演库](knowledge/emotionPerformanceLibrary.md)。
 
 ## 输入与落点
 

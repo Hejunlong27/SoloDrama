@@ -1,6 +1,6 @@
 # 资产设计、变体与提示词方法
 
-本文件覆盖各画风的角色、场景、道具、三类衍生与图像/视频视觉约束。执行资产提取前读取“设计依据与画布记录”；制作哪一类资产，再读取对应章节、模板和验收项。画风选择与差异见 [visualStyles.md](visualStyles.md)，真实画布工具操作见 [canvasOperations.md](../canvasOperations.md)。
+本文件覆盖角色、场景、道具、三类衍生与图像/视频视觉约束。执行资产提取前读取“设计依据与画布记录”；制作哪一类资产，再读取对应章节、模板和验收项。画风只从项目设置、全局画风库或用户自定义画风读取，视觉落实规则见 [visualStyles.md](visualStyles.md)，真实画布工具操作见 [canvasOperations.md](../canvasOperations.md)。
 
 ## 设计依据与画布记录
 

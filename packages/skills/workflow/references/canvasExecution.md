@@ -4,6 +4,8 @@
 
 只用本轮实际提供的工具操作当前 SoloDrama 画布。下面是当前合约；实时 `parameters` 是调用依据，宿主文档中的旧例不覆盖它。制作流程见入口，版本和结果记录见[状态与交付](stateAndDelivery.md)。
 
+涉及角色情绪、反应、哭戏、笑戏、对峙或微表情时，写作前读取 [情绪表演库](emotionPerformanceLibrary.md)，只取可见的面部细节、姿态、视线和呼吸信号，再写入镜头动作与视频提示词。
+
 ## 发现与绑定
 
 `getCanvas({})` 只返回激活画布概览；需要类型或画布列表时传 `include: ["nodeTypes"]` 或 `["canvases"]`。用 `findCanvasNodes` 按名称、类型或选择状态定位目标；已知节点 ID 时直接用 `getCanvasNodes` 读取必要字段，`getCanvasEdges` 读取局部连接，`getNodeTools` 发现函数与完整 schema。节点类型可能带运行时前缀，不硬编码。
