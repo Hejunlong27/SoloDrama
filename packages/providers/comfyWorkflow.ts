@@ -29,6 +29,27 @@ function isLinkedInput(value: unknown): value is [string, number] {
   return Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && typeof value[1] === "number";
 }
 
+const comfyTaskTypeValues = new Map([
+  ["auto", "auto"],
+  ["t2va", "T2VA"],
+  ["i2va", "I2VA"],
+  ["fl2va", "FL2VA"],
+  ["l2va", "L2VA"],
+  ["ref2va", "Ref2VA"],
+  ["hybrid", "Hybrid"],
+]);
+
+function normalizeComfyTaskTypes(workflow: Record<string, unknown>) {
+  for (const node of Object.values(workflow)) {
+    if (!isObject(node) || !isObject(node.inputs)) continue;
+    const taskType = node.inputs.task_type;
+    if (typeof taskType !== "string") continue;
+    const matched = /^(auto|t2va|i2va|fl2va|l2va|ref2va|hybrid)\b/i.exec(taskType.trim());
+    const normalized = matched ? comfyTaskTypeValues.get(matched[1]!.toLowerCase()) : undefined;
+    if (normalized) node.inputs.task_type = normalized;
+  }
+}
+
 function nodeCandidates(workflow: Record<string, unknown>): Candidate[] {
   const candidates: Candidate[] = [];
   for (const [nodeId, rawNode] of Object.entries(workflow)) {
@@ -302,6 +323,7 @@ function convertUiWorkflow(value: Record<string, unknown>): ComfyWorkflowConvers
     workflow[nodeId] = { class_type: type, inputs, _meta: { title: nodeTitle(node) } };
   }
   if (!Object.keys(workflow).length) throw new Error("没有从 ComfyUI 界面工作流中转换出可执行节点");
+  normalizeComfyTaskTypes(workflow);
   return { workflow, warnings: [...warnings], format: "ui" };
 }
 
@@ -311,6 +333,7 @@ export function parseComfyJsonWithReport(text: string): ComfyWorkflowConversion 
   catch { throw new Error("JSON 文件格式错误，请选择有效的 ComfyUI 工作流文件"); }
   if (!isObject(value)) throw new Error("ComfyUI 工作流必须是 JSON 对象");
   if (Array.isArray(value.nodes) && Array.isArray(value.links)) return convertUiWorkflow(value);
+  normalizeComfyTaskTypes(value);
   return { workflow: value, warnings: [], format: "api" };
 }
 

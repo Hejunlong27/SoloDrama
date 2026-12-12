@@ -2887,7 +2887,7 @@ const minimaxSourceWorkflow = {
           ]
         }
       ],
-      "title": "lora only",
+      "title": "H3 FL2V Turbo 4-step v1.2 LoRA",
       "properties": {
         "Node name for S&R": "LoraLoaderBypassModelOnly",
         "cnr_id": "comfy-core",
@@ -2899,11 +2899,11 @@ const minimaxSourceWorkflow = {
         }
       },
       "widgets_values": [
-        "minimax_h3_turbo_4步加速_comfyui.safetensors",
+        "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
         1.0000000000000002
       ],
       "widgets_values_named": {
-        "lora_name": "minimax_h3_turbo_4步加速_comfyui.safetensors",
+        "lora_name": "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
         "strength_model": 1.0000000000000002
       },
       "color": "#233",

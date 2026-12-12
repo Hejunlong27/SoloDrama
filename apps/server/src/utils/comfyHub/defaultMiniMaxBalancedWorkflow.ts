@@ -1,7 +1,7 @@
 const minimaxBalancedSourceWorkflow = {
   "id": "452afd62-5475-437a-bcca-7168b42282ea",
   "revision": 0,
-  "last_node_id": 79,
+  "last_node_id": 80,
   "last_link_id": 147,
   "nodes": [
     {
@@ -169,7 +169,7 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "flags": {},
       "order": 1,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "image",
@@ -238,7 +238,7 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "flags": {},
       "order": 2,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "image",
@@ -307,7 +307,7 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "flags": {},
       "order": 3,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "image",
@@ -376,7 +376,7 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "flags": {},
       "order": 4,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "image",
@@ -445,7 +445,7 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "flags": {},
       "order": 5,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "image",
@@ -1605,7 +1605,7 @@ const minimaxBalancedSourceWorkflow = {
         736,
         416,
         124,
-        "Ref2VA — 参考生音视频",
+        "Ref2VA",
         "native",
         1,
         false,
@@ -1620,7 +1620,7 @@ const minimaxBalancedSourceWorkflow = {
         "width": 736,
         "height": 416,
         "length": 124,
-        "task_type": "Ref2VA — 参考生音视频",
+        "task_type": "Ref2VA",
         "audio_mode": "native",
         "audio_denoise_strength": 1,
         "add_source_as_reference": false,
@@ -1925,7 +1925,7 @@ const minimaxBalancedSourceWorkflow = {
         false,
         0.15,
         3,
-        348613437004795,
+        1087589339277127,
         "randomize"
       ],
       "widgets_values_named": {
@@ -1947,7 +1947,7 @@ const minimaxBalancedSourceWorkflow = {
         "enable_restart": false,
         "restart_video_sigma": 0.15,
         "restart_steps": 3,
-        "restart_seed": 348613437004795,
+        "restart_seed": 1087589339277127,
         "control_after_generate": "randomize"
       }
     },
@@ -2167,12 +2167,12 @@ const minimaxBalancedSourceWorkflow = {
         }
       },
       "widgets_values": [
-        19960422,
-        "fixed"
+        983519597887414,
+        "randomize"
       ],
       "widgets_values_named": {
-        "noise_seed": 19960422,
-        "control_after_generate": "fixed"
+        "noise_seed": 983519597887414,
+        "control_after_generate": "randomize"
       }
     },
     {
@@ -2648,7 +2648,7 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "flags": {},
       "order": 14,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "image",
@@ -2762,14 +2762,14 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {
           "image": true
         },
-        "guhaiImageValue": "jimeng-2026-12-09-4103-[Emotion & Scene] Shocked awe and urgenc....png"
+        "guhaiImageValue": "HY7OnT0a0AATF1-.jpg"
       },
       "widgets_values": [
-        "jimeng-2026-12-09-4103-[Emotion & Scene] Shocked awe and urgenc....png",
+        "HY7OnT0a0AATF1-.jpg",
         "image"
       ],
       "widgets_values_named": {
-        "image": "jimeng-2026-12-09-4103-[Emotion & Scene] Shocked awe and urgenc....png",
+        "image": "HY7OnT0a0AATF1-.jpg",
         "upload": "image"
       }
     },
@@ -2831,14 +2831,14 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {
           "image": true
         },
-        "guhaiImageValue": "jimeng-2026-12-06-2850-An original high-mobility aerial assault....png"
+        "guhaiImageValue": "Gemini_Generated_Image_4lw9kw4lw9kw4lw9.jpeg"
       },
       "widgets_values": [
-        "jimeng-2026-12-06-2850-An original high-mobility aerial assault....png",
+        "Gemini_Generated_Image_4lw9kw4lw9kw4lw9.jpeg",
         "image"
       ],
       "widgets_values_named": {
-        "image": "jimeng-2026-12-06-2850-An original high-mobility aerial assault....png",
+        "image": "Gemini_Generated_Image_4lw9kw4lw9kw4lw9.jpeg",
         "upload": "image"
       }
     },
@@ -2921,12 +2921,12 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {}
       },
       "widgets_values": [
-        "16:9 (Widescreen)",
+        "9:16 (Portrait Widescreen)",
         0.5,
         32
       ],
       "widgets_values_named": {
-        "aspect_ratio": "16:9 (Widescreen)",
+        "aspect_ratio": "9:16 (Portrait Widescreen)",
         "megapixels": 0.5,
         "multiple": 32
       }
@@ -3292,7 +3292,7 @@ const minimaxBalancedSourceWorkflow = {
         1344,
         768,
         124,
-        "Ref2VA — 参考生音视频",
+        "Ref2VA",
         "native",
         1,
         false,
@@ -3307,7 +3307,7 @@ const minimaxBalancedSourceWorkflow = {
         "width": 1344,
         "height": 768,
         "length": 124,
-        "task_type": "Ref2VA — 参考生音视频",
+        "task_type": "Ref2VA",
         "audio_mode": "native",
         "audio_denoise_strength": 1,
         "add_source_as_reference": false,
@@ -3331,7 +3331,7 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "flags": {},
       "order": 52,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "values.a",
@@ -3383,10 +3383,10 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {}
       },
       "widgets_values": [
-        "a*1.5"
+        "a*2"
       ],
       "widgets_values_named": {
-        "expression": "a*1.5"
+        "expression": "a*2"
       }
     },
     {
@@ -3432,10 +3432,10 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {}
       },
       "widgets_values": [
-        12
+        10
       ],
       "widgets_values_named": {
-        "value": 12
+        "value": 10
       }
     },
     {
@@ -3544,7 +3544,6 @@ const minimaxBalancedSourceWorkflow = {
           "name": "bridge_output",
           "type": "*",
           "links": [
-            121,
             133
           ]
         }
@@ -3573,7 +3572,7 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "flags": {},
       "order": 54,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "values.a",
@@ -3625,10 +3624,10 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {}
       },
       "widgets_values": [
-        "a*1.5"
+        "a*2"
       ],
       "widgets_values_named": {
-        "expression": "a*1.5"
+        "expression": "a*2"
       }
     },
     {
@@ -3909,7 +3908,7 @@ const minimaxBalancedSourceWorkflow = {
       "widgets_values": [
         "h3_upscaler_lms_v0.1.safetensors",
         "scale_by",
-        1.5000000000000002,
+        1.5,
         1,
         1280,
         704,
@@ -3921,7 +3920,7 @@ const minimaxBalancedSourceWorkflow = {
       "widgets_values_named": {
         "model_name": "h3_upscaler_lms_v0.1.safetensors",
         "size_mode": "scale_by",
-        "scale_by": 1.5000000000000002,
+        "scale_by": 1.5,
         "target_megapixels": 1,
         "target_width": 1280,
         "target_height": 704,
@@ -4063,8 +4062,8 @@ const minimaxBalancedSourceWorkflow = {
         -1500
       ],
       "size": [
-        400,
-        200
+        381.5001883519626,
+        205.93172204620305
       ],
       "flags": {},
       "order": 21,
@@ -4102,10 +4101,10 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {}
       },
       "widgets_values": [
-        "subject_definitions:\n<Subject 1>: A young East Asian woman with messy windblown short black hair, glowing crimson eyes, wearing an oversized beige windbreaker over a grey shirt, dark pants, and a black vintage film camera slung across her chest. Defined by the first reference image and her appearance in <Picture 1>.\n<Subject 2>: A colossal red, black, and gold-trimmed high-mobility mecha with a horned head, glowing red visor, wing-like dorsal thrusters, and a blazing crimson energy beam saber in its right hand. Defined by the second reference image and its full-body stance in <Picture 1>.\n<Picture 1>: The third composite reference image establishing the coastal seawall foreground, the erupting volcano across the bay at sunset, and the initial confrontation positions between <Subject 1> and <Subject 2>.\n\nsummary:\n[reference generation] A high-intensity anime action sequence continuing directly from the standoff in <Picture 1>. <Subject 1> unleashes superhuman strength, launching off the coastal seawall across the churning surf to evade <Subject 2>'s crimson energy saber, tearing off its heavy red-and-gold armor barehanded, and shattering its torso core in a devastating close-quarters takedown.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - Maintain her short black windblown hair, glowing red irises, beige windbreaker, dark pants, and vintage camera strap throughout rapid combat maneuvers.\n<Subject 2> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - Preserve its red, black, and gold-trimmed armor plating, horned head, dorsal thrusters, and glowing crimson beam saber while showing progressive battle damage.\n<Picture 1> (guides [Shot 1]): partially_preserved - Inherit the sunset lighting, erupting volcano backdrop, seawall starting position, and spatial layout before breaking into dynamic combat motion.\n\ndetailed_description:\nHigh-octane Japanese sci-fi anime action choreography with dynamic impact frames, speed lines, volumetric seawater spray, sparks, and dramatic sunset rim lighting.\n\n[Shot 1] Continuing directly from the standoff in <Picture 1>, medium close-up of <Subject 1> beside the concrete seawall as her glowing crimson eyes flare intensely. She plants her foot and kicks off the seawall with explosive force, shattering the concrete edge beneath her heel and launching herself forward like a projectile over the crashing waves, her beige windbreaker billowing violently in the slipstream.\n\n[Shot 2] At 00:02.500, the camera cuts to a fast tracking wide shot over the churning surf. <Subject 2> roars mechanically and swings its blazing crimson energy saber in a massive horizontal arc, slicing a wall of boiling seawater into the air. <Subject 1> twists mid-air in a tight acrobatic flip just inches above the glowing red blade, landing lightly onto <Subject 2>'s extended right forearm and sprinting rapidly up its massive red-and-gold armored arm toward its shoulder.\n\n[Shot 3] At 00:06.500, the camera cuts to a tight dynamic low-angle medium shot on <Subject 2>'s upper torso. <Subject 1> leaps onto the mecha's right shoulder, grabs the edge of a thick red-and-gold armor plate with both bare hands, and rips it clean off with a shower of electric sparks and snapped hydraulic cables. Dropping down onto the chest hatch, she winds up a devastating right punch, her glowing red eyes locked onto the cockpit.\n\n[Shot 4] At 00:10.000, the camera cuts to a dramatic impact close-up as <Subject 1>'s bare fist slams straight into <Subject 2>'s central chest armor. A shockwave of compressed air and crimson sparks erupts outward, caving in the heavy metal plating and extinguishing the mecha's glowing red visor and beam saber. <Subject 1> backflips gracefully off the collapsing giant, landing back on the coastal seawall in a crouched silhouette as <Subject 2> crashes backward into the ocean in a towering column of seawater against the erupting sunset volcano.\n\noverall_soundscape:\nCracking concrete, supersonic wind rush, roaring ocean surf, deafening electrical hum of the sweeping energy saber, screaming torn metal, snapping hydraulic lines, explosive metallic impact, and a massive ocean splash echoing across the bay.\n\nnon_diegetic_music:\nHigh-tempo, aggressive hybrid orchestral and electronic action score driven by relentless taiko percussion, distorted bass synths, and soaring brass stabs, peaking on the chest-shattering impact before dropping to a resonant low-frequency boom as the mecha falls."
+        "Use the uploaded image as the strict visual reference for the young woman, preserving her exact facial features, blunt bangs, long dark-to-blonde ombre twin braids, sparkling drop earrings, fluffy blue-grey faux fur coat, skin texture, and 35mm film grain aesthetic in a 9:16 vertical frame. Create a continuous 10-second cinematic close-up portrait shot set against a soft-focus night city background with cool cyan-blue neon light and warm golden bokeh circles.\n\n0.0-0.5s: Start directly from the exact opening pose with her right eye playfully winked, tongue slightly out, and right index finger touching her chin as a gentle breeze moves loose strands of hair.\n0.5-1.0s: She smoothly tucks her tongue back in and curves her lips into a relaxed, playful smile.\n1.0-1.5s: Her right eye opens softly so both eyes look warmly into the camera.\n1.5-2.0s: She tilts her head slightly to the left, letting her blunt bangs and twin braids sway naturally.\n2.0-2.5s: Her right hand leaves her chin and rises smoothly to brush against her dangling crystal earring.\n2.5-3.0s: The earring sways delicately, catching tiny glints of cool blue and warm gold light.\n3.0-3.5s: The camera begins a very slow, subtle pull-back to reveal slightly more of her fluffy faux fur shoulders.\n3.5-4.0s: She pulls the plush blue-grey fur collar slightly closer around her shoulders against the night air.\n4.0-4.5s: Her upper body turns slightly to the right as the blonde-tipped braids slide smoothly over her coat.\n4.5-5.0s: A soft night breeze lifts fine wisps of her bangs while the background bokeh glows gently.\n5.0-5.5s: She lowers her gaze briefly downward with a soft, candid expression.\n5.5-6.0s: Her right fingers gently smooth down the left braid with natural hand mechanics.\n6.0-6.5s: The camera transitions into a subtle, smooth lateral arc movement to the right, shifting the background neon bokeh.\n6.5-7.0s: She lifts her eyes back toward the lens, cyan neon light reflecting softly in her irises.\n7.0-7.5s: She raises her right index finger again to lightly tap near her lower lip in a teasing, thoughtful gesture.\n7.5-8.0s: She tilts her head gently to the right, highlighting her jawline and sparkling earring.\n8.0-8.5s: She gives the camera another quick, charming wink with her right eye.\n8.5-9.0s: The camera settles from the lateral move with a tiny, steady push-in toward her face.\n9.0-9.5s: She holds a relaxed, candid half-smile with natural breathing and subtle fur texture movement.\n9.5-10.0s: Hold on a stable, luminous close-up portrait frame with consistent film grain and night lighting.\n\nMaintain strict consistency in facial identity, hairstyle, jewelry, faux fur coat texture, coherent finger anatomy, and smooth natural motion throughout."
       ],
       "widgets_values_named": {
-        "prompt": "subject_definitions:\n<Subject 1>: A young East Asian woman with messy windblown short black hair, glowing crimson eyes, wearing an oversized beige windbreaker over a grey shirt, dark pants, and a black vintage film camera slung across her chest. Defined by the first reference image and her appearance in <Picture 1>.\n<Subject 2>: A colossal red, black, and gold-trimmed high-mobility mecha with a horned head, glowing red visor, wing-like dorsal thrusters, and a blazing crimson energy beam saber in its right hand. Defined by the second reference image and its full-body stance in <Picture 1>.\n<Picture 1>: The third composite reference image establishing the coastal seawall foreground, the erupting volcano across the bay at sunset, and the initial confrontation positions between <Subject 1> and <Subject 2>.\n\nsummary:\n[reference generation] A high-intensity anime action sequence continuing directly from the standoff in <Picture 1>. <Subject 1> unleashes superhuman strength, launching off the coastal seawall across the churning surf to evade <Subject 2>'s crimson energy saber, tearing off its heavy red-and-gold armor barehanded, and shattering its torso core in a devastating close-quarters takedown.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - Maintain her short black windblown hair, glowing red irises, beige windbreaker, dark pants, and vintage camera strap throughout rapid combat maneuvers.\n<Subject 2> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - Preserve its red, black, and gold-trimmed armor plating, horned head, dorsal thrusters, and glowing crimson beam saber while showing progressive battle damage.\n<Picture 1> (guides [Shot 1]): partially_preserved - Inherit the sunset lighting, erupting volcano backdrop, seawall starting position, and spatial layout before breaking into dynamic combat motion.\n\ndetailed_description:\nHigh-octane Japanese sci-fi anime action choreography with dynamic impact frames, speed lines, volumetric seawater spray, sparks, and dramatic sunset rim lighting.\n\n[Shot 1] Continuing directly from the standoff in <Picture 1>, medium close-up of <Subject 1> beside the concrete seawall as her glowing crimson eyes flare intensely. She plants her foot and kicks off the seawall with explosive force, shattering the concrete edge beneath her heel and launching herself forward like a projectile over the crashing waves, her beige windbreaker billowing violently in the slipstream.\n\n[Shot 2] At 00:02.500, the camera cuts to a fast tracking wide shot over the churning surf. <Subject 2> roars mechanically and swings its blazing crimson energy saber in a massive horizontal arc, slicing a wall of boiling seawater into the air. <Subject 1> twists mid-air in a tight acrobatic flip just inches above the glowing red blade, landing lightly onto <Subject 2>'s extended right forearm and sprinting rapidly up its massive red-and-gold armored arm toward its shoulder.\n\n[Shot 3] At 00:06.500, the camera cuts to a tight dynamic low-angle medium shot on <Subject 2>'s upper torso. <Subject 1> leaps onto the mecha's right shoulder, grabs the edge of a thick red-and-gold armor plate with both bare hands, and rips it clean off with a shower of electric sparks and snapped hydraulic cables. Dropping down onto the chest hatch, she winds up a devastating right punch, her glowing red eyes locked onto the cockpit.\n\n[Shot 4] At 00:10.000, the camera cuts to a dramatic impact close-up as <Subject 1>'s bare fist slams straight into <Subject 2>'s central chest armor. A shockwave of compressed air and crimson sparks erupts outward, caving in the heavy metal plating and extinguishing the mecha's glowing red visor and beam saber. <Subject 1> backflips gracefully off the collapsing giant, landing back on the coastal seawall in a crouched silhouette as <Subject 2> crashes backward into the ocean in a towering column of seawater against the erupting sunset volcano.\n\noverall_soundscape:\nCracking concrete, supersonic wind rush, roaring ocean surf, deafening electrical hum of the sweeping energy saber, screaming torn metal, snapping hydraulic lines, explosive metallic impact, and a massive ocean splash echoing across the bay.\n\nnon_diegetic_music:\nHigh-tempo, aggressive hybrid orchestral and electronic action score driven by relentless taiko percussion, distorted bass synths, and soaring brass stabs, peaking on the chest-shattering impact before dropping to a resonant low-frequency boom as the mecha falls."
+        "prompt": "Use the uploaded image as the strict visual reference for the young woman, preserving her exact facial features, blunt bangs, long dark-to-blonde ombre twin braids, sparkling drop earrings, fluffy blue-grey faux fur coat, skin texture, and 35mm film grain aesthetic in a 9:16 vertical frame. Create a continuous 10-second cinematic close-up portrait shot set against a soft-focus night city background with cool cyan-blue neon light and warm golden bokeh circles.\n\n0.0-0.5s: Start directly from the exact opening pose with her right eye playfully winked, tongue slightly out, and right index finger touching her chin as a gentle breeze moves loose strands of hair.\n0.5-1.0s: She smoothly tucks her tongue back in and curves her lips into a relaxed, playful smile.\n1.0-1.5s: Her right eye opens softly so both eyes look warmly into the camera.\n1.5-2.0s: She tilts her head slightly to the left, letting her blunt bangs and twin braids sway naturally.\n2.0-2.5s: Her right hand leaves her chin and rises smoothly to brush against her dangling crystal earring.\n2.5-3.0s: The earring sways delicately, catching tiny glints of cool blue and warm gold light.\n3.0-3.5s: The camera begins a very slow, subtle pull-back to reveal slightly more of her fluffy faux fur shoulders.\n3.5-4.0s: She pulls the plush blue-grey fur collar slightly closer around her shoulders against the night air.\n4.0-4.5s: Her upper body turns slightly to the right as the blonde-tipped braids slide smoothly over her coat.\n4.5-5.0s: A soft night breeze lifts fine wisps of her bangs while the background bokeh glows gently.\n5.0-5.5s: She lowers her gaze briefly downward with a soft, candid expression.\n5.5-6.0s: Her right fingers gently smooth down the left braid with natural hand mechanics.\n6.0-6.5s: The camera transitions into a subtle, smooth lateral arc movement to the right, shifting the background neon bokeh.\n6.5-7.0s: She lifts her eyes back toward the lens, cyan neon light reflecting softly in her irises.\n7.0-7.5s: She raises her right index finger again to lightly tap near her lower lip in a teasing, thoughtful gesture.\n7.5-8.0s: She tilts her head gently to the right, highlighting her jawline and sparkling earring.\n8.0-8.5s: She gives the camera another quick, charming wink with her right eye.\n8.5-9.0s: The camera settles from the lateral move with a tiny, steady push-in toward her face.\n9.0-9.5s: She holds a relaxed, candid half-smile with natural breathing and subtle fur texture movement.\n9.5-10.0s: Hold on a stable, luminous close-up portrait frame with consistent film grain and night lighting.\n\nMaintain strict consistency in facial identity, hairstyle, jewelry, faux fur coat texture, coherent finger anatomy, and smooth natural motion throughout."
       }
     },
     {
@@ -4320,7 +4319,6 @@ const minimaxBalancedSourceWorkflow = {
           "name": "generated_audio",
           "type": "AUDIO",
           "links": [
-            40,
             134
           ]
         },
@@ -4482,8 +4480,8 @@ const minimaxBalancedSourceWorkflow = {
       "id": 71,
       "type": "Astra",
       "pos": [
-        3087.356835020522,
-        -752.7502469861593
+        3088.8432713007633,
+        -743.8316293047102
       ],
       "size": [
         270,
@@ -4491,7 +4489,7 @@ const minimaxBalancedSourceWorkflow = {
       ],
       "flags": {},
       "order": 65,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "视频",
@@ -4560,14 +4558,14 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {}
       },
       "widgets_values": [
-        "Proteus [prob-4]",
+        "Iris [iris-3]",
         3840,
         2160,
         1,
         14
       ],
       "widgets_values_named": {
-        "模型": "Proteus [prob-4]",
+        "模型": "Iris [iris-3]",
         "目标宽度": 3840,
         "目标高度": 2160,
         "增强强度": 1,
@@ -4578,16 +4576,16 @@ const minimaxBalancedSourceWorkflow = {
       "id": 74,
       "type": "SaveVideo",
       "pos": [
-        3087.356835020522,
-        -548.7502469861591
+        3115.3230533720684,
+        -500.2383720219163
       ],
       "size": [
-        210,
-        204
+        636.6637671680883,
+        505.32082605633855
       ],
       "flags": {},
       "order": 66,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "video",
@@ -4643,211 +4641,16 @@ const minimaxBalancedSourceWorkflow = {
         "widget_ue_connectable": {}
       },
       "widgets_values": [
-        "video/ComfyUI",
+        "27-pro",
         "auto",
         "auto",
         "auto"
       ],
       "widgets_values_named": {
-        "filename_prefix": "video/ComfyUI",
+        "filename_prefix": "27-pro",
         "format": "auto",
         "format.codec": "auto",
         "codec": "auto"
-      }
-    },
-    {
-      "id": 21,
-      "type": "VHS_VideoCombine",
-      "pos": [
-        2164.091614640361,
-        -1145.5226501584525
-      ],
-      "size": [
-        483.41845703125,
-        310
-      ],
-      "flags": {},
-      "order": 63,
-      "mode": 0,
-      "inputs": [
-        {
-          "label": "images",
-          "name": "images",
-          "type": "IMAGE",
-          "link": 121
-        },
-        {
-          "label": "audio",
-          "name": "audio",
-          "shape": 7,
-          "type": "AUDIO",
-          "link": 40
-        },
-        {
-          "label": "meta_batch",
-          "name": "meta_batch",
-          "shape": 7,
-          "type": "VHS_BatchManager",
-          "link": null
-        },
-        {
-          "label": "vae",
-          "name": "vae",
-          "shape": 7,
-          "type": "VAE",
-          "link": null
-        },
-        {
-          "label": "frame_rate",
-          "name": "frame_rate",
-          "type": "FLOAT",
-          "widget": {
-            "name": "frame_rate"
-          },
-          "link": null
-        },
-        {
-          "label": "loop_count",
-          "name": "loop_count",
-          "type": "INT",
-          "widget": {
-            "name": "loop_count"
-          },
-          "link": null
-        },
-        {
-          "label": "filename_prefix",
-          "name": "filename_prefix",
-          "type": "STRING",
-          "widget": {
-            "name": "filename_prefix"
-          },
-          "link": null
-        },
-        {
-          "label": "format",
-          "name": "format",
-          "type": "COMBO",
-          "widget": {
-            "name": "format"
-          },
-          "link": null
-        },
-        {
-          "label": "pingpong",
-          "name": "pingpong",
-          "type": "BOOLEAN",
-          "widget": {
-            "name": "pingpong"
-          },
-          "link": null
-        },
-        {
-          "label": "save_output",
-          "name": "save_output",
-          "type": "BOOLEAN",
-          "widget": {
-            "name": "save_output"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "label": "Filenames",
-          "name": "Filenames",
-          "type": "VHS_FILENAMES",
-          "links": null
-        }
-      ],
-      "title": "Save synchronized MP4",
-      "properties": {
-        "Node name for S&R": "VHS_VideoCombine",
-        "cnr_id": "comfy-core",
-        "widget_ue_connectable": {
-          "save_output": true,
-          "filename_prefix": true,
-          "loop_count": true,
-          "format": true,
-          "frame_rate": true,
-          "pingpong": true
-        }
-      },
-      "widgets_values": {
-        "frame_rate": 24,
-        "loop_count": 0,
-        "filename_prefix": "27",
-        "format": "video/h265-mp4",
-        "pix_fmt": "yuv420p10le",
-        "crf": 22,
-        "save_metadata": true,
-        "pingpong": false,
-        "save_output": true,
-        "videopreview": {
-          "paused": false,
-          "hidden": false,
-          "params": {
-            "storageProvider": "tos",
-            "cos_url": "https://rh-comfyui01.tos-cn-beijing.volces.com/0c5e29f80acd84973c41e3a9c4cab22f/output/MiniMaxH3/learned_latent_twopass_i2va_upstream_parity_v2_exp_00002_p81-audio_azais_1791049250.mp4",
-            "workflow": "27_00001.png",
-            "format": "video/h265-mp4",
-            "subfolder": "",
-            "label": "Normal",
-            "type": "output",
-            "frame_rate": 24,
-            "bucket": "rh-comfyui01",
-            "score": 0,
-            "filename": "27_00001-audio.mp4",
-            "fullpath": "/root/ComfyUI/output/27_00001-audio.mp4",
-            "objectKey": "0c5e29f80acd84973c41e3a9c4cab22f/output/MiniMaxH3/learned_latent_twopass_i2va_upstream_parity_v2_exp_00002_p81-audio_azais_1791049250.mp4",
-            "metadata": {
-              "kind": "video",
-              "width": 1472,
-              "height": 832,
-              "duration": 12.25,
-              "fps": 24,
-              "frame_count": 294
-            }
-          }
-        }
-      },
-      "widgets_values_named": {
-        "frame_rate": 24,
-        "loop_count": 0,
-        "filename_prefix": "27",
-        "format": "video/h265-mp4",
-        "pix_fmt": "yuv420p10le",
-        "crf": 22,
-        "save_metadata": true,
-        "pingpong": false,
-        "save_output": true,
-        "videopreview": {
-          "paused": false,
-          "hidden": false,
-          "params": {
-            "storageProvider": "tos",
-            "cos_url": "https://rh-comfyui01.tos-cn-beijing.volces.com/0c5e29f80acd84973c41e3a9c4cab22f/output/MiniMaxH3/learned_latent_twopass_i2va_upstream_parity_v2_exp_00002_p81-audio_azais_1791049250.mp4",
-            "workflow": "27_00001.png",
-            "format": "video/h265-mp4",
-            "subfolder": "",
-            "label": "Normal",
-            "type": "output",
-            "frame_rate": 24,
-            "bucket": "rh-comfyui01",
-            "score": 0,
-            "filename": "27_00001-audio.mp4",
-            "fullpath": "/root/ComfyUI/output/27_00001-audio.mp4",
-            "objectKey": "0c5e29f80acd84973c41e3a9c4cab22f/output/MiniMaxH3/learned_latent_twopass_i2va_upstream_parity_v2_exp_00002_p81-audio_azais_1791049250.mp4",
-            "metadata": {
-              "kind": "video",
-              "width": 1472,
-              "height": 832,
-              "duration": 12.25,
-              "fps": 24,
-              "frame_count": 294
-            }
-          }
-        }
       }
     },
     {
@@ -5433,8 +5236,8 @@ const minimaxBalancedSourceWorkflow = {
       "id": 77,
       "type": "LoadAudio",
       "pos": [
-        -640.0792084115552,
-        -88.87122068144991
+        -3614.7500243037653,
+        185.57391446606565
       ],
       "size": [
         270,
@@ -5474,8 +5277,8 @@ const minimaxBalancedSourceWorkflow = {
       "id": 78,
       "type": "LoadAudio",
       "pos": [
-        -641.7351314477843,
-        -323.63605819148347
+        -3616.4059473399943,
+        -49.190923043968034
       ],
       "size": [
         270,
@@ -5515,8 +5318,8 @@ const minimaxBalancedSourceWorkflow = {
       "id": 79,
       "type": "LoadAudio",
       "pos": [
-        -643.324673549691,
-        -546.3449929277576
+        -3617.995489441901,
+        -271.8998577802422
       ],
       "size": [
         270,
@@ -6001,22 +5804,6 @@ const minimaxBalancedSourceWorkflow = {
       8,
       0,
       "MODEL"
-    ],
-    [
-      121,
-      69,
-      0,
-      21,
-      0,
-      "IMAGE"
-    ],
-    [
-      40,
-      20,
-      1,
-      21,
-      1,
-      "AUDIO"
     ],
     [
       138,
@@ -6520,8 +6307,8 @@ const minimaxBalancedSourceWorkflow = {
       "id": 16,
       "title": "音频",
       "bounding": [
-        -673.5764840213093,
-        -644.4725074716725,
+        -3648.2472999135193,
+        -370.02737232415706,
         367.5338313704764,
         731.3039421485973
       ],
@@ -6532,8 +6319,8 @@ const minimaxBalancedSourceWorkflow = {
       "id": 13,
       "title": "2音频3",
       "bounding": [
-        -654.5595179967364,
-        -159.74975857678157,
+        -3629.2303338889465,
+        114.69537657073397,
         309.5526576707198,
         223.56283423214245
       ],
@@ -6544,8 +6331,8 @@ const minimaxBalancedSourceWorkflow = {
       "id": 14,
       "title": "2音频2",
       "bounding": [
-        -656.5846990438973,
-        -380.71951283377916,
+        -3631.2555149361074,
+        -106.27437768626373,
         304.60221511099076,
         201.2858427133615
       ],
@@ -6556,8 +6343,8 @@ const minimaxBalancedSourceWorkflow = {
       "id": 15,
       "title": "2音频1",
       "bounding": [
-        -659.172430381937,
-        -608.6648906976643,
+        -3633.843246274147,
+        -334.2197555501488,
         314.2780801140975,
         215.12457986896698
       ],
@@ -6577,10 +6364,10 @@ const minimaxBalancedSourceWorkflow = {
     "VHS_latentpreview": false,
     "workflow_title": "MiniMax H3 learned latent two-pass I2VA · upstream parity",
     "ds": {
-      "scale": 0.13310000000000094,
+      "scale": 0.5730855330116839,
       "offset": [
-        7273.477865442094,
-        4547.353812055402
+        4115.743418832739,
+        1741.6160835330138
       ]
     },
     "VHS_KeepIntermediate": true,

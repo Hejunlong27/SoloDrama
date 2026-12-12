@@ -1144,21 +1144,6 @@ const minimaxBalancedParsed = parseComfyJsonWithReport(JSON.stringify(minimaxBal
 
 const mossParsed = parseComfyJsonWithReport(JSON.stringify(mossSourceWorkflow));
 
-function normalizeMinimaxTaskTypes(workflow: Record<string, unknown>) {
-  const taskTypes = new Set(["auto", "T2VA", "I2VA", "FL2VA", "L2VA", "Ref2VA", "Hybrid"]);
-  for (const node of Object.values(workflow)) {
-    if (!node || typeof node !== "object" || Array.isArray(node)) continue;
-    const inputs = (node as Record<string, unknown>).inputs;
-    if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) continue;
-    const taskType = (inputs as Record<string, unknown>).task_type;
-    if (typeof taskType !== "string") continue;
-    const normalized = taskType.trim().split(/\s+/)[0];
-    if (taskTypes.has(normalized)) (inputs as Record<string, unknown>).task_type = normalized;
-  }
-}
-
-for (const parsed of [minimaxParsed, minimaxBalancedParsed]) normalizeMinimaxTaskTypes(parsed.workflow);
-
 function configureMinimaxBalancedReferences(workflow: Record<string, unknown>) {
   const imageIds = ["6", "35", "36", "37", "38", "39", "40", "41", "42"];
   for (const [index, imageId] of imageIds.entries()) {
@@ -1260,14 +1245,13 @@ const minimaxBalancedMapping = {
   prompt: ["28", "prompt"],
   images: [["6", "image"], ["35", "image"], ["36", "image"], ["37", "image"], ["38", "image"], ["39", "image"], ["40", "image"], ["41", "image"], ["42", "image"]],
   audios: [["79", "audio"], ["78", "audio"], ["77", "audio"]],
-  size: ["29", "megapixels"],
+  // ACT: 一采固定 0.5MP；不暴露 size/resolutionOptions，避免外部请求覆盖工作流内固定值。
   ratio: ["29", "aspect_ratio"],
   duration: ["27", "value"],
-  steps: ["8", "steps"],
+
   seed: ["11", "noise_seed"],
-  prefix: ["21", "filename_prefix"],
+  prefix: ["74", "filename_prefix"],
   durationOptions: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-  resolutionOptions: ["0.4MP", "0.5MP", "0.8MP", "1MP", "1.5MP", "2MP"],
   ratios: ["16:9", "9:16"],
   ratioValues: {
     "16:9": "16:9 (Widescreen)",
@@ -1275,7 +1259,7 @@ const minimaxBalancedMapping = {
   },
   configRules: [
     { type: "inputNumber", field: "seed", title: "固定 Seed", value: 19960422, props: { min: 0, max: 1125899906842624, step: 1 } },
-    { type: "inputNumber", field: "steps", title: "两段采样步数", value: 8, props: { min: 1, max: 50, step: 1 } },
+
   ],
 };
 
@@ -1339,7 +1323,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   {
     id: "48a45365-af1d-46d8-b0fd-98d35fdc3de0",
     name: "MiniMax H3 短剧视频（均衡版）",
-    description: "MiniMax H3 双采均衡版视频工作流，使用 Hybrid FL2VA/REF2VA、两段 Dual Clock 采样、Semantic Bridge、动作与运动修复 LoRA，以及 H3 Learned Latent Upscale。支持提示词、最多 9 张参考图、最多 3 路参考音频、0.4–2MP、16:9/9:16、3–15 秒、Seed 和采样步数。",
+    description: "MiniMax H3 双采均衡版视频工作流，一采固定 0.5MP，二采自动继承尺寸并经 H3 Learned Latent Upscale 与 Astra 放大直出交付分辨率视频；仅保留放大后的最终视频输出。支持提示词、最多 9 张参考图、最多 3 路参考音频、16:9/9:16、3–15 秒和 Seed。",
     category: "默认工作流",
     type: "video",
     format: "ui",
@@ -1364,8 +1348,8 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
       "VBVR_H3_attn_only.safetensors",
     ],
     sourceType: "local",
-    sourceRef: "用户提供：(Hybird均衡版)MiniMax H3双采生视频",
-    version: 3,
+    sourceRef: "用户提供：MiniMax H3双采生视频(均衡版)",
+    version: 7,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1373,7 +1357,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   {
     id: "f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081",
     name: "MiniMax H3 短剧视频（稳定版）",
-    description: "MiniMax H3 参考图生视频稳定版，使用用户提供的 MiniMax_H3_drama (2) 原版工作流：Hybrid FL2VA/REF2VA、H3 4 步加速 LoRA、Qwen3VL CLIP、视频 VAE 和音频 VAE。支持提示词、最多 6 张参考图、最多 3 路音频参考、比例、分辨率、3–15 秒时长、Seed、采样步数和输出前缀。",
+    description: "MiniMax H3 参考图生视频稳定版，使用 Hybrid FL2VA/REF2VA 底模与 H3 FL2V Turbo 4-step v1.2 LoRA，包含 Qwen3VL CLIP、视频 VAE 和音频 VAE。支持提示词、最多 6 张参考图、最多 3 路音频参考、比例、分辨率、3–15 秒时长、Seed、采样步数和输出前缀。",
     category: "默认工作流",
     type: "video",
     format: "ui",
@@ -1381,10 +1365,10 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     sourceWorkflow: JSON.stringify(minimaxSourceWorkflow, null, 2),
     mapping: JSON.stringify(minimaxMapping, null, 2),
     requiredNodes: nodeTypes(minimaxParsed.workflow),
-    requiredModels: ["minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors", "minimax_h3_turbo_4步加速_comfyui.safetensors"],
+    requiredModels: ["minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors", "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors"],
     sourceType: "local",
     sourceRef: "用户提供：MiniMax_H3_drama (2)",
-    version: 7,
+    version: 10,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
