@@ -6,7 +6,17 @@ import { z } from "zod";
 import conf from "@/utils/conf";
 import { createComfyHubSecret } from "./secret";
 import defaultComfyWorkflows from "./defaultWorkflows";
-const retiredDefaultWorkflowIds = new Set(["7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57"]);
+const retiredDefaultWorkflowIds = new Set([
+  "7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57",
+  "8f2b4d61-7c3a-4e9b-9a10-5f6d21b8c4e2",
+  "f2a8c1d4-7e6b-4a09-9c35-1d8f2b7e6a40",
+  "f10b79e7-2b9a-482f-8928-fa98d0a83baa",
+]);
+const retiredDefaultWorkflowVersions = new Map([
+  ["8f2b4d61-7c3a-4e9b-9a10-5f6d21b8c4e2", 3],
+  ["f2a8c1d4-7e6b-4a09-9c35-1d8f2b7e6a40", 2],
+  ["f10b79e7-2b9a-482f-8928-fa98d0a83baa", 1],
+]);
 
 const idSchema = z.uuid();
 const urlSchema = z.string().trim().min(1).max(4096).refine(value => {
@@ -265,7 +275,8 @@ export function createComfyHubStore() {
     let items = [...stored.items];
     for (const id of retiredDefaultWorkflowIds) {
       if (!seededDefaults.has(id)) continue;
-      items = items.filter(item => item.id !== id);
+      const retiredVersion = retiredDefaultWorkflowVersions.get(id);
+      items = items.filter(item => item.id !== id || retiredVersion !== undefined && item.version > retiredVersion);
       seededDefaults.delete(id);
     }
     for (const workflow of defaultComfyWorkflows) {

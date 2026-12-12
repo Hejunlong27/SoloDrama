@@ -1063,8 +1063,8 @@ const minimaxSourceWorkflow = {
       },
       "widgets_values": [
         "",
-        1216,
-        672,
+        1344,
+        768,
         124,
         "match"
       ],
@@ -2351,7 +2351,7 @@ const minimaxSourceWorkflow = {
         "disabled": false
       },
       "order": 13,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "图9",
@@ -2426,7 +2426,7 @@ const minimaxSourceWorkflow = {
         "disabled": false
       },
       "order": 14,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "图8",
@@ -2501,7 +2501,7 @@ const minimaxSourceWorkflow = {
         "disabled": false
       },
       "order": 15,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "图7",
@@ -2666,10 +2666,10 @@ const minimaxSourceWorkflow = {
         }
       },
       "widgets_values": [
-        8
+        15
       ],
       "widgets_values_named": {
-        "value": 8
+        "value": 15
       },
       "color": "#232",
       "bgcolor": "#353"
@@ -2899,11 +2899,11 @@ const minimaxSourceWorkflow = {
         }
       },
       "widgets_values": [
-        "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
+        "minimax_h3_turbo_4步加速_comfyui.safetensors",
         1.0000000000000002
       ],
       "widgets_values_named": {
-        "lora_name": "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
+        "lora_name": "minimax_h3_turbo_4步加速_comfyui.safetensors",
         "strength_model": 1.0000000000000002
       },
       "color": "#233",
@@ -3827,10 +3827,10 @@ const minimaxSourceWorkflow = {
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.45609977147955905,
+      "scale": 0.6677756754232237,
       "offset": [
-        3484.181003926829,
-        -4556.664249621836
+        2236.257296310132,
+        -4643.615377708651
       ]
     },
     "frontendVersion": "1.57.4",
@@ -3913,6 +3913,6 @@ const minimaxSourceWorkflow = {
   "seed_widgets": {
     "129": 0
   }
-}
+};
 
 export default minimaxSourceWorkflow;

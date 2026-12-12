@@ -1,10 +1,7 @@
 import { parseComfyJsonWithReport } from "@solodrama/providers/comfyWorkflow";
 import type { RuntimeComfyWorkflow } from "./store";
-import minimaxImageSourceWorkflow from "./defaultMiniMaxImageWorkflow";
 import minimaxSourceWorkflow from "./defaultMiniMaxVideoWorkflow";
-import minimaxSecondPassSourceWorkflow from "./defaultMiniMaxSecondPassWorkflow";
 import minimaxBalancedSourceWorkflow from "./defaultMiniMaxBalancedWorkflow";
-import minimaxCombatSourceWorkflow from "./defaultMiniMaxCombatWorkflow";
 import rtxVsrSourceWorkflow from "./defaultRtxVsrWorkflow";
 import seedvrSourceWorkflow from "./defaultSeedvrWorkflow";
 import upscaleWorkflows from "./defaultUpscaleWorkflows";
@@ -1143,10 +1140,7 @@ const qwenApiWorkflow: Record<string, unknown> = {
   }
 };
 const minimaxParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSourceWorkflow));
-const minimaxSecondPassParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSecondPassSourceWorkflow));
 const minimaxBalancedParsed = parseComfyJsonWithReport(JSON.stringify(minimaxBalancedSourceWorkflow));
-const minimaxCombatParsed = parseComfyJsonWithReport(JSON.stringify(minimaxCombatSourceWorkflow));
-const minimaxImageParsed = parseComfyJsonWithReport(JSON.stringify(minimaxImageSourceWorkflow));
 
 const mossParsed = parseComfyJsonWithReport(JSON.stringify(mossSourceWorkflow));
 
@@ -1163,7 +1157,7 @@ function normalizeMinimaxTaskTypes(workflow: Record<string, unknown>) {
   }
 }
 
-for (const parsed of [minimaxParsed, minimaxSecondPassParsed, minimaxBalancedParsed, minimaxCombatParsed]) normalizeMinimaxTaskTypes(parsed.workflow);
+for (const parsed of [minimaxParsed, minimaxBalancedParsed]) normalizeMinimaxTaskTypes(parsed.workflow);
 
 function configureMinimaxBalancedReferences(workflow: Record<string, unknown>) {
   const imageIds = ["6", "35", "36", "37", "38", "39", "40", "41", "42"];
@@ -1285,71 +1279,6 @@ const minimaxBalancedMapping = {
   ],
 };
 
-const minimaxImageMapping = {
-  prompt: ["38", "value"],
-  seed: ["63", "seed"],
-  prefix: ["57", "filename_prefix"],
-  size: ["32", "megapixels"],
-  ratio: ["32", "aspect_ratio"],
-  sizeOptions: ["16MP", "8MP", "4MP", "2MP", "1MP"],
-  ratios: ["1:1", "4:3", "3:4", "16:9", "9:16"],
-  ratioValues: {
-    "1:1": "1:1 (Square)",
-    "4:3": "4:3 (Standard)",
-    "3:4": "3:4 (Portrait Standard)",
-    "16:9": "16:9 (Widescreen)",
-    "9:16": "9:16 (Portrait Widescreen)",
-  },
-};
-
-const minimaxSecondPassMapping = {
-  prompt: ["138", "value"],
-  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"], ["291", "image"], ["290", "image"], ["289", "image"]],
-  audios: [["305", "audio"], ["306", "audio"], ["307", "audio"]],
-  width: ["136", "width"],
-  height: ["136", "height"],
-  duration: ["132", "value"],
-  ratio: ["115", "aspect_ratio"],
-  steps: ["124", "steps"],
-  seed: ["293", "seed"],
-  prefix: ["156", "filename_prefix"],
-  durationOptions: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-  resolutionOptions: ["0.8MP", "480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"],
-  ratios: ["16:9", "9:16"],
-  ratioValues: {
-    "16:9": "16:9 (Widescreen)",
-    "9:16": "9:16 (Portrait Widescreen)",
-  },
-  configRules: [
-    { type: "inputNumber", field: "seed", title: "固定 Seed", value: 652861069307469, props: { min: 0, max: 1125899906842624, step: 1 } },
-    { type: "inputNumber", field: "steps", title: "采样步数", value: 12, props: { min: 1, max: 100, step: 1 } },
-  ],
-};
-
-const minimaxCombatMapping = {
-  prompt: ["138", "value"],
-  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"], ["291", "image"], ["290", "image"], ["289", "image"]],
-  audios: [["305", "audio"], ["306", "audio"], ["307", "audio"]],
-  width: ["136", "width"],
-  height: ["136", "height"],
-  duration: ["132", "value"],
-  ratio: ["115", "aspect_ratio"],
-  steps: ["124", "steps"],
-  seed: ["293", "seed"],
-  prefix: ["156", "filename_prefix"],
-  durationOptions: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-  resolutionOptions: ["0.8MP", "480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"],
-  ratios: ["16:9", "9:16"],
-  ratioValues: {
-    "16:9": "16:9 (Widescreen)",
-    "9:16": "9:16 (Portrait Widescreen)",
-  },
-  configRules: [
-    { type: "inputNumber", field: "seed", title: "固定 Seed", value: 1092067616954390, props: { min: 0, max: 1125899906842624, step: 1 } },
-    { type: "inputNumber", field: "steps", title: "采样步数", value: 12, props: { min: 1, max: 100, step: 1 } },
-  ],
-};
-
 const { rtxVsrApiWorkflow, rtxVsrMapping } = rtxVsrSourceWorkflow;
 const { seedvrApiWorkflow, seedvrMapping: seedvrSourceMapping } = seedvrSourceWorkflow;
 const seedvrMapping = {
@@ -1369,25 +1298,6 @@ const seedvrMapping = {
 };
 
 const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
-  {
-    id: "8f2b4d61-7c3a-4e9b-9a10-5f6d21b8c4e2",
-    name: "MiniMax H3 Image 文生图（高质量 16MP）",
-    description: "MiniMax H3 Image 高质量文生图工作流，已删除独立 CLIP 提示词优化节点和无效 UI 辅助节点；使用当前镜像可用模型：minimax_h3_image_pruned_int8_convrot、qwen3vl_32b_minimax_h3_nvfp4_awq、minimax_h3_image_vae_fp16、KOOK-Minimax-H3-image-尘星。默认使用 ResolutionSelector 16MP；画布选项按 1/2/4/8/16MP 与 1:1、4:3、3:4、16:9、9:16 联动映射，使用 ComfyUI 核心 SaveImage 输出。",
-    category: "默认工作流",
-    type: "image",
-    format: "ui",
-    apiWorkflow: JSON.stringify(minimaxImageParsed.workflow, null, 2),
-    sourceWorkflow: JSON.stringify(minimaxImageSourceWorkflow, null, 2),
-    mapping: JSON.stringify(minimaxImageMapping, null, 2),
-    requiredNodes: nodeTypes(minimaxImageParsed.workflow),
-    requiredModels: [],
-    sourceType: "local",
-    sourceRef: "用户提供：Minimax+H3+Image+文生图高质量（Kook+尘星）",
-    version: 3,
-    versions: [],
-    createdAt: seededAt,
-    updatedAt: seededAt,
-  },
   {
     id: "91966584-48b2-4f01-9d9c-d94329ae8001",
     name: "Moss 文生图",
@@ -1463,7 +1373,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   {
     id: "f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081",
     name: "MiniMax H3 短剧视频（稳定版）",
-    description: "MiniMax H3 参考图生视频稳定版，含音频参考节点。使用 Hybrid FL2VA/REF2VA、FL2V Turbo LoRA、Qwen3VL CLIP、视频 VAE 和音频 VAE。支持提示词、最多 6 张参考图、最多 3 路音频参考、比例、分辨率、3–15 秒时长、Seed、采样步数和输出前缀。",
+    description: "MiniMax H3 参考图生视频稳定版，使用用户提供的 MiniMax_H3_drama (2) 原版工作流：Hybrid FL2VA/REF2VA、H3 4 步加速 LoRA、Qwen3VL CLIP、视频 VAE 和音频 VAE。支持提示词、最多 6 张参考图、最多 3 路音频参考、比例、分辨率、3–15 秒时长、Seed、采样步数和输出前缀。",
     category: "默认工作流",
     type: "video",
     format: "ui",
@@ -1471,10 +1381,10 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     sourceWorkflow: JSON.stringify(minimaxSourceWorkflow, null, 2),
     mapping: JSON.stringify(minimaxMapping, null, 2),
     requiredNodes: nodeTypes(minimaxParsed.workflow),
-    requiredModels: ["minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors", "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors"],
+    requiredModels: ["minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors", "minimax_h3_turbo_4步加速_comfyui.safetensors"],
     sourceType: "local",
-    sourceRef: "用户提供：MiniMax_H3_drama (1)",
-    version: 6,
+    sourceRef: "用户提供：MiniMax_H3_drama (2)",
+    version: 7,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1512,68 +1422,6 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     sourceType: "local",
     sourceRef: "用户提供：SeedVR高清放大.json",
     version: 5,
-    versions: [],
-    createdAt: seededAt,
-    updatedAt: seededAt,
-  },
-  {
-    id: "f2a8c1d4-7e6b-4a09-9c35-1d8f2b7e6a40",
-    name: "MiniMax H3 短剧视频（二采）",
-    description: "MiniMax H3 二采短剧视频工作流，支持最多 9 张参考图、最多 3 路音频参考、提示词、比例、分辨率、3–15 秒时长和固定 Seed；通过 SelfLift H3 Sampler 完成二次采样与高分辨率放大，包含动作、战斗和运动修复 LoRA。",
-    category: "默认工作流",
-    type: "video",
-    format: "ui",
-    apiWorkflow: JSON.stringify(minimaxSecondPassParsed.workflow, null, 2),
-    sourceWorkflow: JSON.stringify(minimaxSecondPassSourceWorkflow, null, 2),
-    mapping: JSON.stringify(minimaxSecondPassMapping, null, 2),
-    requiredNodes: nodeTypes(minimaxSecondPassParsed.workflow),
-    requiredModels: [
-      "minimax_h3_ref2va_int8_convrot.safetensors",
-      "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "minimax_h3_video_vae_fp16.safetensors",
-      "minimax_h3_audio_vae_fp32.safetensors",
-      "minimax_h3_turbo_4步加速_comfyui.safetensors",
-      "H3_Combat_V2.safetensors",
-      "H3_Fight_Flow_V1.safetensors",
-      "Motion_Repair_V2.safetensors",
-      "motion_speed_slider_mmh3_v1.1.safetensors",
-      "h3_upscaler_lms_v0.1.safetensors",
-      "taeh3.safetensors",
-    ],
-    sourceType: "local",
-    sourceRef: "用户提供：【MiniMax H3】短剧工作流（二采）",
-    version: 2,
-    versions: [],
-    createdAt: seededAt,
-    updatedAt: seededAt,
-  },
-  {
-    id: "f10b79e7-2b9a-482f-8928-fa98d0a83baa",
-    name: "MiniMax H3 短剧视频（二采武戏）",
-    description: "MiniMax H3 二采武戏专用工作流，支持最多 9 张参考图、3 路音频参考、提示词、比例、分辨率、3–15 秒时长、Seed 和采样步数；使用 SelfLift H3 二采、H3 Combat、Fight Flow、Motion Repair 与运动速度 LoRA。",
-    category: "默认工作流",
-    type: "video",
-    format: "ui",
-    apiWorkflow: JSON.stringify(minimaxCombatParsed.workflow, null, 2),
-    sourceWorkflow: JSON.stringify(minimaxCombatSourceWorkflow, null, 2),
-    mapping: JSON.stringify(minimaxCombatMapping, null, 2),
-    requiredNodes: nodeTypes(minimaxCombatParsed.workflow),
-    requiredModels: [
-      "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
-      "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "minimax_h3_video_vae_fp16.safetensors",
-      "minimax_h3_audio_vae_fp32.safetensors",
-      "minimax_h3_turbo_4步加速_comfyui.safetensors",
-      "H3_Combat_V2.safetensors",
-      "H3_Fight_Flow_V1.safetensors",
-      "Motion_Repair_V2.safetensors",
-      "motion_speed_slider_mmh3_v1.1.safetensors",
-      "h3_upscaler_lms_v0.1.safetensors",
-      "taeh3.safetensors",
-    ],
-    sourceType: "local",
-    sourceRef: "用户提供：【MiniMax H3】短剧工作流（二采武戏）",
-    version: 1,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
