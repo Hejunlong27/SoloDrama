@@ -8,7 +8,7 @@ import { normalizeNodeMenu, type StoredNodeMenuItem } from "@solodrama/server/no
 import { nodeToolPermissionsSchema } from "@solodrama/tool-canvas/runtime";
 import type { ReasoningEfforts, ThinkingLevel } from "@solodrama/server/modelReasoning";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
-import { defaultEnabledStyleKeys, migrateEnabledStyleKeys, normalizeEnabledStyleKeys, presetStyleRevision, writeEnabledStyleKeys } from "@solodrama/node-shared/styleLibrary";
+import { defaultEnabledStyleKeys, migrateEnabledStyleKeys, normalizeCustomStyles, normalizeEnabledStyleKeys, presetStyleRevision, registerCustomStyles, writeEnabledStyleKeys } from "@solodrama/node-shared/styleLibrary";
 import "element-plus/es/components/message/style/css";
 
 export const settings = ref<Record<string, unknown>>({});
@@ -79,6 +79,7 @@ export const generalSettings = computed(() => {
   return {
     nodeMenu: normalizeNodeMenu(general.nodeMenu),
     agentNotificationsEnabled: general.agentNotificationsEnabled !== false,
+    customStyles: normalizeCustomStyles(general.customStyles),
     enabledStyleKeys: normalizeEnabledStyleKeys(general.enabledStyleKeys ?? defaultEnabledStyleKeys),
     canvasCompositingEnabled: general.canvasCompositingEnabled === true,
     canvasEdgeAnimationEnabled: general.canvasEdgeAnimationEnabled !== false,
@@ -96,6 +97,7 @@ export const generalSettings = computed(() => {
 
 export function updateGeneralSettings(patch: Omit<Partial<typeof generalSettings.value>, "nodeMenu"> & { nodeMenu?: StoredNodeMenuItem[] }) {
   const current = settings.value.general;
+  if (Object.hasOwn(patch, "customStyles")) registerCustomStyles(patch.customStyles);
   settings.value = { ...settings.value, general: { ...(current && typeof current === "object" && !Array.isArray(current) ? current : {}), ...patch } };
 }
 
@@ -134,11 +136,13 @@ export async function loadSettings() {
   }
   const general = data.data.general && typeof data.data.general === "object" && !Array.isArray(data.data.general)
     ? data.data.general as Record<string, unknown> : {};
+  const customStyles = normalizeCustomStyles(general.customStyles);
+  registerCustomStyles(customStyles);
   const styleRevision = Number(general.styleLibraryRevision) || 0;
   const enabledStyleKeys = migrateEnabledStyleKeys(general.enabledStyleKeys ?? defaultEnabledStyleKeys, styleRevision);
   settings.value = {
     ...data.data,
-    general: { ...general, enabledStyleKeys, styleLibraryRevision: presetStyleRevision },
+    general: { ...general, customStyles, enabledStyleKeys, styleLibraryRevision: presetStyleRevision },
   };
   writeEnabledStyleKeys(enabledStyleKeys);
   settingsRevision = headers["x-solodrama-settings-revision"] === undefined ? undefined : Number(headers["x-solodrama-settings-revision"]);

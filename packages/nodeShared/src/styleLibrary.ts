@@ -4609,13 +4609,17 @@ export const styleLibrary: StyleLibraryItem[] = [
   }
 ];
 
-export const styleGroups = [
+export type StyleGroup = { key: StyleLibraryItem["groupKey"]; label: string; styles: StyleLibraryItem[] };
+
+export const styleGroups: StyleGroup[] = [
   { key: "realistic", label: "真人", styles: styleLibrary.filter(item => item.groupKey === "realistic") },
   { key: "3d-special", label: "3D", styles: styleLibrary.filter(item => item.groupKey === "3d-special") },
   { key: "2d", label: "2D", styles: styleLibrary.filter(item => item.groupKey === "2d") },
-] as const;
+  { key: "custom", label: "自定义", styles: styleLibrary.filter(item => item.groupKey === "custom") },
+];
 
 export const styleByKey = new Map(styleLibrary.map(item => [item.key, item]));
+const builtinStyleLibrary = [...styleLibrary];
 
 export const featuredStyleKeys = [
   "cinematic",
@@ -4637,6 +4641,63 @@ export const presetStyleRevision = 2;
 export const presetAddedStyleKeys = ["3d-guochao", "3d-semi-realistic", "otome-game-3d", "jrpg-fantasy-cg"] as const;
 export const stylePreferenceStorageKey = "solodrama.enabledStyleKeys";
 export const stylePreferenceEvent = "solodrama:style-library-changed";
+
+export type CustomStyleDefinition = {
+  key: string;
+  nameZh: string;
+  nameEn?: string;
+  promptZh: string;
+  promptEn?: string;
+};
+
+function customStyleKey(value: unknown, name: string, index: number) {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (/^custom-[a-z0-9-]+$/.test(raw)) return raw;
+  const slug = name.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  return `custom-${slug || "style"}-${index + 1}`;
+}
+
+export function createCustomStyleKey(name: string) {
+  return customStyleKey("", name, Date.now()).replace(/-\d+$/, `-${Date.now().toString(36)}`);
+}
+
+export function normalizeCustomStyles(value: unknown): CustomStyleDefinition[] {
+  if (!Array.isArray(value)) return [];
+  const result: CustomStyleDefinition[] = [];
+  const keys = new Set<string>();
+  for (const [index, item] of value.entries()) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    const nameZh = typeof record.nameZh === "string" ? record.nameZh.trim().slice(0, 120) : "";
+    const promptZh = typeof record.promptZh === "string" ? record.promptZh.trim().slice(0, 10000) : "";
+    if (!nameZh || !promptZh) continue;
+    let key = customStyleKey(record.key, nameZh, index);
+    while (keys.has(key)) key = `${key}-${index + 1}`;
+    keys.add(key);
+    result.push({
+      key,
+      nameZh,
+      ...(typeof record.nameEn === "string" && record.nameEn.trim() ? { nameEn: record.nameEn.trim().slice(0, 120) } : {}),
+      promptZh,
+      ...(typeof record.promptEn === "string" && record.promptEn.trim() ? { promptEn: record.promptEn.trim().slice(0, 10000) } : {}),
+    });
+  }
+  return result;
+}
+
+export function registerCustomStyles(value: unknown) {
+  const custom = normalizeCustomStyles(value);
+  const customItems: StyleLibraryItem[] = custom.map((item, index) => ({
+    number: 10000 + index, title: item.nameZh, groupKey: "custom", groupLabel: "自定义", key: item.key,
+    id: 10000 + index, sortOrder: 10000 + index, nameZh: item.nameZh, nameEn: item.nameEn || item.nameZh,
+    nameJa: item.nameZh, nameKo: item.nameZh, promptZh: item.promptZh, promptEn: item.promptEn || item.promptZh,
+  }));
+  styleLibrary.splice(0, styleLibrary.length, ...builtinStyleLibrary, ...customItems);
+  styleByKey.clear();
+  for (const item of styleLibrary) styleByKey.set(item.key, item);
+  for (const group of styleGroups) group.styles.splice(0, group.styles.length, ...styleLibrary.filter(item => item.groupKey === group.key));
+  return custom;
+}
 
 export function normalizeEnabledStyleKeys(value: unknown) {
   const keys = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && styleByKey.has(item)) : [];
