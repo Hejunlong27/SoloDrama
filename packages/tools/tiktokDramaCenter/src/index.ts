@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { dirname, isAbsolute, relative } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import { z } from "zod";
 import type { ToolDefinition, ToolPlugin, ToolContext } from "@solodrama/tools-scaffold/runtime";
@@ -14,7 +14,7 @@ import { recordDramaCompletion } from "./ledger";
 import { filterGenerationModels, normalizeWorkflowKey } from "./workflowKeys";
 
 const configSchema = z.strictObject({
-  defaultOutputDirectory: z.string().trim().min(1).max(4096).default("tiktokDramaCenter"),
+  defaultOutputDirectory: z.string().trim().min(1).max(4096).default("shortDramaPipeline"),
   defaultDramaCount: z.number().int().min(1).max(100).default(30),
   defaultEpisodesPerDrama: z.number().int().min(1).max(100).default(60),
   defaultEpisodeSeconds: z.number().int().min(60).max(90).default(60),
@@ -29,6 +29,10 @@ const configSchema = z.strictObject({
 
 const startSchema = z.strictObject({
   themeId: z.string().trim().min(1).max(128).optional(),
+  scriptText: z.string().trim().min(1).max(2000000).optional(),
+  scriptPath: z.string().trim().min(1).max(4096).optional(),
+  sourceDirectory: z.string().trim().min(1).max(4096).optional(),
+  creativeSkillVersion: z.string().trim().min(1).max(64).default("1.1.1.8"),
   language: languageSchema.optional(),
   styleKey: z.string().trim().max(128).optional(),
   stylePrompt: z.string().max(10000).optional(),
@@ -116,18 +120,31 @@ async function modelListText(context: ToolContext) {
     .slice(0, 40).map(item => `${item.type}｜${item.providerLabel} / ${item.label}｜${item.providerId}::${item.modelId}`).join("\n").slice(0, 3200);
 }
 
+async function normalizeSourcePath(context: ToolContext, value: string) {
+  const input = value.trim();
+  if (!input) return "";
+  const absolute = isAbsolute(input) ? input : await context.resolvePath(input, true);
+  const path = relative(context.cwd, absolute).replaceAll("\\", "/");
+  if (!path || path === ".." || path.startsWith("../") || isAbsolute(path)) throw new Error("剧本来源必须位于当前工作区内");
+  return path;
+}
+
 async function resolveStartConfig(context: ToolContext, request: z.infer<typeof startSchema>, toolCallId: string, signal?: AbortSignal) {
   const defaults = configSchema.parse(context.config);
   const models = await modelListText(context);
-  const needsQuestion = !request.themeId || !request.language;
+  const hasInitialSource = Boolean(request.scriptText?.trim() || request.scriptPath || request.sourceDirectory);
+  const needsQuestion = !request.language || (!request.themeId && !hasInitialSource);
   let values: Record<string, string | number | boolean | string[]> = {};
   if (needsQuestion) {
-    if (!context.question) throw new Error("当前宿主不支持启动提问，请直接传入 themeId、language 和三个工作流模型");
+    if (!context.question) throw new Error("当前宿主不支持启动提问，请直接传入 scriptText/scriptPath/sourceDirectory（或 themeId）、language 和三个工作流模型");
     const answer = await context.question.ask(toolCallId, {
-      title: "启动 TikTok Drama Center",
-      question: `请选择题材和语言。未单独指定时，文生图使用 Moss 文生图，图像编辑使用 Qwen Image 2.1 Turbo，视频使用 MiniMax H3 多参考图工作流。未指定画风时，英语默认“美式复古好莱坞”、西语默认“拉美魔幻现实”、中文默认“短剧风格”。\n\n题材编号：\n${themeListText()}\n\n当前可用模型：\n${models || "无"}\n\n每部默认 ${defaults.defaultEpisodesPerDrama} 集 × ${defaults.defaultEpisodeSeconds} 秒，整条流水线只生产用户指定的一种语言。`,
+      title: "启动短剧流水线",
+      question: `当前创作引擎默认为 v1.1.1.8 长篇短剧制作技能（v118workflow）。如果已经有剧本，可以直接填写剧本路径、剧本文件夹或粘贴剧本正文，不需要再选题材；没有剧本时才选择题材。未单独指定时，文生图使用 Moss 文生图，图像编辑使用 Qwen Image 2.1 Turbo，视频使用 MiniMax H3 多参考图工作流。\n\n题材编号（仅在无剧本时使用）：\n${themeListText()}\n\n当前可用模型：\n${models || "无"}\n\n每部默认 ${defaults.defaultEpisodesPerDrama} 集 × ${defaults.defaultEpisodeSeconds} 秒，整条流水线只生产用户指定的一种语言。`,
       fields: [
-        { field: "themeId", title: "题材编号或名称", type: "input", required: true },
+        { field: "scriptPath", title: "剧本文件路径（有剧本可填）", type: "input" },
+        { field: "sourceDirectory", title: "剧本所在文件夹（可选）", type: "input" },
+        { field: "scriptText", title: "直接粘贴剧本正文（可选）", type: "textarea" },
+        { field: "themeId", title: "题材编号或名称（无剧本时填写）", type: "input" },
         { field: "language", title: "语言", type: "radio", options: ["英语", "西语", "中文"], required: true },
         { field: "styleKey", title: "画风（画风库 key 或名称，留空按语言默认）", type: "input" },
         { field: "dramaCount", title: "总剧数", type: "inputNumber", placeholder: String(defaults.defaultDramaCount) },
@@ -142,9 +159,24 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
     if (answer.skipped) throw new Error("用户跳过了流水线启动配置，未创建批次");
     values = answer.values ?? {};
   }
+  const scriptText = String(request.scriptText ?? values.scriptText ?? "").trim();
+  const scriptPath = await normalizeSourcePath(context, String(request.scriptPath ?? values.scriptPath ?? ""));
+  const sourceDirectory = await normalizeSourcePath(context, String(request.sourceDirectory ?? values.sourceDirectory ?? ""));
+  const hasSource = Boolean(scriptText || scriptPath || sourceDirectory);
+  if (scriptPath) {
+    const absolute = await context.resolvePath(scriptPath, true);
+    const info = await context.files.stat(absolute, true);
+    if (!info.isFile()) throw new Error(`剧本路径不是文件：${scriptPath}`);
+  }
+  if (sourceDirectory) {
+    const absolute = await context.resolvePath(sourceDirectory, true);
+    const info = await context.files.stat(absolute, true);
+    if (!info.isDirectory()) throw new Error(`剧本来源不是文件夹：${sourceDirectory}`);
+  }
   const themeInput = String(request.themeId ?? values.themeId ?? "").trim();
-  const theme = resolveTheme(themeInput);
-  if (!theme) throw new Error(`无法识别题材：${themeInput || "未选择"}`);
+  const theme = themeInput ? resolveTheme(themeInput) : undefined;
+  if (themeInput && !theme) throw new Error(`无法识别题材：${themeInput}`);
+  if (!theme && !hasSource) throw new Error("请提供剧本、剧本文件夹或选择一个题材");
   const language = request.language ?? languageFromText(values.language);
   if (!language) throw new Error("必须选择英语、西语或中文其中一种语言");
   const textToImageModel = normalizeWorkflowKey(String(request.textToImageModel ?? defaultWorkflowKeys.textToImageModel));
@@ -164,7 +196,12 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
   };
   const outputDirectory = String(request.outputDirectory ?? values.outputDirectory ?? defaults.defaultOutputDirectory).trim();
   return batchConfigSchema.parse({
-    themeId: theme.id,
+    themeId: theme?.id ?? "scriptAdaptation",
+    creativeSkill: "v118workflow",
+    creativeSkillVersion: request.creativeSkillVersion,
+    ...(scriptText ? { scriptText } : {}),
+    ...(scriptPath ? { scriptPath } : {}),
+    ...(sourceDirectory ? { sourceDirectory } : {}),
     language,
     dramaCount: request.dramaCount ?? toNumber(values.dramaCount, defaults.defaultDramaCount),
     episodesPerDrama: request.episodesPerDrama ?? toNumber(values.episodesPerDrama, defaults.defaultEpisodesPerDrama),
@@ -333,6 +370,11 @@ function batchSummary(state: Awaited<ReturnType<typeof requireBatchState>>) {
     status: state.status,
     language: state.config.language,
     themeId: state.config.themeId,
+    creativeSkill: state.config.creativeSkill ?? "legacyTheme",
+    creativeSkillVersion: state.config.creativeSkillVersion ?? "legacy",
+    source: state.config.scriptPath ? "scriptPath" : state.config.sourceDirectory ? "sourceDirectory" : state.config.scriptText ? "scriptText" : state.config.themeId === "scriptAdaptation" ? "script" : "theme",
+    scriptPath: state.config.scriptPath,
+    sourceDirectory: state.config.sourceDirectory,
     dramaCount: state.config.dramaCount,
     episodesPerDrama: state.config.episodesPerDrama,
     episodeSeconds: state.config.episodeSeconds,
@@ -350,6 +392,25 @@ function batchSummary(state: Awaited<ReturnType<typeof requireBatchState>>) {
     currentIndex: state.currentIndex,
     dramas: state.dramas.map(item => ({ index: item.index, title: item.title, status: item.status, directory: item.directory, error: item.error })),
   };
+}
+
+const creativeSkillSchema = z.strictObject({
+  path: z.string().trim().min(1).max(4096).default("SKILL.md"),
+});
+
+async function startDramaBatch(context: ToolContext, toolCallId: string, params: unknown, signal?: AbortSignal) {
+  const request = startSchema.parse(params);
+  const existing = await loadBatchState(context);
+  if (existing && !request.replaceExisting) throw new Error(`已存在批次 ${existing.id}，请继续现有批次或明确设置 replaceExisting=true`);
+  const config = await resolveStartConfig(context, request, toolCallId, signal);
+  if (config.signedRightsPath) {
+    const absolute = await context.resolvePath(config.signedRightsPath, true);
+    await context.files.access(absolute, true);
+  }
+  const state = createBatchState(config);
+  state.status = "running";
+  await saveBatchState(context, state);
+  return { content: [{ type: "text" as const, text: JSON.stringify(batchSummary(state), null, 2) }], details: batchSummary(state) };
 }
 
 const plugin: ToolPlugin = {
@@ -377,31 +438,45 @@ const plugin: ToolPlugin = {
         return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: { models: result } };
       },
     }, {
+      name: "startShortDramaPipeline",
+      label: "启动短剧流水线",
+      description: "启动短剧流水线。可直接传入剧本正文、剧本文件路径或剧本文件夹；有剧本时不要求选题材。创作阶段默认调用 v1.1.1.8 长篇短剧制作技能（v118workflow），本工具负责批次、生产、断点、工作台同步和发行。旧名称 startTikTokDramaBatch 继续兼容。",
+      promptSnippet: "用户在画布 Agent 中给出剧本、剧本路径或剧本文件夹时，直接使用本工具启动；随后调用 getShortDramaCreationSkill 读取 v118workflow，并按技能完成计划。",
+      parameters: z.toJSONSchema(startSchema, { io: "input", target: "draft-07" }),
+      executionMode: "sequential",
+      async execute(id, params, signal) {
+        return startDramaBatch(context, id, params, signal);
+      },
+    }, {
       name: "startTikTokDramaBatch",
       label: "启动短剧流水线",
-      description: "询问或接收题材、语言、画风、剧数、输出目录和文生图/图像编辑/视频三条 ComfyUI 工作流，创建持续生产批次。支持英语、西语、中文单语言线，视频固定使用 2K 角色/场景/道具多参考图。",
+      description: "兼容旧名称的短剧流水线启动入口。新调用优先使用 startShortDramaPipeline；参数和批次状态与新版一致。",
       promptSnippet: "启动前一次性确认全部配置；启动后不再逐部询问，按顺序持续生产直到完成。",
       parameters: z.toJSONSchema(startSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
       async execute(id, params, signal) {
-        const request = startSchema.parse(params);
-        const existing = await loadBatchState(context);
-        if (existing && !request.replaceExisting) throw new Error(`已存在批次 ${existing.id}，请继续现有批次或明确设置 replaceExisting=true`);
-        const config = await resolveStartConfig(context, request, id, signal);
-        if (config.signedRightsPath) {
-          const absolute = await context.resolvePath(config.signedRightsPath, true);
-          await context.files.access(absolute, true);
-        }
-        const state = createBatchState(config);
-        state.status = "running";
-        await saveBatchState(context, state);
-        return { content: [{ type: "text", text: JSON.stringify(batchSummary(state), null, 2) }], details: batchSummary(state) };
+        return startDramaBatch(context, id, params, signal);
+      },
+    }, {
+      name: "getShortDramaCreationSkill",
+      label: "读取长篇短剧创作技能",
+      description: "读取默认 v1.1.1.8 长篇短剧制作技能 v118workflow 的 SKILL.md 或指定资料。短剧流水线的创作、剧本、资产、导演、分镜和视频提示词阶段必须先读取该技能，插件只承担批次和执行编排。",
+      promptSnippet: "创作前先读取 SKILL.md；按技能要求再读取 references。不要把插件题材摘要当成完整创作技能。",
+      parameters: z.toJSONSchema(creativeSkillSchema, { io: "input", target: "draft-07" }),
+      executionMode: "sequential",
+      async execute(_id, params, signal) {
+        if (!context.skills) throw new Error("当前宿主未提供技能读取能力，请启用 skillOperator 或恢复工作区技能");
+        const request = creativeSkillSchema.parse(params);
+        const result = await context.skills.read({ name: "v118workflow", path: request.path }, signal);
+        const version = result.path.endsWith("SKILL.md") ? result.content.match(/^\s*version:\s*["']?([^"'\r\n]+)/m)?.[1]?.trim() ?? "unknown" : "1.1.1.8";
+        const value = { defaultSkill: "长篇短剧制作技能", version, skill: result };
+        return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }], details: value };
       },
     }, {
       name: "getTikTokDramaThemeSkill",
-      label: "读取题材 Skill",
-      description: "读取指定题材内置完整 Skill，并应用当前版本的 60-90 秒、H3 九宫格分镜、多参考图、画风库和强钩子统一规则。",
-      promptSnippet: "每部剧开始前读取一次题材 Skill；不要用摘要替代正文。MiniMax H3 视频默认使用 3×3 九宫格分镜切分后的多参考图；其他模型按实际能力使用参考图。",
+      label: "读取题材 Skill（旧版兼容）",
+      description: "旧版题材 Skill 兼容入口。新流程请使用 getShortDramaCreationSkill 读取 v118workflow；只有用户明确要求使用内置题材 Skill 时才调用本工具。",
+      promptSnippet: "旧版兼容入口，默认不调用。新创作流程使用 getShortDramaCreationSkill。",
       parameters: z.toJSONSchema(z.strictObject({ themeId: z.string().trim().min(1).max(128), language: languageSchema, styleKey: z.string().trim().max(128).optional(), stylePrompt: z.string().max(10000).optional(), episodesPerDrama: z.number().int().min(1).max(100).default(defaults.defaultEpisodesPerDrama), episodeSeconds: z.number().int().min(60).max(90).default(defaults.defaultEpisodeSeconds) }), { io: "input", target: "draft-07" }),
       async execute(_id, params) {
         const request = z.strictObject({ themeId: z.string().trim().min(1).max(128), language: languageSchema, styleKey: z.string().trim().max(128).optional(), stylePrompt: z.string().max(10000).optional(), episodesPerDrama: z.number().int().min(1).max(100).default(defaults.defaultEpisodesPerDrama), episodeSeconds: z.number().int().min(60).max(90).default(defaults.defaultEpisodeSeconds) }).parse(params);

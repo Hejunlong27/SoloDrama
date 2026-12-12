@@ -13,6 +13,11 @@ export const videoModeSchema = z.enum(["firstFrame", "firstLastFrame", "imageRef
 
 export const batchConfigSchema = z.strictObject({
   themeId: z.string().trim().min(1).max(128),
+  creativeSkill: z.enum(["v118workflow", "legacyTheme"]).optional(),
+  creativeSkillVersion: z.string().trim().min(1).max(64).optional(),
+  scriptText: z.string().max(2000000).optional(),
+  scriptPath: relativePath.optional(),
+  sourceDirectory: relativePath.optional(),
   language: languageSchema.describe("en 为英语，es 为拉美西语，zh 为中文"),
   dramaCount: z.number().int().min(1).max(100).default(30),
   episodesPerDrama: z.number().int().min(1).max(100).default(60),

@@ -1,10 +1,10 @@
-# TikTok Drama Center
+# 短剧流水线
 
-面向英语、拉美西语或中文的单语言短剧持续生产流水线。插件内置 21 个题材 Skill，启动时确认题材、语言和项目画风；默认使用 Moss 文生图、Qwen 图像编辑与 MiniMax H3 多参考图视频工作流，之后按剧逐部生成并写入发行目录。
+面向英语、拉美西语或中文的单语言短剧持续生产流水线。创作阶段默认调用 v1.1.1.8 长篇短剧制作技能（`v118workflow`），插件负责批次、计划落盘、ComfyUI 媒体任务、断点恢复、工作台/画布同步、字幕和发行。旧工具名 `startTikTokDramaBatch` 继续兼容。
 
 ## 启动
 
-1. 调用 `startTikTokDramaBatch`，确认题材、英语/西语/中文、画风、总剧数、每部集数、输出目录和并行数。MiniMax H3 视频默认使用 3×3 九宫格分镜切分后的多参考图。
+1. 调用 `startShortDramaPipeline`，可以直接传入 `scriptText`、`scriptPath` 或 `sourceDirectory`；有剧本时不需要选题材。没有剧本时才选择题材。随后确认英语/西语/中文、画风、总剧数、每部集数、输出目录和并行数。
 2. 未明确指定工作流时，自动使用以下全局默认工作流：
    - 文生图：`Moss 文生图`（`solodramaComfyHub::91966584-48b2-4f01-9d9c-d94329ae8001`）
    - 图像编辑：`Qwen Image 2.1 Turbo 图生图（4 图）`（`solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002`）
@@ -13,8 +13,8 @@
 
 ## 单部生产
 
-1. 调用 `getTikTokDramaThemeSkill` 读取所选题材的完整 Skill。
-2. Agent 按 Skill 生成整部结构化制作计划。Skill 统一为每集 60-90 秒，并有强开头钩子和结尾悬念规则。
+1. 调用 `getShortDramaCreationSkill` 读取 v1.1.1.8 `v118workflow` 的 `SKILL.md`，再按技能引用读取当前阶段资料。
+2. Agent 按 `v118workflow` 生成整部结构化制作计划；插件题材 Skill 仅作为旧版兼容入口，不作为默认创作引擎。
 3. 先调用 `saveTikTokDramaPlan` 写入元数据、角色、场景、道具和第 1-10 集，再用 `saveTikTokDramaEpisodes` 按每批最多 10 集补齐剩余剧集。禁止用一个超长模型输出生成全部 60 集；计划未满 60 集时 `runTikTokDramaProduction` 会拒绝启动。单镜头不超过 6 秒、平均 2-3 秒；新视频任务按 8-12 秒自动拼接相邻镜头；历史已完成的分组继续复用，不重新生成。镜头机位按整集节奏轮换，强钩子只用于每集开头，悬念只用于每集结尾。
 4. 调用 `runTikTokDramaProduction` 生成角色四视图、场景和道具参考资产。每个角色只生成一张标准四视图，不再生成定妆照或独立基础图。统一流程为：Moss 文生图 → SeedVR2 2K 高清放大；参考图生成链不使用图像编辑模型，放大完成后才允许进入视频生成。视频任务图片参考合计不超过 9 张，分镜格、角色、场景和道具共同计入；H3 默认使用真真图片 G v2.6 低价版、1K 生成的 3×3 九宫格分镜。每集按“片段拼接 → NVIDIA RTX VSR 放大到 1080p → 字幕烧录”生成发行母版，并继续制作剧壳封面和版权资料。
 5. 整部剧目录生成后，必须通过镜像内置 `bdpan` 将整个剧目录上传到 `SOLODRAMA_BAIDU_REMOTE_ROOT/<MMDD+剧序号-剧名>`；上传内容包含创作记录、资产、提示词、成片和发行资料。上传失败不会标记为 `delivered`。
@@ -22,7 +22,7 @@
 
 ## 工作台与画布
 
-工作台是正式制作数据源，画布是工作台实体的索引，不是第二套制作数据。
+工作台是正式制作数据源，画布是工作台实体的索引，不是第二套制作数据。画布 Agent 可以直接用“用这个剧本启动短剧流水线”触发本插件。
 
 1. 工作台 Agent 发起创作，结构化计划先通过 `syncTikTokDramaWorkbench` 同步到 `.solodrama/production.json`。
 2. 同步内容包含简介、世界观、角色、场景、道具、60 集剧本、分场、分镜、H3 视频提示词和分组视频 Take。
@@ -96,4 +96,4 @@
 - `resetTikTokDramaMediaProgress` 必须明确指定 `episodeNumbers`；生产报错时禁止自动重置、拆分镜头、修改分组或清理任务。
 - 签章文件只做复制和登记，不核验真实性、不伪造签章。
 - AI 生成过程材料使用真实提示词与真实生成结果合成，不伪造应用界面。
-- 题材 Skill 基于 `ai-manju-skills-main`（MIT License，Copyright (c) 2026 zhanghao123vip）改编集成。
+- 默认创作技能为 `v118workflow` 长篇短剧制作技能；旧题材 Skill 继续保留用于兼容已有批次。

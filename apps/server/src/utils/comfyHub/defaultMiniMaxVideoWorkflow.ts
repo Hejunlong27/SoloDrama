@@ -1063,8 +1063,8 @@ const minimaxSourceWorkflow = {
       },
       "widgets_values": [
         "",
-        1344,
-        768,
+        1216,
+        672,
         124,
         "match"
       ],
@@ -2823,12 +2823,12 @@ const minimaxSourceWorkflow = {
       },
       "widgets_values": [
         "16:9 (Widescreen)",
-        1,
+        0.8,
         32
       ],
       "widgets_values_named": {
         "aspect_ratio": "16:9 (Widescreen)",
-        "megapixels": 1,
+        "megapixels": 0.8,
         "multiple": 32
       },
       "color": "#232",

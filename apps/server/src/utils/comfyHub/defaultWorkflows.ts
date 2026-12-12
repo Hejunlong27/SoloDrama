@@ -1258,6 +1258,7 @@ const minimaxMapping = {
   configRules: [
     { type: "inputNumber", field: "seed", title: "固定 Seed", value: 430302128465101, props: { min: 0, max: 1125899906842624, step: 1 } },
     { type: "inputNumber", field: "steps", title: "采样步数", value: 15, props: { min: 1, max: 100, step: 1 } },
+    { type: "select", field: "resolution", title: "默认分辨率", value: "0.8MP", options: ["0.8MP", "480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"].map(value => ({ label: value, value })) },
   ],
 };
 

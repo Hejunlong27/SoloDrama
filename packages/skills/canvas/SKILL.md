@@ -25,6 +25,8 @@ metadata:
 2. 通过画布创建或替换角色资产、九宫格/25 宫格分镜、视频节点后，调用 `syncProductionProjectFiles`，再读取 `getProduction` 核对资产、分镜和镜头索引。画布与工作台不是两套业务数据；不要用画布 JSON 另建平行索引。
 3. 同步只登记真实存在的文件，不删除、不移动用户素材，也不因一次画布整理重写整个 Production。
 
+用户明确要求批量制作连续短剧、或给出剧本正文/剧本文件/剧本文件夹要求“启动短剧流水线”时，调用短剧流水线的 `startShortDramaPipeline`，把 `scriptText`、`scriptPath` 或 `sourceDirectory` 原样传入；随后调用 `getShortDramaCreationSkill` 读取默认 `v118workflow`（v1.1.1.8）创作技能。流水线只负责批次和媒体编排，剧本、资产、分镜和视频提示词必须按该技能阶段产出并同步工作台。
+
 故事或视频制作先读取 [制作阶段与确认](references/videoProduction.md#0-逐阶段协作)。默认只落实当前已确认阶段；先逐步收集信息，再展示阶段成果并询问调整，等用户明确继续。不因用户说“做一个短片”就一次创建全部分镜与生成节点，也不把提问失败、跳过或沉默当作确认。
 
 默认从本次完整剧本生成角色、场景、道具资产，再拆为多镜头片段；一片段对应一份视频提示词和一个视频节点，资产直接用于多参生成。写资产提示词前读取 [资产图规范](../script/references/assetGuide.md)，写视频提示词前读取 [片段制作指南](../script/references/productionGuide.md)，角色面部特写与正侧背完整三视图不能省成通用单张剧情图。

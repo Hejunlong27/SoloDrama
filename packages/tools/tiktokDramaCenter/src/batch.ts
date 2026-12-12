@@ -4,6 +4,7 @@ import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import { batchStateSchema, type BatchConfig, type BatchState } from "./types";
 import { normalizeWorkflowKey } from "./workflowKeys";
 
+// ACT: 保留旧状态路径，避免已启动批次因插件更名而丢失断点。
 export const batchStatePath = ".solodrama/tiktokDramaCenter/batch.json";
 
 const locks = new Map<string, Promise<void>>();
@@ -77,7 +78,7 @@ export function createBatchState(config: BatchConfig): BatchState {
 export async function editBatchState(context: ToolContext, edit: (state: BatchState) => void | Promise<void>) {
   return withBatchLock(context, async () => {
     const state = await loadBatchState(context);
-    if (!state) throw new Error("TikTok Drama 批次尚未创建");
+    if (!state) throw new Error("短剧流水线批次尚未创建");
     await edit(state);
     return saveBatchState(context, state);
   });
@@ -85,6 +86,6 @@ export async function editBatchState(context: ToolContext, edit: (state: BatchSt
 
 export async function requireBatchState(context: ToolContext) {
   const state = await loadBatchState(context);
-  if (!state) throw new Error("TikTok Drama 批次尚未创建，请先启动流水线");
+  if (!state) throw new Error("短剧流水线批次尚未创建，请先启动流水线");
   return state;
 }
