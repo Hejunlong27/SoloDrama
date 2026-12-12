@@ -1652,7 +1652,7 @@ const minimaxSourceWorkflow = {
         "disabled": false
       },
       "order": 5,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "图6",
@@ -1907,7 +1907,7 @@ const minimaxSourceWorkflow = {
         "disabled": false
       },
       "order": 7,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "图5",
@@ -2138,7 +2138,7 @@ const minimaxSourceWorkflow = {
         "disabled": false
       },
       "order": 10,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "label": "图4",
@@ -3124,7 +3124,7 @@ const minimaxSourceWorkflow = {
       ],
       "flags": {},
       "order": 20,
-      "mode": 4,
+      "mode": 0,
       "inputs": [],
       "outputs": [
         {
@@ -3160,7 +3160,7 @@ const minimaxSourceWorkflow = {
       ],
       "flags": {},
       "order": 21,
-      "mode": 4,
+      "mode": 0,
       "inputs": [],
       "outputs": [
         {
@@ -3196,7 +3196,7 @@ const minimaxSourceWorkflow = {
       ],
       "flags": {},
       "order": 22,
-      "mode": 4,
+      "mode": 0,
       "inputs": [],
       "outputs": [
         {

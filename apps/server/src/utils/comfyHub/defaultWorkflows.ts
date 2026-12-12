@@ -1474,7 +1474,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: ["minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors", "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors"],
     sourceType: "local",
     sourceRef: "用户提供：MiniMax_H3_drama (1)",
-    version: 5,
+    version: 6,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
