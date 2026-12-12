@@ -1323,7 +1323,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
   {
     id: "48a45365-af1d-46d8-b0fd-98d35fdc3de0",
     name: "MiniMax H3 短剧视频（均衡版）",
-    description: "MiniMax H3 双采均衡版视频工作流，一采固定 0.5MP，二采自动继承尺寸并经 H3 Learned Latent Upscale 与 Astra 放大直出交付分辨率视频；仅保留放大后的最终视频输出。支持提示词、最多 9 张参考图、最多 3 路参考音频、16:9/9:16、3–15 秒和 Seed。",
+    description: "MiniMax H3 双采均衡版视频工作流，使用 Int8 视频 VAE 加速；一采固定 0.5MP，二采自动继承尺寸并经 H3 Learned Latent Upscale 与 Astra 放大至 1080p，横屏输出 1920×1080、竖屏输出 1080×1920，仅保留最终视频。支持提示词、最多 9 张参考图、最多 3 路参考音频、16:9/9:16、3–15 秒和 Seed。",
     category: "默认工作流",
     type: "video",
     format: "ui",
@@ -1334,7 +1334,7 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     requiredModels: [
       "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
       "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "minimax_h3_video_vae_fp16.safetensors",
+      "minimax_h3_sol_vae_int8_convrot.safetensors",
       "minimax_h3_audio_vae_fp32.safetensors",
       "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
       "minimax_h3_turbo_4step_10ErosMax_test4_pruned_curveproj1025_exp_v001-T8.safetensors",
@@ -1348,8 +1348,8 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
       "VBVR_H3_attn_only.safetensors",
     ],
     sourceType: "local",
-    sourceRef: "用户提供：MiniMax H3双采生视频(均衡版)",
-    version: 7,
+    sourceRef: "用户提供：MiniMax H3双采生视频(均衡版) (2)",
+    version: 9,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,

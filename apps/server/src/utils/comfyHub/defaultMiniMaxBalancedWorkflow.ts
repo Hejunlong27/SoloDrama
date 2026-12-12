@@ -1,8 +1,8 @@
 const minimaxBalancedSourceWorkflow = {
   "id": "452afd62-5475-437a-bcca-7168b42282ea",
   "revision": 0,
-  "last_node_id": 80,
-  "last_link_id": 147,
+  "last_node_id": 81,
+  "last_link_id": 153,
   "nodes": [
     {
       "id": 30,
@@ -547,10 +547,10 @@ const minimaxBalancedSourceWorkflow = {
         }
       },
       "widgets_values": [
-        "minimax_h3_video_vae_fp16.safetensors"
+        "minimax_h3_sol_vae_int8_convrot.safetensors"
       ],
       "widgets_values_named": {
-        "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+        "vae_name": "minimax_h3_sol_vae_int8_convrot.safetensors"
       }
     },
     {
@@ -1643,7 +1643,7 @@ const minimaxBalancedSourceWorkflow = {
         994
       ],
       "flags": {},
-      "order": 57,
+      "order": 55,
       "mode": 0,
       "inputs": [
         {
@@ -1925,7 +1925,7 @@ const minimaxBalancedSourceWorkflow = {
         false,
         0.15,
         3,
-        1087589339277127,
+        1087500923888693,
         "randomize"
       ],
       "widgets_values_named": {
@@ -1947,7 +1947,7 @@ const minimaxBalancedSourceWorkflow = {
         "enable_restart": false,
         "restart_video_sigma": 0.15,
         "restart_steps": 3,
-        "restart_seed": 1087589339277127,
+        "restart_seed": 1087500923888693,
         "control_after_generate": "randomize"
       }
     },
@@ -1963,7 +1963,7 @@ const minimaxBalancedSourceWorkflow = {
         132
       ],
       "flags": {},
-      "order": 58,
+      "order": 56,
       "mode": 0,
       "inputs": [
         {
@@ -2167,11 +2167,11 @@ const minimaxBalancedSourceWorkflow = {
         }
       },
       "widgets_values": [
-        983519597887414,
+        884563087346576,
         "randomize"
       ],
       "widgets_values_named": {
-        "noise_seed": 983519597887414,
+        "noise_seed": 884563087346576,
         "control_after_generate": "randomize"
       }
     },
@@ -2578,7 +2578,7 @@ const minimaxBalancedSourceWorkflow = {
         210
       ],
       "flags": {},
-      "order": 59,
+      "order": 57,
       "mode": 0,
       "inputs": [
         {
@@ -2943,7 +2943,7 @@ const minimaxBalancedSourceWorkflow = {
         856
       ],
       "flags": {},
-      "order": 53,
+      "order": 52,
       "mode": 0,
       "inputs": [
         {
@@ -3319,77 +3319,6 @@ const minimaxBalancedSourceWorkflow = {
       }
     },
     {
-      "id": 72,
-      "type": "ComfyMathExpression",
-      "pos": [
-        3087.356835020522,
-        -1252.7502469861597
-      ],
-      "size": [
-        400,
-        200
-      ],
-      "flags": {},
-      "order": 52,
-      "mode": 0,
-      "inputs": [
-        {
-          "label": "values.a",
-          "name": "values.a",
-          "type": "FLOAT,INT,BOOLEAN",
-          "link": 125
-        },
-        {
-          "label": "values.b",
-          "name": "values.b",
-          "shape": 7,
-          "type": "FLOAT,INT,BOOLEAN",
-          "link": null
-        },
-        {
-          "label": "expression",
-          "name": "expression",
-          "type": "STRING",
-          "widget": {
-            "name": "expression"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "label": "FLOAT",
-          "name": "FLOAT",
-          "type": "FLOAT",
-          "links": null
-        },
-        {
-          "label": "INT",
-          "name": "INT",
-          "type": "INT",
-          "links": [
-            131
-          ]
-        },
-        {
-          "label": "BOOL",
-          "name": "BOOL",
-          "type": "BOOLEAN",
-          "links": null
-        }
-      ],
-      "properties": {
-        "Node name for S&R": "ComfyMathExpression",
-        "widget_ue_connectable": {}
-      },
-      "widgets_values": [
-        "a*2"
-      ],
-      "widgets_values_named": {
-        "expression": "a*2"
-      }
-    },
-    {
       "id": 27,
       "type": "PrimitiveFloat",
       "pos": [
@@ -3511,15 +3440,15 @@ const minimaxBalancedSourceWorkflow = {
       "id": 69,
       "type": "RunningHub Deepcleaner",
       "pos": [
-        2665.7773722789348,
-        -1405.2337421427285
+        2654.2405773904143,
+        -1434.0757293640283
       ],
       "size": [
         279.5748046875,
         58
       ],
       "flags": {},
-      "order": 62,
+      "order": 60,
       "mode": 0,
       "inputs": [
         {
@@ -3560,77 +3489,6 @@ const minimaxBalancedSourceWorkflow = {
       }
     },
     {
-      "id": 73,
-      "type": "ComfyMathExpression",
-      "pos": [
-        3087.356835020522,
-        -1002.7502469861594
-      ],
-      "size": [
-        400,
-        200
-      ],
-      "flags": {},
-      "order": 54,
-      "mode": 0,
-      "inputs": [
-        {
-          "label": "values.a",
-          "name": "values.a",
-          "type": "FLOAT,INT,BOOLEAN",
-          "link": 126
-        },
-        {
-          "label": "values.b",
-          "name": "values.b",
-          "shape": 7,
-          "type": "FLOAT,INT,BOOLEAN",
-          "link": null
-        },
-        {
-          "label": "expression",
-          "name": "expression",
-          "type": "STRING",
-          "widget": {
-            "name": "expression"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "label": "FLOAT",
-          "name": "FLOAT",
-          "type": "FLOAT",
-          "links": null
-        },
-        {
-          "label": "INT",
-          "name": "INT",
-          "type": "INT",
-          "links": [
-            132
-          ]
-        },
-        {
-          "label": "BOOL",
-          "name": "BOOL",
-          "type": "BOOLEAN",
-          "links": null
-        }
-      ],
-      "properties": {
-        "Node name for S&R": "ComfyMathExpression",
-        "widget_ue_connectable": {}
-      },
-      "widgets_values": [
-        "a*2"
-      ],
-      "widgets_values_named": {
-        "expression": "a*2"
-      }
-    },
-    {
       "id": 58,
       "type": "MiniMaxH3SemanticBridgeApplyT8",
       "pos": [
@@ -3642,7 +3500,7 @@ const minimaxBalancedSourceWorkflow = {
         46
       ],
       "flags": {},
-      "order": 55,
+      "order": 53,
       "mode": 0,
       "inputs": [
         {
@@ -3869,7 +3727,7 @@ const minimaxBalancedSourceWorkflow = {
           "type": "INT",
           "links": [
             17,
-            125
+            150
           ]
         },
         {
@@ -3878,7 +3736,7 @@ const minimaxBalancedSourceWorkflow = {
           "type": "INT",
           "links": [
             18,
-            126
+            151
           ]
         },
         {
@@ -4283,7 +4141,7 @@ const minimaxBalancedSourceWorkflow = {
         158
       ],
       "flags": {},
-      "order": 61,
+      "order": 59,
       "mode": 0,
       "inputs": [
         {
@@ -4354,7 +4212,7 @@ const minimaxBalancedSourceWorkflow = {
         26
       ],
       "flags": {},
-      "order": 60,
+      "order": 58,
       "mode": 0,
       "inputs": [
         {
@@ -4391,7 +4249,7 @@ const minimaxBalancedSourceWorkflow = {
         174
       ],
       "flags": {},
-      "order": 64,
+      "order": 61,
       "mode": 0,
       "inputs": [
         {
@@ -4480,15 +4338,15 @@ const minimaxBalancedSourceWorkflow = {
       "id": 71,
       "type": "Astra",
       "pos": [
-        3088.8432713007633,
-        -743.8316293047102
+        3096.399160460154,
+        -1223.147511193888
       ],
       "size": [
         270,
         154
       ],
       "flags": {},
-      "order": 65,
+      "order": 62,
       "mode": 0,
       "inputs": [
         {
@@ -4513,7 +4371,7 @@ const minimaxBalancedSourceWorkflow = {
           "widget": {
             "name": "目标宽度"
           },
-          "link": 131
+          "link": 152
         },
         {
           "label": "目标高度",
@@ -4522,7 +4380,7 @@ const minimaxBalancedSourceWorkflow = {
           "widget": {
             "name": "目标高度"
           },
-          "link": 132
+          "link": 153
         },
         {
           "label": "增强强度",
@@ -4559,15 +4417,15 @@ const minimaxBalancedSourceWorkflow = {
       },
       "widgets_values": [
         "Iris [iris-3]",
-        3840,
-        2160,
+        1920,
+        1080,
         1,
         14
       ],
       "widgets_values_named": {
         "模型": "Iris [iris-3]",
-        "目标宽度": 3840,
-        "目标高度": 2160,
+        "目标宽度": 1920,
+        "目标高度": 1080,
         "增强强度": 1,
         "输入质量": 14
       }
@@ -4576,15 +4434,15 @@ const minimaxBalancedSourceWorkflow = {
       "id": 74,
       "type": "SaveVideo",
       "pos": [
-        3115.3230533720684,
-        -500.2383720219163
+        2261.8886514938126,
+        -1150.6251838622227
       ],
       "size": [
         636.6637671680883,
-        505.32082605633855
+        1215.6961502898075
       ],
       "flags": {},
-      "order": 66,
+      "order": 63,
       "mode": 0,
       "inputs": [
         {
@@ -5137,7 +4995,7 @@ const minimaxBalancedSourceWorkflow = {
         262
       ],
       "flags": {},
-      "order": 56,
+      "order": 54,
       "mode": 0,
       "inputs": [
         {
@@ -5354,6 +5212,146 @@ const minimaxBalancedSourceWorkflow = {
       },
       "color": "#232",
       "bgcolor": "#353"
+    },
+    {
+      "id": 72,
+      "type": "ComfyMathExpression",
+      "pos": [
+        3087.356835020522,
+        -1252.7502469861597
+      ],
+      "size": [
+        400,
+        200
+      ],
+      "flags": {},
+      "order": 52,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "values.a",
+          "name": "values.a",
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": 150
+        },
+        {
+          "label": "values.b",
+          "name": "values.b",
+          "shape": 7,
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": null
+        },
+        {
+          "label": "expression",
+          "name": "expression",
+          "type": "STRING",
+          "widget": {
+            "name": "expression"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "FLOAT",
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": null
+        },
+        {
+          "label": "INT",
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            152
+          ]
+        },
+        {
+          "label": "BOOL",
+          "name": "BOOL",
+          "type": "BOOLEAN",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ComfyMathExpression",
+        "widget_ue_connectable": {}
+      },
+      "widgets_values": "1080 + max(0, min(1, a - 600)) * 840",
+      "widgets_values_named": {
+        "expression": "1080 + max(0, min(1, a - 600)) * 840"
+      },
+      "title": "Topaz target width · 1080p"
+    },
+    {
+      "id": 73,
+      "type": "ComfyMathExpression",
+      "pos": [
+        3087.356835020522,
+        -1002.7502469861594
+      ],
+      "size": [
+        400,
+        200
+      ],
+      "flags": {},
+      "order": 54,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "values.a",
+          "name": "values.a",
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": 151
+        },
+        {
+          "label": "values.b",
+          "name": "values.b",
+          "shape": 7,
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": null
+        },
+        {
+          "label": "expression",
+          "name": "expression",
+          "type": "STRING",
+          "widget": {
+            "name": "expression"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "FLOAT",
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": null
+        },
+        {
+          "label": "INT",
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            153
+          ]
+        },
+        {
+          "label": "BOOL",
+          "name": "BOOL",
+          "type": "BOOLEAN",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ComfyMathExpression",
+        "widget_ue_connectable": {}
+      },
+      "widgets_values": "1080 + max(0, min(1, a - 600)) * 840",
+      "widgets_values_named": {
+        "expression": "1080 + max(0, min(1, a - 600)) * 840"
+      },
+      "title": "Topaz target height · 1080p"
     }
   ],
   "links": [
@@ -5758,22 +5756,6 @@ const minimaxBalancedSourceWorkflow = {
       "*"
     ],
     [
-      131,
-      72,
-      1,
-      71,
-      2,
-      "INT"
-    ],
-    [
-      132,
-      73,
-      1,
-      71,
-      3,
-      "INT"
-    ],
-    [
       133,
       69,
       0,
@@ -5826,22 +5808,6 @@ const minimaxBalancedSourceWorkflow = {
       27,
       0,
       30,
-      0,
-      "FLOAT,INT,BOOLEAN"
-    ],
-    [
-      125,
-      13,
-      1,
-      72,
-      0,
-      "FLOAT,INT,BOOLEAN"
-    ],
-    [
-      126,
-      13,
-      2,
-      73,
       0,
       "FLOAT,INT,BOOLEAN"
     ],
@@ -6156,6 +6122,38 @@ const minimaxBalancedSourceWorkflow = {
       14,
       36,
       "IMAGE"
+    ],
+    [
+      150,
+      13,
+      1,
+      72,
+      0,
+      "FLOAT,INT,BOOLEAN"
+    ],
+    [
+      151,
+      13,
+      2,
+      73,
+      0,
+      "FLOAT,INT,BOOLEAN"
+    ],
+    [
+      152,
+      72,
+      1,
+      71,
+      2,
+      "INT"
+    ],
+    [
+      153,
+      73,
+      1,
+      71,
+      3,
+      "INT"
     ]
   ],
   "groups": [
@@ -6364,10 +6362,10 @@ const minimaxBalancedSourceWorkflow = {
     "VHS_latentpreview": false,
     "workflow_title": "MiniMax H3 learned latent two-pass I2VA · upstream parity",
     "ds": {
-      "scale": 0.5730855330116839,
+      "scale": 0.2673486306413834,
       "offset": [
-        4115.743418832739,
-        1741.6160835330138
+        6838.493725273939,
+        2346.1860534602215
       ]
     },
     "VHS_KeepIntermediate": true,
