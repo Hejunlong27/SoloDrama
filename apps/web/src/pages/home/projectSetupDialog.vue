@@ -10,6 +10,12 @@
       </div>
       <div class="pathLine" title="工作目录"><icon-folder :size="15" /><code>{{ directory }}</code></div>
       <el-form class="projectForm" labelPosition="top" @submit.prevent>
+        <el-form-item label="工作室类型">
+          <el-radio-group v-model="studioKind" aria-label="工作室类型">
+            <el-radio-button value="shortDrama">短剧工作室</el-radio-button>
+            <el-radio-button value="comic">漫画工作室</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
         <div class="formGrid twoColumns">
           <el-form-item label="项目名称">
             <el-input v-model="name" maxlength="100" placeholder="SoloDrama 项目" />
@@ -40,35 +46,91 @@
             <el-input :modelValue="`${dimensions.width} × ${dimensions.height}`" readonly />
           </el-form-item>
         </div>
-        <el-form-item label="项目画风">
+        <el-form-item v-if="studioKind === 'shortDrama'" label="短剧画风">
           <styleSelect v-model="styleKey" class="projectStyle" placeholder="选择全项目统一画风" teleported />
         </el-form-item>
-        <el-form-item label="短剧台词语言">
-          <el-select v-model="language" aria-label="短剧台词语言">
-            <el-option v-for="item in projectLanguageOptions" :key="item.value" :label="item.label" :value="item.value" />
+        <el-form-item v-else label="漫画画风">
+          <el-select v-model="comicStyleId" class="projectStyle" filterable placeholder="选择漫画风格">
+            <el-option v-for="style in comicStudioStyles" :key="style.id" :label="`${style.category} · ${style.title}`" :value="style.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="导演 Skill">
-          <el-select v-model="directorSkill" filterable clearable :loading="loadingSkills" placeholder="可选；用于提示词增强和工作台导演约束">
-            <el-option v-for="skill in skills" :key="skill.name" :label="skill.displayName || skill.name" :value="skill.name">
-              <div class="skillOption"><strong>{{ skill.displayName || skill.name }}</strong><span>{{ skill.description }}</span></div>
-            </el-option>
-          </el-select>
-        </el-form-item>
-        <div class="formGrid threeColumns">
-          <el-form-item label="集数">
-            <el-input-number v-model="episodeCount" :min="1" :max="999" controls-position="right" />
+        <template v-if="studioKind === 'shortDrama'">
+          <el-form-item label="短剧创作模式">
+            <el-select v-model="shortDramaMode">
+              <el-option v-for="item in shortDramaCreationModes" :key="item.id" :label="item.label" :value="item.id" />
+            </el-select>
           </el-form-item>
-          <el-form-item label="单集目标时长">
-            <el-input-number v-model="episodeSeconds" :min="10" :max="1800" :step="5" controls-position="right" />
+          <template v-if="shortDramaMode === 'localization'">
+            <div class="formGrid twoColumns">
+              <el-form-item label="本土化方式">
+                <el-radio-group v-model="localizationMode">
+                  <el-radio-button v-for="item in shortDramaLocalizationModes" :key="item.id" :value="item.id">{{ item.label }}</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item label="原片语言">
+                <el-select v-model="sourceLanguage">
+                  <el-option label="中文" value="中文" />
+                  <el-option label="英语" value="英语" />
+                </el-select>
+              </el-form-item>
+            </div>
+            <el-form-item label="目标语言">
+              <el-select v-model="targetLanguage" filterable>
+                <el-option v-for="item in shortDramaLocalizationLanguages" :key="item" :label="item" :value="item" />
+              </el-select>
+            </el-form-item>
+          </template>
+          <el-form-item v-if="shortDramaMode === 'ecommerce'" label="电商短剧入口">
+            <el-radio-group v-model="ecommerceEntry">
+              <el-radio-button value="remakeVideo">复刻视频</el-radio-button>
+              <el-radio-button value="product">商品</el-radio-button>
+              <el-radio-button value="character">角色</el-radio-button>
+            </el-radio-group>
           </el-form-item>
-          <el-form-item label="单集时长单位"><el-input modelValue="秒" readonly /></el-form-item>
-        </div>
-        <el-divider contentPosition="left">默认配音</el-divider>
-        <div class="formGrid twoColumns">
-          <el-form-item label="默认音色"><el-input v-model="ttsVoice" placeholder="default" /></el-form-item>
-          <el-form-item label="语速倍率"><el-input-number v-model="ttsSpeed" :min="0.25" :max="4" :step="0.05" controls-position="right" /></el-form-item>
-        </div>
+          <el-form-item label="短剧台词语言">
+            <el-select v-model="language" aria-label="短剧台词语言">
+              <el-option v-for="item in projectLanguageOptions" :key="item.value" :label="item.label" :value="item.value" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="导演 Skill">
+            <el-select v-model="directorSkill" filterable clearable :loading="loadingSkills" placeholder="可选；用于提示词增强和工作台导演约束">
+              <el-option v-for="skill in skills" :key="skill.name" :label="skill.displayName || skill.name" :value="skill.name">
+                <div class="skillOption"><strong>{{ skill.displayName || skill.name }}</strong><span>{{ skill.description }}</span></div>
+              </el-option>
+            </el-select>
+          </el-form-item>
+          <div class="formGrid threeColumns">
+            <el-form-item label="集数">
+              <el-input-number v-model="episodeCount" :min="1" :max="999" controls-position="right" />
+            </el-form-item>
+            <el-form-item label="单集目标时长">
+              <el-input-number v-model="episodeSeconds" :min="10" :max="1800" :step="5" controls-position="right" />
+            </el-form-item>
+            <el-form-item label="单集时长单位"><el-input modelValue="秒" readonly /></el-form-item>
+          </div>
+          <el-divider contentPosition="left">默认配音</el-divider>
+          <div class="formGrid twoColumns">
+            <el-form-item label="默认音色"><el-input v-model="ttsVoice" placeholder="default" /></el-form-item>
+            <el-form-item label="语速倍率"><el-input-number v-model="ttsSpeed" :min="0.25" :max="4" :step="0.05" controls-position="right" /></el-form-item>
+          </div>
+        </template>
+        <template v-else>
+          <div class="formGrid twoColumns">
+            <el-form-item label="章节数">
+              <el-input-number v-model="comicChapterCount" :min="1" :max="999" controls-position="right" />
+            </el-form-item>
+            <el-form-item label="目标受众">
+              <el-select v-model="comicAudience">
+                <el-option v-for="item in comicAudienceOptions" :key="item.id" :label="item.label" :value="item.id" />
+              </el-select>
+            </el-form-item>
+          </div>
+          <el-form-item label="漫画题材">
+            <el-select v-model="comicGenres" multiple filterable collapseTags placeholder="选择漫画题材">
+              <el-option v-for="item in comicStudioGenres" :key="item.id" :label="item.label" :value="item.id" />
+            </el-select>
+          </el-form-item>
+        </template>
       </el-form>
     </div>
     <template #footer>
@@ -84,17 +146,28 @@ import { computed, ref, watch } from "vue";
 import { ElButton, ElDialog, ElDivider, ElForm, ElFormItem, ElInput, ElInputNumber, ElOption, ElRadioButton, ElRadioGroup, ElSelect } from "element-plus";
 import { IconAdjustmentsHorizontal, IconFolder } from "@tabler/icons-vue";
 import styleSelect from "@solodrama/node-shared/styleSelect";
-import { dimensionsFor, projectLanguageOptions, type ProjectLanguage } from "@solodrama/node-shared/projectSettings";
+import { dimensionsFor, projectLanguageOptions, type ProjectLanguage, type ShortDramaStudioSettings } from "@solodrama/node-shared/projectSettings";
 import { styleByKey } from "@solodrama/node-shared/styleLibrary";
+import { comicAudienceOptions, comicStudioGenres, comicStudioStyles, shortDramaCreationModes, shortDramaLocalizationLanguages, shortDramaLocalizationModes, type StudioKind } from "@solodrama/node-shared/studioCatalog";
 import type { ProjectSetupValue } from "@/lib/projectDefaults";
 
 const visible = defineModel<boolean>({ default: false });
 const props = defineProps<{ directory: string; suggestedName?: string; settings?: import("@solodrama/node-shared/projectSettings").SoloDramaProjectSettings }>();
 const emit = defineEmits<{ confirm: [value: ProjectSetupValue] }>();
 const name = ref("");
+const studioKind = ref<StudioKind>("shortDrama");
+const shortDramaMode = ref<ShortDramaStudioSettings["creationMode"]>("scriptCreation");
+const localizationMode = ref<"redraw" | "translate">("translate");
+const sourceLanguage = ref("中文");
+const targetLanguage = ref("英语");
+const ecommerceEntry = ref<"remakeVideo" | "product" | "character">("product");
 const aspectRatio = ref("9:16");
 const resolution = ref("1080P");
 const styleKey = ref("");
+const comicStyleId = ref(comicStudioStyles[0]?.id ?? "");
+const comicGenres = ref<string[]>(["urban"]);
+const comicAudience = ref<"male" | "female" | "general">("male");
+const comicChapterCount = ref(10);
 const language = ref<ProjectLanguage>("zh-CN");
 const directorSkill = ref("");
 const skills = ref<{ name: string; displayName?: string; description?: string; enabled?: boolean }[]>([]);
@@ -117,6 +190,16 @@ watch(visible, value => {
   if (!value) return;
   name.value = props.settings?.name || props.suggestedName?.trim() || props.directory.split(/[\\/]/).filter(Boolean).at(-1) || "SoloDrama";
   if (props.settings) {
+    studioKind.value = props.settings.studioKind ?? "shortDrama";
+    shortDramaMode.value = props.settings.shortDrama?.creationMode ?? "scriptCreation";
+    localizationMode.value = props.settings.shortDrama?.localizationMode ?? "translate";
+    sourceLanguage.value = props.settings.shortDrama?.sourceLanguage ?? "中文";
+    targetLanguage.value = props.settings.shortDrama?.targetLanguage ?? "英语";
+    ecommerceEntry.value = props.settings.shortDrama?.ecommerceEntry ?? "product";
+    comicStyleId.value = props.settings.comic?.styleId ?? comicStudioStyles[0]?.id ?? "";
+    comicGenres.value = props.settings.comic?.genreIds ?? ["urban"];
+    comicAudience.value = props.settings.comic?.audience ?? "male";
+    comicChapterCount.value = props.settings.comic?.chapterCount ?? 10;
     aspectRatio.value = props.settings.aspectRatio;
     resolution.value = props.settings.resolution;
     styleKey.value = props.settings.styleKey;
@@ -128,6 +211,16 @@ watch(visible, value => {
     ttsVoice.value = props.settings.tts.voice;
     ttsSpeed.value = props.settings.tts.speed;
   } else {
+    studioKind.value = "shortDrama";
+    shortDramaMode.value = "scriptCreation";
+    localizationMode.value = "translate";
+    sourceLanguage.value = "中文";
+    targetLanguage.value = "英语";
+    ecommerceEntry.value = "product";
+    comicStyleId.value = comicStudioStyles[0]?.id ?? "";
+    comicGenres.value = ["urban"];
+    comicAudience.value = "male";
+    comicChapterCount.value = 10;
     aspectRatio.value = "9:16";
     resolution.value = "1080P";
     styleKey.value = "";
@@ -160,21 +253,43 @@ function aspectStyle(value: string) {
 
 function submit() {
   const style = styleByKey.get(styleKey.value);
+  const comicStyle = comicStudioStyles.find(item => item.id === comicStyleId.value);
   const size = dimensions.value;
+  const comic = studioKind.value === "comic" ? {
+    styleId: comicStyle?.id ?? "",
+    styleName: comicStyle?.title ?? "",
+    audience: comicAudience.value,
+    genreIds: [...comicGenres.value],
+    chapterCount: comicChapterCount.value,
+  } : undefined;
+  const shortDrama = studioKind.value === "shortDrama" ? {
+    creationMode: shortDramaMode.value,
+    ...(shortDramaMode.value === "localization" ? {
+      localizationMode: localizationMode.value,
+      sourceLanguage: sourceLanguage.value,
+      targetLanguage: targetLanguage.value,
+    } : {}),
+    ...(shortDramaMode.value === "ecommerce" ? { ecommerceEntry: ecommerceEntry.value } : {}),
+  } : undefined;
   emit("confirm", {
     name: name.value.trim() || "SoloDrama",
+    studioKind: studioKind.value,
+    ...(shortDrama ? { shortDrama } : {}),
+    ...(comic ? { comic } : {}),
     aspectRatio: aspectRatio.value,
     resolution: resolution.value,
     width: size.width,
     height: size.height,
-    styleKey: style?.key ?? "",
-    stylePrompt: style?.promptZh ?? "",
-    language: language.value,
-    directorSkill: directorSkill.value,
-    episodeCount: episodeCount.value,
-    episodeSeconds: episodeSeconds.value,
+    styleKey: studioKind.value === "comic" ? comicStyle?.id ?? "" : style?.key ?? "",
+    stylePrompt: studioKind.value === "comic" ? `Comic illustration in ${comicStyle?.title ?? "selected style"} style, category ${comicStyle?.category ?? "comic"}; consistent character identity, clean panel composition, no lettering or watermark.` : style?.promptZh ?? "",
+    language: studioKind.value === "comic" ? "zh-CN" : language.value,
+    directorSkill: studioKind.value === "comic" ? "" : directorSkill.value,
+    episodeCount: studioKind.value === "comic" ? comicChapterCount.value : episodeCount.value,
+    episodeSeconds: studioKind.value === "comic" ? 0 : episodeSeconds.value,
     fps: fps.value,
-    tts: { voice: ttsVoice.value.trim() || "default", speed: ttsSpeed.value },
+    tts: studioKind.value === "comic"
+      ? { voice: "default", speed: 1 }
+      : { voice: ttsVoice.value.trim() || "default", speed: ttsSpeed.value },
   });
   visible.value = false;
 }

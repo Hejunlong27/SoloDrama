@@ -32,6 +32,7 @@
       :directory="workspaceStore.project?.directory ?? ''"
       :focusNode="focusWorkbenchNode"
       :createNode="createWorkbenchNode"
+      :openAgent="() => agentVisible = true"
       :publishAssetToCanvas="publishProductionAssetToCanvas"
       :syncToCanvas="syncProductionToCanvas"
       @openCanvas="switchPanel('canvas')" />

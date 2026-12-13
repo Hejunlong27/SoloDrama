@@ -1,3 +1,5 @@
+import type { StudioKind } from "./studioCatalog";
+
 import type { WorkspaceFiles } from "@solodrama/nodes-scaffold/workspaceFiles";
 
 export const projectLanguageOptions = [
@@ -10,8 +12,37 @@ export type ProjectLanguage = typeof projectLanguageOptions[number]["value"];
 export type ProjectGenerationModel = { providerId: string; modelId: string };
 export type ProjectGenerationModels = Partial<Record<"text" | "image" | "video" | "audio", ProjectGenerationModel>>;
 
+export type ComicStudioSettings = {
+  styleId: string;
+  styleName: string;
+  audience: "male" | "female" | "general";
+  genreIds: string[];
+  chapterCount: number;
+};
+
+export type ShortDramaStudioSettings = {
+  creationMode: "scriptCreation" | "uploadScript" | "localization" | "ecommerce";
+  localizationMode?: "redraw" | "translate";
+  sourceLanguage?: string;
+  targetLanguage?: string;
+  sourceVideoPath?: string;
+  outputDirectory?: string;
+  ecommerceEntry?: "remakeVideo" | "product" | "character";
+  ecommerce?: {
+    template?: string;
+    productName?: string;
+    sellingPoints?: string;
+    hook?: string;
+    creative?: string;
+    preference?: string;
+  };
+};
+
 export type SoloDramaProjectSettings = {
   version: 1;
+  studioKind?: StudioKind;
+  shortDrama?: ShortDramaStudioSettings;
+  comic?: ComicStudioSettings;
   name: string;
   createdAt: string;
   updatedAt: string;

@@ -127,7 +127,7 @@ JSON 顶层必须包含：
 ${input.sourceText}`;
 }
 
-async function generateText(providerId: string, modelId: string, systemPrompt: string, prompt: string, signal: AbortSignal, timeoutMessage: string) {
+export async function generateText(providerId: string, modelId: string, systemPrompt: string, prompt: string, signal: AbortSignal, timeoutMessage: string) {
   const configured = await getConfiguredModel(providerId, modelId);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error(timeoutMessage)), 5 * 60 * 1000);

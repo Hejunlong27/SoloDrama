@@ -17,6 +17,7 @@ import { runPluginDevelopment } from "@/utils/plugins/development";
 import { isLocalHostRequest, isLocalWorkspaceRequest } from "@/utils/workspace";
 import { isWithin, lockWorkspaceFiles, protectWorkspaceRoot, renameWorkspaceFile, removeWorkspaceFile, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 import { getRuntimePlatform } from "@/lib/platform";
+import * as dreamina from "@/utils/dreamina";
 import { thinkingLevels } from "@/lib/modelReasoning";
 
 const targetSchema = z.strictObject({ connectionId: z.uuid().optional(), directory: z.string().min(1).max(4096).optional(), canvasId: z.string().min(1).max(256).optional() });
@@ -197,6 +198,35 @@ export async function getMcpTools(): Promise<McpTool[]> {
     target: z.string().max(4096).optional(), recursive: z.boolean().default(false),
     base64: z.string().max(28_000_000).base64().optional(), exclusive: z.boolean().default(true),
   });
+  const dreaminaModelTypeSchema = z.enum(["image", "video", "audio", "model3d"]);
+  const dreaminaNodeTypeSchema = z.enum(["image", "video", "audio", "model3d", "element", "timeline", "text"]);
+  tools.push(wrapTool("dreaminaStatus", "只读查询即梦 CLI、账号授权和当前画布状态；不会提交生成任务，也不会消耗积分。", z.toJSONSchema(z.strictObject({})), async (_args, _target, signal) => dreamina.status(signal)));
+  tools.push(wrapTool("dreaminaCanvasList", "只读列出当前即梦账号可访问的画布；返回公开画布 ID 和链接，不修改当前画布。", z.toJSONSchema(z.strictObject({})), async (_args, _target, signal) => dreamina.canvasList(signal)));
+  tools.push(wrapTool("dreaminaModelList", "只读查询即梦图片、视频、音频或 3D 模型目录及其支持模式；不会提交生成任务。", z.toJSONSchema(z.strictObject({ type: dreaminaModelTypeSchema.optional() })), async (args, _target, signal) => dreamina.modelList(args.type as "image" | "video" | "audio" | "model3d" | undefined, signal)));
+  tools.push(wrapTool("dreaminaVoiceList", "只读查询即梦音色库；可按音色名称、标签或 ID 在本地过滤，不会生成音频。", z.toJSONSchema(z.strictObject({ query: z.string().trim().max(200).optional() })), async (args, _target, signal) => dreamina.voiceList(args.query as string | undefined, signal)));
+  tools.push(wrapTool("dreaminaNodeList", "只读查询指定即梦画布的节点定位摘要；要读取素材详情时使用 dreaminaResourceGet。", z.toJSONSchema(z.strictObject({
+    projectId: z.string().trim().min(1).max(128),
+    query: z.string().trim().max(200).optional(),
+    types: z.array(dreaminaNodeTypeSchema).max(7).optional(),
+    limit: z.number().int().min(1).max(50).optional(),
+    offset: z.number().int().min(0).max(1000).optional(),
+  })), async (args, _target, signal) => dreamina.nodeList(args as { projectId: string; query?: string; types?: string[]; limit?: number; offset?: number }, signal)));
+  tools.push(wrapTool("dreaminaResourceGet", "只读查询即梦素材的稳定信息，不签发下载地址；不会下载或修改素材。", z.toJSONSchema(z.strictObject({
+    resourceId: z.string().trim().min(1).max(256),
+    projectId: z.string().trim().min(1).max(128).optional(),
+  })), async (args, _target, signal) => dreamina.resourceGet(args as { resourceId: string; projectId?: string }, signal)));
+  tools.push(wrapTool("dreaminaOperationStatus", "只读查询已受理的即梦操作状态；超时或中断后应复用原 operationRef，不要重新提交生成。", z.toJSONSchema(z.strictObject({
+    operationRef: z.string().trim().min(1).max(256),
+    projectId: z.string().trim().min(1).max(128).optional(),
+  })), async (args, _target, signal) => dreamina.operationStatus(args as { operationRef: string; projectId?: string }, signal)));
+
+  tools.push(wrapTool("dreaminaOperationWait", "等待或查询已在即梦侧受理的操作；只读恢复原 operationRef，不提交任何即梦生成。", z.toJSONSchema(z.strictObject({
+    operationRef: z.string().trim().min(1).max(256),
+    projectId: z.string().trim().min(1).max(128).optional(),
+    timeout: z.string().trim().max(32).optional(),
+    interval: z.string().trim().max(32).optional(),
+  })), async (args, _target, signal) => dreamina.dreaminaOperationWait(args as { operationRef: string; projectId?: string; timeout?: string; interval?: string }, signal)));
+
   tools.push(wrapTool("workspaceFiles", "列出、创建目录、重命名或删除工作区文件；readBinary/writeBinary通过base64传输不超过20MB的媒体，写入默认不覆盖。文本读写复用已启用的文件工具；打开中的画布或文档必须通过专门工具修改。", z.toJSONSchema(fileSchema, { io: "input" }), async (input, target, signal) => {
     const args = fileSchema.parse(input);
     const workspaceTool = (await listTools()).find(tool => tool.name === "workspace");

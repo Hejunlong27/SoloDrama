@@ -30,7 +30,8 @@
     "./imagePromptPreset": "./src/components/imagePromptPreset.vue",
     "./upscaleDialog": "./src/components/upscaleDialog.vue",
     "./upscaleMedia": "./src/upscaleMedia.ts",
-    "./mediaModelFilter": "./src/mediaModelFilter.ts"
+    "./mediaModelFilter": "./src/mediaModelFilter.ts",
+    "./studioCatalog": "./src/studioCatalog.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"

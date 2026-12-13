@@ -124,6 +124,9 @@ export const shotSchema = z.object({
   blockingAssetId: id.optional(),
   continuationSourceShotId: id.optional(),
   continuationTakeId: id.optional(),
+  comicShape: z.enum(["wide", "square", "tall"]).optional(),
+  comicCaption: z.string().max(10000).optional(),
+  comicSfx: z.string().max(10000).optional(),
   generationOptions: z.object({
     storyboardEnabled: z.boolean().default(true),
     shotImageEnabled: z.boolean().default(false),
@@ -156,6 +159,7 @@ export const sceneSchema = z.object({
   locationId: id.optional(),
   characterIds: z.array(id).default([]),
   propIds: z.array(id).default([]),
+  comicLayout: z.enum(["grid2", "grid3", "cinematic", "vertical"]).optional(),
   status,
   shots: z.array(shotSchema).default([]),
   confirmed: z.boolean().default(false),

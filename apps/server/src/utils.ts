@@ -12,6 +12,8 @@ import * as providerDiagnostics from "@/utils/media/diagnostics";
 import * as mediaPreview from "@/utils/media/preview";
 import * as comfyHub from "@/utils/comfyHub";
 import * as production from "@/utils/production";
+import * as dreamina from "@/utils/dreamina";
+import * as studio from "@/utils/studio";
 import * as ffmpeg from "@/utils/ffmpeg";
 import * as pluginInstall from "@/utils/plugins/install";
 import * as pluginDevelopment from "@/utils/plugins/development";
@@ -56,6 +58,8 @@ export default {
   mediaPreview,
   comfyHub,
   production,
+  dreamina,
+  studio,
   ffmpeg,
   pluginInstall,
   pluginDevelopment,
