@@ -18,7 +18,7 @@ import conf from "@/utils/conf";
 import { isWithin, resolveWorkspacePath, writeWorkspaceFile, renameWorkspaceFile, removeWorkspaceFile, lockWorkspaceFiles, protectWorkspaceRoot } from "@/utils/workspace/files";
 import { listTools, loadTool, validateToolConfig } from "@/utils/plugins/tools";
 import { listNodeServerTools, loadNodeServerTool } from "@/utils/plugins/nodes";
-import { createSkillContext } from "@/agent/skills";
+import { createSkillContext, type StudioSkillAccessScope } from "@/agent/skills";
 import { createAssetContext } from "@/agent/assets";
 import { readDocument } from "@/utils/documents";
 import { createMcpAgentTools } from "@/utils/mcp/servers";
@@ -28,7 +28,7 @@ import * as mediaTasks from "@/utils/media/tasks";
 import * as production from "@/utils/production";
 import { applyProjectStyle, readProductionProjectContext } from "@/utils/production/projectContext";
 
-export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext, workspaceAvailable = true): ToolContext {
+export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext, workspaceAvailable = true, studioScope?: StudioSkillAccessScope): ToolContext {
   const actor = currentIdentity();
   const sourceCanvas = canvas;
   if (sourceCanvas) {
@@ -152,7 +152,7 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
   };
   return {
     cwd, config, files, resolvePath, writeFile: files.writeFile, canvas, question, requireDirectModelAccess,
-    skills: workspaceAvailable ? createSkillContext(cwd) : undefined, assets: workspaceAvailable ? createAssetContext(cwd) : undefined,
+    skills: workspaceAvailable ? createSkillContext(cwd, studioScope) : undefined, assets: workspaceAvailable ? createAssetContext(cwd) : undefined,
     browser: createBrowserContext(cwd),
     // ACT: OHOS 使用禁用 WASM 的嵌入式 Node，无法启动当前沙盒子进程。
     sandbox: workspaceAvailable && getRuntimePlatform().os !== "ohos" ? createSandboxContext({ files, resolvePath }) : undefined,
@@ -222,10 +222,10 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
   };
 }
 
-export async function createAgentTools(cwd: string, canvas?: CanvasContext, question?: QuestionContext, includeMcp = true): Promise<ToolDefinition[]> {
+export async function createAgentTools(cwd: string, canvas?: CanvasContext, question?: QuestionContext, includeMcp = true, studioScope?: StudioSkillAccessScope): Promise<ToolDefinition[]> {
   const tools: ToolDefinition[] = [];
   const names = new Set(tools.map(tool => tool.name));
-  const context = createAgentToolContext(cwd, {}, canvas, question);
+  const context = createAgentToolContext(cwd, {}, canvas, question, true, studioScope);
   function appendTools(definitions: ToolDefinition[], prompt: string, label: string) {
     for (const tool of definitions) {
       if (!tool.name || typeof tool.execute !== "function") throw new Error(t`${label} 返回了无效的工具`);

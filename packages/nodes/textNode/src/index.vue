@@ -154,8 +154,15 @@ async function loadText(fromDisk = false) {
     const value = fromDisk ? textSnapshot!.text : data.value.textSnapshot !== undefined ? data.value.textSnapshot : textSnapshot?.text ?? outputs.value.text.value;
     if (typeof value !== "string") throw new Error("文本内容无效");
     if (!data.value.textPath && !fromDisk) {
-      for (const directory of ["assets", `assets/${node.id}`]) {
-        await textFiles.mkdir(directory).catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
+      const rootEntries = (await textFiles.list().catch(() => ({ entries: [] as { name: string; path: string; type: "file" | "directory" }[] }))).entries;
+      if (!rootEntries.some(entry => entry.type === "directory" && entry.name === "assets")) {
+        await textFiles.mkdir("assets").catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
+          if (error.response?.data?.data?.code !== "EEXIST") throw error;
+        });
+      }
+      const assetEntries = (await textFiles.list("assets").catch(() => ({ entries: [] as { name: string; path: string; type: "file" | "directory" }[] }))).entries;
+      if (!assetEntries.some(entry => entry.type === "directory" && entry.name === node.id)) {
+        await textFiles.mkdir(`assets/${node.id}`).catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
           if (error.response?.data?.data?.code !== "EEXIST") throw error;
         });
       }

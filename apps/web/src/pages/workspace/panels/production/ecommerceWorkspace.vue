@@ -3,89 +3,100 @@
     <header class="workspaceHeader">
       <div>
         <span class="eyebrow">ECOMMERCE SHORT DRAMA</span>
-        <h2>电商短剧创作台</h2>
-        <p>围绕商品、角色、Hook 和创意组织电商短剧方案，并保存为独立任务配置。</p>
+        <h2>和短剧 Agent 一起做电商短剧</h2>
+        <p>从复刻视频、商品或角色开始，直接描述剧情要求，再交给当前项目 Agent 形成可执行方案。</p>
       </div>
       <div class="headerActions">
-        <el-button :loading="saving" @click="saveTask">保存电商任务</el-button>
-        <el-button type="primary" :loading="generating" :disabled="!confirmed || !modelKey" @click="generatePlan">交给 Agent 生成方案</el-button>
+        <span class="saveState">{{ taskSaved ? "已保存" : "有未保存修改" }}</span>
+        <el-button :loading="saving" @click="saveTask">保存任务</el-button>
       </div>
     </header>
 
-    <div class="workspaceGrid">
-      <section class="workspaceCard configCard">
-        <header class="cardHeader"><div><span class="eyebrow">CREATIVE BRIEF</span><h3>创意配置</h3></div><el-tag effect="plain">{{ taskSaved ? "已保存" : "未保存" }}</el-tag></header>
+    <section class="creationCard">
+      <div class="entryCards" aria-label="电商短剧入口">
+        <button v-for="entry in entryOptions" :key="entry.value" type="button" :class="{ active: shortDrama.ecommerceEntry === entry.value }" @click="selectEntry(entry.value)">
+          <span class="entryBadge">{{ entry.label }}</span>
+          <component :is="entry.icon" :size="20" />
+        </button>
+      </div>
+
+      <div class="promptBox">
+        <textarea ref="promptInput" v-model="creativeText" aria-label="电商短剧创作要求" placeholder="例如：帮我写个 2 分钟左右的电商短剧，卖自带线充电宝，剧情紧凑、有反转，突出出门不用再带充电线。" @input="markDirty" @keydown.ctrl.enter.prevent="submitPrompt" @keydown.meta.enter.prevent="submitPrompt" />
+        <div class="promptFooter">
+          <div class="promptTools">
+            <button type="button" @click="showSkillPanel = !showSkillPanel"><icon-wand :size="15" />技能</button>
+            <button type="button" @click="insertCreativeTemplate"><icon-sparkles :size="15" />创意</button>
+            <button type="button" @click="showHook = !showHook"><icon-flame :size="15" />Hook</button>
+            <button type="button" @click="showStyle = !showStyle"><icon-photo :size="15" />风格</button>
+            <button type="button" @click="showPreference = !showPreference"><icon-adjustments :size="15" />偏好</button>
+          </div>
+          <button class="sendButton" type="button" :disabled="generating || !confirmed || !modelKey || !creativeText.trim()" :aria-label="generating ? '正在生成方案' : '交给 Agent'" @click="submitPrompt">
+            <icon-loader-2 v-if="generating" class="spin" :size="18" />
+            <icon-arrow-up :size="18" v-else />
+          </button>
+        </div>
+      </div>
+
+      <div v-if="showSkillPanel" class="toolPanel">
         <el-form labelPosition="top">
-          <el-form-item label="工作入口">
-            <el-radio-group v-model="shortDrama.ecommerceEntry" @change="markDirty">
-              <el-radio-button value="remakeVideo">复刻视频</el-radio-button>
-              <el-radio-button value="product">商品</el-radio-button>
-              <el-radio-button value="character">角色</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item label="模板">
-            <el-select v-model="ecommerce.template" filterable clearable placeholder="选择电商短剧模板" @change="applyTemplate">
-              <el-option v-for="item in shortDramaEcommerceTemplates" :key="item" :label="item" :value="item" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="语言模型">
-            <el-select v-model="modelKey" filterable placeholder="选择 Agent 使用的语言模型">
-              <el-option v-for="model in languageModels" :key="`${model.providerId}/${model.modelId}`" :label="`${model.providerLabel} / ${model.label}`" :value="`${model.providerId}\u001f${model.modelId}`" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="AI 确认">
-            <el-switch v-model="confirmed" active-text="允许调用所选语言模型生成方案" />
-          </el-form-item>
-          <el-form-item label="商品">
-            <el-input v-model="ecommerce.productName" placeholder="商品名称或品类" @input="markDirty" />
-          </el-form-item>
-          <el-form-item label="核心卖点">
-            <el-input v-model="ecommerce.sellingPoints" type="textarea" :rows="3" placeholder="材质、价格、使用场景、差异化能力" @input="markDirty" />
-          </el-form-item>
-          <el-form-item label="Hook">
-            <el-input v-model="ecommerce.hook" type="textarea" :rows="3" placeholder="开头三秒的冲突、问题或反常识" @input="markDirty" />
-          </el-form-item>
-          <el-form-item label="创意">
-            <el-input v-model="ecommerce.creative" type="textarea" :rows="5" placeholder="剧情冲突、反转、角色关系和商品出现方式" @input="markDirty" />
-          </el-form-item>
-          <el-form-item label="风格偏好">
-            <el-input v-model="ecommerce.preference" type="textarea" :rows="3" placeholder="画面风格、表演风格、节奏或平台偏好" @input="markDirty" />
+          <div class="toolGrid">
+            <el-form-item label="电商模板">
+              <el-select v-model="ecommerce.template" filterable clearable placeholder="选择模板" @change="applyTemplate">
+                <el-option v-for="item in shortDramaEcommerceTemplates" :key="item" :label="item" :value="item" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="Agent 模型">
+              <el-select v-model="modelKey" filterable placeholder="选择语言模型">
+                <el-option v-for="model in languageModels" :key="`${model.providerId}/${model.modelId}`" :label="`${model.providerLabel} / ${model.label}`" :value="`${model.providerId}\u001f${model.modelId}`" />
+              </el-select>
+            </el-form-item>
+          </div>
+          <el-form-item label="允许执行">
+            <el-switch v-model="confirmed" active-text="允许所选语言模型生成电商短剧方案" />
           </el-form-item>
         </el-form>
-      </section>
-
-      <section class="workspaceCard storyCard">
-        <header class="cardHeader"><div><span class="eyebrow">STORY PREVIEW</span><h3>方案预览</h3></div></header>
-        <div class="storyPoster">
-          <span>电商短剧</span>
-          <strong>{{ ecommerce.productName || "待配置商品" }}</strong>
-          <p>{{ ecommerce.hook || "填写 Hook 后显示开场钩子" }}</p>
-          <i>{{ ecommerce.sellingPoints || "核心卖点待补充" }}</i>
-        </div>
-        <div class="storyFlow">
-          <section><span>01</span><div><strong>Hook</strong><p>{{ ecommerce.hook || "尚未填写" }}</p></div></section>
-          <section><span>02</span><div><strong>创意</strong><p>{{ ecommerce.creative || "尚未填写" }}</p></div></section>
-          <section><span>03</span><div><strong>商品转化</strong><p>{{ ecommerce.sellingPoints || "尚未填写" }}</p></div></section>
-        </div>
-      </section>
-    </div>
-
-    <section class="workspaceCard taskCard">
-      <header class="cardHeader"><div><span class="eyebrow">TASK FILE</span><h3>任务记录</h3></div></header>
-      <div class="taskMeta">
-        <div><span>入口</span><strong>{{ entryLabel }}</strong></div>
-        <div><span>模板</span><strong>{{ ecommerce.template || "未选择" }}</strong></div>
-        <div><span>配置</span><code>.solodrama/ecommerce.json</code></div>
       </div>
-      <div v-if="plan" class="planResult"><div class="planHead"><strong>Agent 方案</strong><el-button text size="small" @click="copyPlan">复制</el-button></div><pre>{{ plan }}</pre></div>
-      <p>Agent 只生成电商短剧策划与分镜方案，不直接提交付费视频生成。</p>
+
+      <div v-if="showHook" class="toolPanel">
+        <label class="fieldLabel" for="ecommerceHook">开场 Hook</label>
+        <el-input id="ecommerceHook" v-model="ecommerce.hook" type="textarea" :rows="3" placeholder="开头三秒的冲突、问题、反常识或利益承诺" @input="markDirty" />
+      </div>
+      <div v-if="showStyle" class="toolPanel">
+        <label class="fieldLabel" for="ecommerceStyle">画面与表演风格</label>
+        <el-input id="ecommerceStyle" v-model="ecommerce.preference" type="textarea" :rows="3" placeholder="画面风格、表演节奏、镜头质感或平台表达偏好" @input="markDirty" />
+      </div>
+      <div v-if="showPreference" class="toolPanel">
+        <div class="toolGrid">
+          <div class="fieldBlock"><label class="fieldLabel" for="productName">商品</label><el-input id="productName" v-model="ecommerce.productName" placeholder="商品名称或品类" @input="markDirty" /></div>
+          <div class="fieldBlock"><label class="fieldLabel" for="sellingPoints">核心卖点</label><el-input id="sellingPoints" v-model="ecommerce.sellingPoints" type="textarea" :rows="3" placeholder="材质、价格、场景和差异化能力" @input="markDirty" /></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="resultGrid">
+      <article class="previewCard">
+        <header><span>方案预览</span><strong>{{ ecommerce.productName || entryLabel }}</strong></header>
+        <div class="previewFlow">
+          <div><span>01</span><section><strong>Hook</strong><p>{{ ecommerce.hook || "尚未填写开场钩子" }}</p></section></div>
+          <div><span>02</span><section><strong>创作要求</strong><p>{{ ecommerce.creative || "尚未描述电商短剧创意" }}</p></section></div>
+          <div><span>03</span><section><strong>商品转化</strong><p>{{ ecommerce.sellingPoints || "尚未填写核心卖点" }}</p></section></div>
+        </div>
+      </article>
+
+      <article class="planCard">
+        <header><div><span>AGENT RESULT</span><strong>执行方案</strong></div><el-button v-if="plan" text size="small" @click="copyPlan">复制</el-button></header>
+        <pre v-if="plan">{{ plan }}</pre>
+        <div v-else class="planEmpty"><icon-file-text :size="24" /><span>提交创作要求后，Agent 方案会显示在这里并保存到项目。</span></div>
+        <footer><span>配置：<code>.solodrama/ecommerce.json</code></span><span>{{ entryLabel }} · {{ ecommerce.template || "自定义模板" }}</span></footer>
+      </article>
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
+import { IconAdjustments, IconArrowUp, IconFileText, IconFlame, IconLoader2, IconPhoto, IconShoppingBag, IconSparkles, IconUser, IconVideo, IconWand } from "@tabler/icons-vue";
 import type { SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { shortDramaEcommerceTemplates } from "@solodrama/node-shared/studioCatalog";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
@@ -101,18 +112,60 @@ const taskSaved = ref(false);
 const confirmed = ref(false);
 const modelKey = ref("");
 const plan = ref("");
+const promptInput = ref<HTMLTextAreaElement>();
+const showSkillPanel = ref(false);
+const showHook = ref(false);
+const showStyle = ref(false);
+const showPreference = ref(false);
 const shortDrama = computed(() => props.settings.shortDrama ??= { creationMode: "ecommerce", ecommerceEntry: "product" });
 const ecommerce = computed(() => shortDrama.value.ecommerce ??= { template: "", productName: "", sellingPoints: "", hook: "", creative: "", preference: "" });
-const entryLabel = computed(() => ({ remakeVideo: "复刻视频", product: "商品", character: "角色" })[shortDrama.value.ecommerceEntry ?? "product"]);
+const creativeText = computed({
+  get: () => ecommerce.value.creative ?? "",
+  set: value => { ecommerce.value.creative = value; markDirty(); },
+});
+const entryOptions = [
+  { value: "remakeVideo" as const, label: "复刻视频", icon: IconVideo },
+  { value: "product" as const, label: "商品", icon: IconShoppingBag },
+  { value: "character" as const, label: "角色", icon: IconUser },
+];
+const entryLabel = computed(() => entryOptions.find(item => item.value === (shortDrama.value.ecommerceEntry ?? "product"))?.label ?? "商品");
+
+onMounted(() => {
+  const configured = props.settings.generationModels?.text;
+  const match = configured && props.languageModels?.find(model => model.providerId === configured.providerId && model.modelId === configured.modelId);
+  const first = match ?? props.languageModels?.[0];
+  if (first) modelKey.value = `${first.providerId}\u001f${first.modelId}`;
+});
 
 function markDirty() {
   taskSaved.value = false;
   emit("dirty");
 }
 
+function selectEntry(value: "remakeVideo" | "product" | "character") {
+  shortDrama.value.ecommerceEntry = value;
+  markDirty();
+}
+
 function applyTemplate(value: string) {
   if (value) ecommerce.value.productName ||= value.split("｜").at(-1) ?? value;
   markDirty();
+}
+
+function insertCreativeTemplate() {
+  const example = "帮我写一个 2 分钟左右的电商短剧，剧情紧凑、有反转，先抛出使用痛点，再用真实场景展示商品能力，结尾自然落到购买理由。";
+  if (!creativeText.value.trim()) creativeText.value = example;
+  promptInput.value?.focus();
+  markDirty();
+}
+
+async function submitPrompt() {
+  if (!confirmed.value || !modelKey.value || !creativeText.value.trim()) {
+    ElMessage.warning("请先填写创作要求并选择允许执行的 Agent 模型");
+    return;
+  }
+  await saveTask();
+  await generatePlan();
 }
 
 async function generatePlan() {
@@ -160,10 +213,24 @@ async function saveTask() {
 </script>
 
 <style scoped lang="scss">
-.ecommerceWorkspace { display: grid; gap: 14px; }.workspaceHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 18px; border: 1px solid var(--el-border-color-light); border-radius: 14px; background: linear-gradient(120deg, color-mix(in srgb, #f29b52 12%, var(--el-bg-color-overlay)), var(--el-bg-color-overlay)); }.workspaceHeader h2, .workspaceHeader p { margin: 0; }.workspaceHeader h2 { margin-top: 4px; font-size: 22px; }.workspaceHeader p { margin-top: 5px; color: var(--el-text-color-secondary); font-size: 12px; }.eyebrow { color: var(--el-color-primary); font-size: 9px; font-weight: 800; letter-spacing: .15em; }
-.workspaceGrid { display: grid; grid-template-columns: minmax(360px, .9fr) minmax(0, 1.1fr); gap: 14px; }.workspaceCard { padding: 16px; border: 1px solid var(--el-border-color-light); border-radius: 14px; background: var(--el-bg-color-overlay); }.cardHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }.cardHeader h3 { margin: 4px 0 0; font-size: 16px; }.configCard :deep(.el-form-item) { margin-bottom: 14px; }.configCard :deep(.el-select) { width: 100%; }.storyCard { display: flex; flex-direction: column; }.storyPoster { display: grid; min-height: 260px; align-content: end; gap: 8px; padding: 24px; border-radius: 14px; color: #fff; background: radial-gradient(circle at 80% 15%, #ffb56b66, transparent 35%), linear-gradient(145deg, #29324b, #111827 58%, #4b2b22); box-shadow: inset 0 0 0 1px #ffffff1f; }.storyPoster span { color: #ffd5a8; font-size: 10px; letter-spacing: .15em; }.storyPoster strong { max-width: 80%; font-size: 27px; line-height: 1.1; }.storyPoster p { max-width: 80%; margin: 0; color: #ffffffc7; font-size: 12px; line-height: 1.65; }.storyPoster i { color: #ffd9b3; font-size: 11px; font-style: normal; }
-.storyFlow { display: grid; gap: 8px; margin-top: 12px; }.storyFlow section { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; padding: 11px; border-radius: 10px; background: var(--el-fill-color-lighter); }.storyFlow section > span { color: var(--el-color-primary); font-size: 10px; font-weight: 800; }.storyFlow strong { font-size: 12px; }.storyFlow p { max-height: 110px; overflow: auto; margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
-.taskMeta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }.taskMeta > div { display: grid; gap: 4px; padding: 10px; border-radius: 9px; background: var(--el-fill-color-lighter); }.taskMeta span { color: var(--el-text-color-secondary); font-size: 10px; }.taskMeta strong, .taskMeta code { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }.headerActions { display: flex; gap: 8px; }.planResult { margin-top: 12px; padding: 12px; border-radius: 10px; background: var(--el-fill-color-lighter); }.planHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }.planResult pre { max-height: 420px; overflow: auto; margin: 9px 0 0; color: var(--el-text-color-regular); font: 11px/1.7 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; }
-.taskCard > p { margin: 12px 0 0; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.6; }
-@media (max-width: 980px) { .workspaceGrid { grid-template-columns: 1fr; }.taskMeta { grid-template-columns: 1fr; } }
+.ecommerceWorkspace { display: grid; gap: 16px; max-width: 1180px; margin: 0 auto; padding: 8px 0 30px; color: #1f2024; }
+.workspaceHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 20px 4px 8px; }.workspaceHeader h2 { margin: 5px 0 0; font-size: 25px; letter-spacing: -.035em; }.workspaceHeader p { margin: 7px 0 0; color: #8a8e98; font-size: 12px; }.eyebrow { color: #6c88a8; font-size: 9px; font-weight: 800; letter-spacing: .14em; }.headerActions { display: flex; align-items: center; gap: 9px; }.saveState { color: #999da6; font-size: 10px; }
+.creationCard { overflow: hidden; border: 1px solid #e5e8ee; border-radius: 20px; background: #fff; box-shadow: 0 14px 36px rgb(35 49 72 / 7%); }
+.entryCards { display: flex; gap: 10px; padding: 18px 18px 6px; }.entryCards button { position: relative; display: grid; width: 92px; height: 82px; place-items: center; border: 1px solid #eceff3; border-radius: 12px; color: #3a3e46; background: #f7f8fa; cursor: pointer; }.entryCards button:hover, .entryCards button.active { border-color: #b8c9dd; color: #18212b; background: #f0f5fb; box-shadow: inset 0 0 0 1px #dce8f5; }.entryBadge { position: absolute; top: 8px; left: 8px; padding: 3px 6px; border-radius: 5px; color: #fff; background: #25262b; font-size: 9px; }
+.promptBox { margin: 10px 16px 16px; border: 1px solid #e3e7ed; border-radius: 15px; background: #fcfcfd; }.promptBox:focus-within { border-color: #b8cbe0; box-shadow: 0 0 0 3px #e9f2fb; }.promptBox textarea { width: 100%; min-height: 150px; box-sizing: border-box; resize: vertical; padding: 17px; border: 0; outline: none; color: #20232a; background: transparent; font: inherit; font-size: 13px; line-height: 1.8; }.promptFooter { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px 11px; }.promptTools { display: flex; flex-wrap: wrap; gap: 3px; }.promptTools button { display: inline-flex; min-height: 29px; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: 7px; color: #666b74; background: transparent; font: inherit; font-size: 10px; cursor: pointer; }.promptTools button:hover { color: #1d2025; background: #eef2f6; }.sendButton { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; color: #fff; background: #202226; cursor: pointer; }.sendButton:hover { background: #000; }.sendButton:disabled { opacity: .4; cursor: not-allowed; }.spin { animation: spin 1s linear infinite; }
+.toolPanel { margin: 0 16px 14px; padding: 14px; border: 1px solid #e9ecf1; border-radius: 12px; background: #f8f9fb; }.toolPanel :deep(.el-select) { width: 100%; }.toolPanel :deep(.el-form-item:last-child) { margin-bottom: 0; }.toolGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }.fieldLabel { display: block; margin-bottom: 7px; color: #696e78; font-size: 10px; font-weight: 600; }.fieldBlock { min-width: 0; }
+.resultGrid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 14px; }.previewCard, .planCard { min-width: 0; padding: 17px; border: 1px solid #e6e9ef; border-radius: 16px; background: #fff; }.previewCard > header, .planCard > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }.previewCard > header span, .planCard > header span { color: #8c929c; font-size: 9px; letter-spacing: .12em; }.previewCard > header strong, .planCard > header strong { display: block; margin-top: 3px; font-size: 14px; }.previewFlow { display: grid; gap: 8px; margin-top: 14px; }.previewFlow > div { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 9px; padding: 11px; border-radius: 10px; background: #f7f8fa; }.previewFlow > div > span { color: #7194b8; font-size: 10px; font-weight: 700; }.previewFlow strong { font-size: 11px; }.previewFlow p { max-height: 100px; overflow: auto; margin: 4px 0 0; color: #747983; font-size: 11px; line-height: 1.6; white-space: pre-wrap; }
+.planCard { display: flex; flex-direction: column; }.planCard pre { flex: 1; max-height: 370px; overflow: auto; margin: 14px 0; padding: 14px; border-radius: 10px; color: #454a53; background: #f7f8fa; font: 11px/1.75 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; }.planEmpty { display: grid; flex: 1; min-height: 220px; place-items: center; align-content: center; gap: 9px; color: #9a9ea7; font-size: 11px; text-align: center; }.planCard footer { display: flex; justify-content: space-between; gap: 10px; color: #9a9ea7; font-size: 9px; }.planCard code { color: #6f7782; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 980px) { .resultGrid, .toolGrid { grid-template-columns: 1fr; }.workspaceHeader { flex-direction: column; }.headerActions { width: 100%; justify-content: space-between; } }
+@media (max-width: 620px) { .entryCards { flex-wrap: wrap; }.resultGrid { grid-template-columns: 1fr; }.promptTools button { padding-inline: 6px; } }
+/* 嵌入 Studio 深色画布时保持同一色彩体系。 */
+.ecommerceWorkspace { color: #f3f3f5; }
+.workspaceHeader { padding: 14px 2px 4px; }.workspaceHeader h2 { color: #f5f5f7; }.workspaceHeader p, .saveState { color: #8d919b; }.eyebrow { color: #67b9ef; }
+.creationCard, .previewCard, .planCard { border-color: #292930; background: #151518; box-shadow: none; }
+.entryCards button { border-color: #292930; color: #d9d9de; background: #19191d; }.entryCards button:hover, .entryCards button.active { border-color: #4b6c88; color: #fff; background: #1b2630; box-shadow: inset 0 0 0 1px #29465e; }.entryBadge { background: #303037; }
+.promptBox { border-color: #2c2c33; background: #0f0f12; }.promptBox:focus-within { border-color: #4e7899; box-shadow: 0 0 0 3px #213547; }.promptBox textarea { color: #eeeeF1; }.promptTools button { color: #979ba4; }.promptTools button:hover { color: #fff; background: #25252b; }.sendButton { color: #111; background: #f0f0f2; }.sendButton:hover { background: #fff; }
+.toolPanel { border-color: #2b2b32; background: #18181c; }.fieldLabel { color: #a6a9b1; }
+.previewCard > header strong, .planCard > header strong { color: #f1f1f4; }.previewCard > header span, .planCard > header span { color: #777c86; }.previewFlow > div { background: #1b1b20; }.previewFlow > div > span { color: #6fb6e4; }.previewFlow p { color: #9599a2; }
+.planCard pre { color: #c7cad1; background: #101013; }.planEmpty { color: #777c86; }.planCard footer { color: #777c86; }.planCard code { color: #a8adb6; }
 </style>

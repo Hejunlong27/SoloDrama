@@ -184,7 +184,7 @@ import {
 import type { Node } from "@vue-flow/core";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { readCanvasFiles } from "../canvas/canvasFiles";
-import { projectSettingsPath, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
+import { projectSettingsPath, readSoloDramaProject, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { styleByKey } from "@solodrama/node-shared/styleLibrary";
 import projectSetupDialog from "@/pages/home/projectSetupDialog.vue";
 import { buildProjectSettings, type ProjectSetupValue } from "@/lib/projectDefaults";
@@ -289,7 +289,7 @@ onScopeDispose(releaseMedia);
 async function refresh() {
   loading.value = true;
   try {
-    project.value = await files.readJson<SoloDramaProjectSettings>(projectSettingsPath).catch(() => undefined);
+    project.value = await readSoloDramaProject(files);
     canvases.value = await readCanvasFiles(files);
     const previews: Record<string, string> = {};
     await Promise.all(documentNodesFrom(canvases.value).map(async doc => {

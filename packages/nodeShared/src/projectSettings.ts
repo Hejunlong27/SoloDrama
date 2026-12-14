@@ -15,19 +15,34 @@ export type ProjectGenerationModels = Partial<Record<"text" | "image" | "video" 
 export type ComicStudioSettings = {
   styleId: string;
   styleName: string;
+  styleKey?: string;
+  stylePrompt?: string;
   audience: "male" | "female" | "general";
   genreIds: string[];
   chapterCount: number;
+  topic?: string;
+  topicPrompt?: string;
+  preference?: string;
+  scriptEngine?: string;
+  skillId?: string;
 };
 
 export type ShortDramaStudioSettings = {
-  creationMode: "scriptCreation" | "uploadScript" | "localization" | "ecommerce";
+  creationMode: "scriptCreation" | "uploadScript" | "localization" | "ecommerce" | "canvas";
   localizationMode?: "redraw" | "translate";
   sourceLanguage?: string;
   targetLanguage?: string;
   sourceVideoPath?: string;
   outputDirectory?: string;
   ecommerceEntry?: "remakeVideo" | "product" | "character";
+  genre?: string;
+  topic?: string;
+  topicPrompt?: string;
+  preference?: string;
+  audience?: "male" | "female" | "general";
+  scriptEngine?: string;
+  transcript?: string;
+  skillId?: string;
   ecommerce?: {
     template?: string;
     productName?: string;
@@ -40,7 +55,9 @@ export type ShortDramaStudioSettings = {
 
 export type SoloDramaProjectSettings = {
   version: 1;
+  id?: string;
   studioKind?: StudioKind;
+  brief?: string;
   shortDrama?: ShortDramaStudioSettings;
   comic?: ComicStudioSettings;
   name: string;
@@ -98,6 +115,8 @@ export const projectSettingsPath = ".solodrama/project.json";
 
 export async function readSoloDramaProject(files: WorkspaceFiles) {
   try {
+    const { entries } = await files.list(".solodrama");
+    if (!entries.some(entry => entry.name === "project.json" && entry.type === "file")) return undefined;
     return await files.readJson<SoloDramaProjectSettings>(projectSettingsPath);
   } catch {
     return undefined;

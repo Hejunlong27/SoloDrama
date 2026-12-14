@@ -23,7 +23,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
-import { projectSettingsPath } from "@solodrama/node-shared/projectSettings";
+import { projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
 import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
 import { providerBalances, useProviderBalances } from "@/lib/providerBilling";
 import { buildProjectSettings } from "@/lib/projectDefaults";
@@ -47,7 +47,7 @@ watch(visible, async value => {
   if (!value || !props.directory) return;
   loading.value = true;
   try {
-    project.value = await files.readJson<SoloDramaProjectSettings>(projectSettingsPath).catch(() => undefined);
+    project.value = await readSoloDramaProject(files);
     if (!project.value) {
       const name = props.directory.split(/[\/]/).filter(Boolean).at(-1) || "SoloDrama 项目";
       project.value = buildProjectSettings({ name, aspectRatio: "9:16", resolution: "1080P", width: 1080, height: 1920, styleKey: "", stylePrompt: "", language: "zh-CN", directorSkill: "", episodeCount: 1, episodeSeconds: 90, fps: 30, tts: { voice: "", speed: 1 } });

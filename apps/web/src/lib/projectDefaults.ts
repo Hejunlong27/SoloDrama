@@ -4,6 +4,7 @@ import type { StudioKind } from "@solodrama/node-shared/studioCatalog";
 export type ProjectSetupValue = Pick<SoloDramaProjectSettings,
   "name" | "aspectRatio" | "resolution" | "width" | "height" | "styleKey" | "stylePrompt" | "language" | "directorSkill"
   | "episodeCount" | "episodeSeconds" | "fps"> & {
+  brief?: string;
   studioKind?: StudioKind;
   shortDrama?: ShortDramaStudioSettings;
   comic?: ComicStudioSettings;
@@ -12,11 +13,19 @@ export type ProjectSetupValue = Pick<SoloDramaProjectSettings,
 
 export function buildProjectSettings(value: ProjectSetupValue, existing?: SoloDramaProjectSettings): SoloDramaProjectSettings {
   const now = new Date().toISOString();
+  const shortDrama = value.shortDrama
+    ? { ...(existing?.shortDrama ?? {}), ...value.shortDrama }
+    : existing?.shortDrama;
+  const comic = value.comic
+    ? { ...(existing?.comic ?? {}), ...value.comic }
+    : existing?.comic;
   return {
     version: 1,
+    id: existing?.id ?? crypto.randomUUID(),
     studioKind: value.studioKind ?? existing?.studioKind ?? "shortDrama",
-    ...(value.shortDrama ? { shortDrama: value.shortDrama } : {}),
-    ...(value.comic ? { comic: value.comic } : {}),
+    ...(shortDrama ? { shortDrama } : {}),
+    ...(comic ? { comic } : {}),
+    brief: value.brief ?? existing?.brief,
     name: value.name,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,

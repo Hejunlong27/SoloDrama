@@ -1,0 +1,5 @@
+interface:
+  display_name: "小说到短剧全流程"
+  short_description: "从小说拆解到剧本、资产、分镜与视频提示词的一体化生产"
+  default_prompt: "Use $novel-to-short-drama to turn this novel into a staged short-drama production package."
+  brand_color: "#B44A2F"

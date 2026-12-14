@@ -4,7 +4,7 @@
     class="canvas"
     :class="{ canvasUnselected: !canvasId, edgesHidden: !showEdges, handMode, multiSelectionMode: flow.multiSelectionActive.value, compositingEnabled: generalSettings.canvasCompositingEnabled }"
     :style="{ '--canvasEdgeColor': generalSettings.canvasEdgeColorMode === 'custom' ? generalSettings.canvasEdgeColor : 'var(--el-color-primary)' }"
-    @dblclick="openNodeMenu"
+    @dblclick.capture="openNodeMenu"
     @wheel.capture="zoomCanvas"
     @gesturestart.capture="zoomCanvas"
     @gesturechange.capture="zoomCanvas"
@@ -652,7 +652,10 @@ function selectFiles(position: { x: number; y: number }) {
 }
 
 function openNodeMenu(event: MouseEvent) {
-  if (event.target instanceof Element && event.target.classList.contains("vue-flow__pane")) nodeMenuRef.value?.openMenu(event, true);
+  if (!(event.target instanceof Element) || !event.target.classList.contains("vue-flow__pane")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  void nodeMenuRef.value?.openMenu(event, true);
 }
 
 function createEmptyNode(type: string) {

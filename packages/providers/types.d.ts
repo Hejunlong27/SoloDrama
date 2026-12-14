@@ -47,6 +47,7 @@ type ProviderTaskData = { [key: string]: ProviderTaskValue };
 
 interface ProviderContext<TConfig = Record<string, unknown>> {
   config: TConfig;
+  models: ProviderModel[];
   signal?: AbortSignal;
   /** 异步任务接单后立即等待保存；旧宿主缺省此能力，使用可选链调用。 */
   saveTaskData?: (data: ProviderTaskData) => Promise<void>;
@@ -239,6 +240,8 @@ interface ProviderDefinition<TRules extends readonly ProviderFormRule[] = readon
    * 提供此字段后可手动获取模型列表。
    */
   modelsUrl?: string;
+  /** 存在 apiKey 表单规则时，允许无密钥调用需显式设为 true。 */
+  apiKeyOptional?: boolean;
   protocol?: ProviderProtocol;
   /** 厂商说明的 Markdown 内容。 */
   readme?: string;

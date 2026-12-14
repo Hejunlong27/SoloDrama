@@ -51,13 +51,13 @@
         </el-form-item>
         <el-form-item v-else label="漫画画风">
           <el-select v-model="comicStyleId" class="projectStyle" filterable placeholder="选择漫画风格">
-            <el-option v-for="style in comicStudioStyles" :key="style.id" :label="`${style.category} · ${style.title}`" :value="style.id" />
+            <el-option v-for="style in styleLibrary" :key="style.key" :label="`${style.groupLabel} · ${style.nameZh}`" :value="style.key" />
           </el-select>
         </el-form-item>
         <template v-if="studioKind === 'shortDrama'">
-          <el-form-item label="短剧创作模式">
+          <el-form-item v-if="!fixedEcommerceModule" label="短剧创作模式">
             <el-select v-model="shortDramaMode">
-              <el-option v-for="item in shortDramaCreationModes" :key="item.id" :label="item.label" :value="item.id" />
+              <el-option v-for="item in availableShortDramaModes" :key="item.id" :label="item.label" :value="item.id" />
             </el-select>
           </el-form-item>
           <template v-if="shortDramaMode === 'localization'">
@@ -92,7 +92,7 @@
               <el-option v-for="item in projectLanguageOptions" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </el-form-item>
-          <el-form-item label="导演 Skill">
+          <el-form-item v-if="shortDramaMode !== 'ecommerce'" label="导演 Skill">
             <el-select v-model="directorSkill" filterable clearable :loading="loadingSkills" placeholder="可选；用于提示词增强和工作台导演约束">
               <el-option v-for="skill in skills" :key="skill.name" :label="skill.displayName || skill.name" :value="skill.name">
                 <div class="skillOption"><strong>{{ skill.displayName || skill.name }}</strong><span>{{ skill.description }}</span></div>
@@ -147,16 +147,19 @@ import { ElButton, ElDialog, ElDivider, ElForm, ElFormItem, ElInput, ElInputNumb
 import { IconAdjustmentsHorizontal, IconFolder } from "@tabler/icons-vue";
 import styleSelect from "@solodrama/node-shared/styleSelect";
 import { dimensionsFor, projectLanguageOptions, type ProjectLanguage, type ShortDramaStudioSettings } from "@solodrama/node-shared/projectSettings";
-import { styleByKey } from "@solodrama/node-shared/styleLibrary";
-import { comicAudienceOptions, comicStudioGenres, comicStudioStyles, shortDramaCreationModes, shortDramaLocalizationLanguages, shortDramaLocalizationModes, type StudioKind } from "@solodrama/node-shared/studioCatalog";
+import { styleByKey, styleLibrary } from "@solodrama/node-shared/styleLibrary";
+import { comicAudienceOptions, comicStudioGenres, shortDramaCreationModes, shortDramaLocalizationLanguages, shortDramaLocalizationModes, type StudioKind } from "@solodrama/node-shared/studioCatalog";
 import type { ProjectSetupValue } from "@/lib/projectDefaults";
 
 const visible = defineModel<boolean>({ default: false });
-const props = defineProps<{ directory: string; suggestedName?: string; settings?: import("@solodrama/node-shared/projectSettings").SoloDramaProjectSettings }>();
+const props = defineProps<{ directory: string; suggestedName?: string; initialStudioKind?: StudioKind; initialCreationMode?: string; initialEcommerceEntry?: "remakeVideo" | "product" | "character"; initialDraft?: { skillId: string; styleKey: string; genre: string; topic: string; topicPrompt?: string; audience: string; preference: string; aspectRatio: string; scriptEngine?: string }; settings?: import("@solodrama/node-shared/projectSettings").SoloDramaProjectSettings }>();
 const emit = defineEmits<{ confirm: [value: ProjectSetupValue] }>();
 const name = ref("");
 const studioKind = ref<StudioKind>("shortDrama");
 const shortDramaMode = ref<ShortDramaStudioSettings["creationMode"]>("scriptCreation");
+const validShortDramaModes: ShortDramaStudioSettings["creationMode"][] = ["scriptCreation", "uploadScript", "localization", "ecommerce", "canvas"];
+const fixedEcommerceModule = computed(() => studioKind.value === "shortDrama" && props.initialCreationMode === "ecommerce");
+const availableShortDramaModes = computed(() => shortDramaCreationModes.filter(item => item.id !== "ecommerce"));
 const localizationMode = ref<"redraw" | "translate">("translate");
 const sourceLanguage = ref("中文");
 const targetLanguage = ref("英语");
@@ -164,7 +167,7 @@ const ecommerceEntry = ref<"remakeVideo" | "product" | "character">("product");
 const aspectRatio = ref("9:16");
 const resolution = ref("1080P");
 const styleKey = ref("");
-const comicStyleId = ref(comicStudioStyles[0]?.id ?? "");
+const comicStyleId = ref(styleLibrary[0]?.key ?? "");
 const comicGenres = ref<string[]>(["urban"]);
 const comicAudience = ref<"male" | "female" | "general">("male");
 const comicChapterCount = ref(10);
@@ -172,17 +175,26 @@ const language = ref<ProjectLanguage>("zh-CN");
 const directorSkill = ref("");
 const skills = ref<{ name: string; displayName?: string; description?: string; enabled?: boolean }[]>([]);
 const loadingSkills = ref(false);
-const episodeCount = ref(30);
+const episodeCount = ref(10);
 const episodeSeconds = ref(90);
 const fps = ref(30);
 const ttsVoice = ref("default");
 const ttsSpeed = ref(1);
-const aspectOptions = [
+const shortDramaAspectOptions = [
   { label: "竖屏 9:16", value: "9:16" },
   { label: "竖版 3:4", value: "3:4" },
   { label: "横屏 16:9", value: "16:9" },
   { label: "方形 1:1", value: "1:1" },
 ];
+const comicAspectOptions = [
+  { label: "宽银幕 21:9", value: "21:9" },
+  { label: "横屏 16:9", value: "16:9" },
+  { label: "横版 4:3", value: "4:3" },
+  { label: "方形 1:1", value: "1:1" },
+  { label: "竖版 3:4", value: "3:4" },
+  { label: "竖屏 9:16", value: "9:16" },
+];
+const aspectOptions = computed(() => studioKind.value === "comic" ? comicAspectOptions : shortDramaAspectOptions);
 const resolutionOptions = ["720P", "1080P", "2K", "4K"];
 const dimensions = computed(() => dimensionsFor(aspectRatio.value, resolution.value));
 
@@ -196,7 +208,7 @@ watch(visible, value => {
     sourceLanguage.value = props.settings.shortDrama?.sourceLanguage ?? "中文";
     targetLanguage.value = props.settings.shortDrama?.targetLanguage ?? "英语";
     ecommerceEntry.value = props.settings.shortDrama?.ecommerceEntry ?? "product";
-    comicStyleId.value = props.settings.comic?.styleId ?? comicStudioStyles[0]?.id ?? "";
+    comicStyleId.value = [props.settings.comic?.styleId, props.settings.styleKey].find(key => key && styleByKey.has(key)) ?? styleLibrary[0]?.key ?? "";
     comicGenres.value = props.settings.comic?.genreIds ?? ["urban"];
     comicAudience.value = props.settings.comic?.audience ?? "male";
     comicChapterCount.value = props.settings.comic?.chapterCount ?? 10;
@@ -211,22 +223,29 @@ watch(visible, value => {
     ttsVoice.value = props.settings.tts.voice;
     ttsSpeed.value = props.settings.tts.speed;
   } else {
-    studioKind.value = "shortDrama";
-    shortDramaMode.value = "scriptCreation";
+    const draft = props.initialDraft;
+    studioKind.value = props.initialStudioKind ?? "shortDrama";
+    shortDramaMode.value = validShortDramaModes.includes(props.initialCreationMode as ShortDramaStudioSettings["creationMode"])
+      ? props.initialCreationMode as ShortDramaStudioSettings["creationMode"]
+      : "scriptCreation";
     localizationMode.value = "translate";
     sourceLanguage.value = "中文";
     targetLanguage.value = "英语";
-    ecommerceEntry.value = "product";
-    comicStyleId.value = comicStudioStyles[0]?.id ?? "";
-    comicGenres.value = ["urban"];
-    comicAudience.value = "male";
+    ecommerceEntry.value = props.initialEcommerceEntry ?? "product";
+    styleKey.value = draft?.styleKey && styleByKey.has(draft.styleKey) ? draft.styleKey : "";
+    comicStyleId.value = styleKey.value || styleLibrary[0]?.key || "";
+    aspectRatio.value = draft?.aspectRatio || (studioKind.value === "comic" ? "4:3" : "9:16");
+    const initialComicGenre = comicStudioGenres.find(item => item.id === draft?.genre || item.label === draft?.genre)?.id;
+    if (initialComicGenre) comicGenres.value = [initialComicGenre];
+    else comicGenres.value = ["urban"];
+    comicAudience.value = draft?.audience && ["male", "female", "general"].includes(draft.audience)
+      ? draft.audience as "male" | "female" | "general"
+      : "male";
     comicChapterCount.value = 10;
-    aspectRatio.value = "9:16";
     resolution.value = "1080P";
-    styleKey.value = "";
     language.value = "zh-CN";
     directorSkill.value = "";
-    episodeCount.value = 30;
+    episodeCount.value = 10;
     episodeSeconds.value = 90;
     fps.value = 30;
     ttsVoice.value = "default";
@@ -253,16 +272,27 @@ function aspectStyle(value: string) {
 
 function submit() {
   const style = styleByKey.get(styleKey.value);
-  const comicStyle = comicStudioStyles.find(item => item.id === comicStyleId.value);
+  const comicStyle = styleByKey.get(comicStyleId.value);
   const size = dimensions.value;
+  const previousComic = props.settings?.comic;
   const comic = studioKind.value === "comic" ? {
-    styleId: comicStyle?.id ?? "",
-    styleName: comicStyle?.title ?? "",
+    ...(previousComic ?? {}),
+    styleId: comicStyle?.key ?? "",
+    styleName: comicStyle?.nameZh ?? "",
+    styleKey: comicStyle?.key ?? "",
+    stylePrompt: comicStyle?.promptZh ?? "",
     audience: comicAudience.value,
     genreIds: [...comicGenres.value],
     chapterCount: comicChapterCount.value,
+    topic: props.initialDraft?.topic || previousComic?.topic,
+    topicPrompt: props.initialDraft?.topicPrompt || previousComic?.topicPrompt,
+    preference: props.initialDraft?.preference || previousComic?.preference,
+    scriptEngine: props.initialDraft?.scriptEngine || previousComic?.scriptEngine,
+    skillId: props.initialDraft?.skillId || previousComic?.skillId,
   } : undefined;
+  const previousShortDrama = props.settings?.shortDrama;
   const shortDrama = studioKind.value === "shortDrama" ? {
+    ...(previousShortDrama ?? {}),
     creationMode: shortDramaMode.value,
     ...(shortDramaMode.value === "localization" ? {
       localizationMode: localizationMode.value,
@@ -270,9 +300,19 @@ function submit() {
       targetLanguage: targetLanguage.value,
     } : {}),
     ...(shortDramaMode.value === "ecommerce" ? { ecommerceEntry: ecommerceEntry.value } : {}),
+    genre: props.initialDraft?.genre || previousShortDrama?.genre,
+    topic: props.initialDraft?.topic || previousShortDrama?.topic,
+    topicPrompt: props.initialDraft?.topicPrompt || previousShortDrama?.topicPrompt,
+    preference: props.initialDraft?.preference || previousShortDrama?.preference,
+    audience: props.initialDraft?.audience && ["male", "female", "general"].includes(props.initialDraft.audience)
+      ? props.initialDraft.audience as "male" | "female" | "general"
+      : previousShortDrama?.audience,
+    scriptEngine: props.initialDraft?.scriptEngine || previousShortDrama?.scriptEngine,
+    skillId: props.initialDraft?.skillId || previousShortDrama?.skillId,
   } : undefined;
   emit("confirm", {
     name: name.value.trim() || "SoloDrama",
+    ...(props.settings?.brief ? { brief: props.settings.brief } : {}),
     studioKind: studioKind.value,
     ...(shortDrama ? { shortDrama } : {}),
     ...(comic ? { comic } : {}),
@@ -280,8 +320,8 @@ function submit() {
     resolution: resolution.value,
     width: size.width,
     height: size.height,
-    styleKey: studioKind.value === "comic" ? comicStyle?.id ?? "" : style?.key ?? "",
-    stylePrompt: studioKind.value === "comic" ? `Comic illustration in ${comicStyle?.title ?? "selected style"} style, category ${comicStyle?.category ?? "comic"}; consistent character identity, clean panel composition, no lettering or watermark.` : style?.promptZh ?? "",
+    styleKey: studioKind.value === "comic" ? comicStyle?.key ?? "" : style?.key ?? "",
+    stylePrompt: studioKind.value === "comic" ? comicStyle?.promptZh ?? "" : style?.promptZh ?? "",
     language: studioKind.value === "comic" ? "zh-CN" : language.value,
     directorSkill: studioKind.value === "comic" ? "" : directorSkill.value,
     episodeCount: studioKind.value === "comic" ? comicChapterCount.value : episodeCount.value,

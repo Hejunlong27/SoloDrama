@@ -233,7 +233,7 @@ import { ElMessage } from "element-plus";
 import { IconArrowLeft, IconCpu, IconPalette } from "@tabler/icons-vue";
 import { episodeScriptPath, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type ScriptUnderstanding } from "@solodrama/production";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
-import { projectSettingsPath } from "@solodrama/node-shared/projectSettings";
+import { projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
 import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
 import http from "@/lib/http";
 import productionOverview from "./productionOverview.vue";
@@ -288,6 +288,7 @@ const shortDramaModeLabel = computed(() => ({
   uploadScript: "上传剧本",
   localization: "本土化/出海",
   ecommerce: "电商短剧",
+  canvas: "短剧画布",
 })[shortDramaMode.value]);
 const studioFallbackName = computed(() => studioKind.value === "comic" ? "AI 漫画制作引擎" : "AI 短剧制作引擎");
 const studioFallbackSummary = computed(() => studioKind.value === "comic"
@@ -699,7 +700,7 @@ async function load() {
       http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } }),
       http<LanguageModel[]>({ method: "GET", url: "/api/ai/models" }),
       http<MediaModel[]>({ method: "GET", url: "/api/ai/media/models" }),
-      workspaceFiles.readJson<SoloDramaProjectSettings>(projectSettingsPath).catch(() => undefined),
+      readSoloDramaProject(workspaceFiles),
       readProductionHead(),
     ]);
     document.value = production;

@@ -38,11 +38,27 @@ const router = createRouter({
     },
     {
       path: "/home",
+      redirect: "/studio",
+    },
+    {
+      path: "/legacy/home",
       component: () => import("@/pages/home/index.vue"),
     },
     {
+      path: "/studio",
+      component: () => import("@/pages/studio/index.vue"),
+    },
+    {
+      path: "/studio/new/:kind",
+      component: () => import("@/pages/studio/index.vue"),
+    },
+    {
+      path: "/studio/project/:projectId/:section?",
+      component: () => import("@/pages/studio/studioWorkbench.vue"),
+    },
+    {
       path: "/canvas",
-      redirect: "/workspace",
+      redirect: "/legacy/workspace",
     },
     {
       path: "/reviewCapture",
@@ -50,7 +66,14 @@ const router = createRouter({
     },
     {
       path: "/workspace",
-      beforeEnter: () => publicWeb.value && !useWorkspaceStore().project ? { path: "/home", replace: true } : true,
+      redirect: () => {
+        const projectId = useWorkspaceStore().project?.id;
+        return projectId ? { path: `/studio/project/${projectId}/assets`, replace: true } : { path: "/studio", replace: true };
+      },
+    },
+    {
+      path: "/legacy/workspace",
+      beforeEnter: () => publicWeb.value && !useWorkspaceStore().project ? { path: "/studio", replace: true } : true,
       component: () => import("@/pages/workspace/index.vue"),
     },
     adminRoute,

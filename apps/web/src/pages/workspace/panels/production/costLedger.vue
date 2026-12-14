@@ -105,7 +105,8 @@ async function load() {
   loading.value = true;
   try {
     const files = useWorkspaceFiles(props.directory);
-    const raw = await files.readJson<unknown>(".solodrama/budget.json").catch(error => { if (axios.isAxiosError(error) && error.response?.status === 404) return null; throw error; });
+    const directoryEntries = await files.list(".solodrama").then(result => result.entries).catch(() => []);
+    const raw = directoryEntries.some(entry => entry.name === "budget.json" && entry.type === "file") ? await files.readJson<unknown>(".solodrama/budget.json") : null;
     budgetFile.value = raw ? normalizeBudget(raw) : { currency: "CNY", budget: null, entries: [] };
     budgetDraft.value = budgetFile.value.budget;
     currencyDraft.value = budgetFile.value.currency;

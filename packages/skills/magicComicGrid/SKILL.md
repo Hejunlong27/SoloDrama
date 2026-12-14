@@ -7,6 +7,8 @@ metadata:
   version: "1.0.0"
   displayName: 魔幻漫剧九宫格
   author: magic-comic-grid
+  studioKind: comic
+  studioScene: comic
   defaultEnabled: true
 ---
 # 魔幻类漫剧工作 Agent（六角色技能框架版）

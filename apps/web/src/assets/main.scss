@@ -63,3 +63,112 @@ body,
 *::-webkit-scrollbar-track {
   background-color: transparent;
 }
+
+// ACT: 工作室沿用即梦式深色壳层；变量挂在 body 上，使 appendToBody 的设置与 Provider 弹窗继承同一主题。
+body.studioTheme {
+  --el-bg-color: #0b0b0d;
+  --el-bg-color-page: #0b0b0d;
+  --el-bg-color-overlay: #17171b;
+  --el-text-color-primary: #f3f3f5;
+  --el-text-color-regular: #c9c9ce;
+  --el-text-color-secondary: #85858b;
+  --el-text-color-placeholder: #6d6d73;
+  --el-text-color-disabled: #55555b;
+  --el-border-color: #303037;
+  --el-border-color-light: #29292f;
+  --el-border-color-lighter: #242429;
+  --el-border-color-extra-light: #202024;
+  --el-border-color-dark: #3a3a42;
+  --el-fill-color: #202025;
+  --el-fill-color-light: #1b1b1f;
+  --el-fill-color-lighter: #17171b;
+  --el-fill-color-extra-light: #141417;
+  --el-fill-color-dark: #27272d;
+  --el-fill-color-darker: #303037;
+  --el-fill-color-blank: #111114;
+  --el-mask-color: #0009;
+  --el-mask-color-extra-light: #0006;
+  --el-box-shadow: 0 12px 32px #0006;
+  --el-box-shadow-light: 0 8px 24px #0004;
+  --el-box-shadow-lighter: 0 4px 14px #0003;
+  --el-box-shadow-dark: 0 16px 48px #0009;
+  --el-color-primary: #e8e8eb;
+  --el-color-primary-light-3: #bfbfc3;
+  --el-color-primary-light-5: #8d8d92;
+  --el-color-primary-light-7: #4d4d52;
+  --el-color-primary-light-8: #37373b;
+  --el-color-primary-light-9: #242428;
+  --el-color-primary-dark-2: #f5f5f7;
+  color-scheme: dark;
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color);
+  font-family: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+
+  .el-dialog {
+    overflow: hidden;
+    border: 1px solid var(--el-border-color-light);
+    background: #111114;
+    box-shadow: 0 24px 80px #000b;
+  }
+
+  .el-dialog__header {
+    margin: 0;
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+  }
+
+  .el-dialog__title {
+    color: var(--el-text-color-primary);
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+  }
+
+  .el-dialog__body {
+    padding: 18px 20px;
+    color: var(--el-text-color-regular);
+  }
+
+  .el-dialog__footer {
+    padding: 14px 20px 18px;
+    border-top: 1px solid var(--el-border-color-lighter);
+  }
+
+  .el-card {
+    --el-card-bg-color: #17171b;
+    border-color: var(--el-border-color-light);
+    background: var(--el-card-bg-color);
+  }
+
+  .el-input__wrapper,
+  .el-select__wrapper,
+  .el-textarea__inner,
+  .el-input-number,
+  .el-segmented {
+    background: #111114;
+  }
+
+  .el-input__wrapper,
+  .el-select__wrapper,
+  .el-textarea__inner {
+    box-shadow: 0 0 0 1px var(--el-border-color) inset;
+  }
+
+  .el-input__wrapper.is-focus,
+  .el-select__wrapper.is-focused,
+  .el-textarea__inner:focus {
+    box-shadow: 0 0 0 1px #8d8d92 inset, 0 0 0 3px #ffffff12;
+  }
+
+  .el-popper.is-light,
+  .el-dropdown__popper,
+  .el-select__popper,
+  .el-popover.el-popper {
+    border-color: var(--el-border-color-light);
+    background: #17171b;
+  }
+
+  .el-drawer {
+    background: #111114;
+  }
+}

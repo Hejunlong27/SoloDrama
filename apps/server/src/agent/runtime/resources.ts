@@ -3,13 +3,13 @@ import { readFile } from "@solodrama/file";
 import { join } from "node:path";
 import { DefaultResourceLoader, SettingsManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { buildSystemPrompt } from "@/agent/runtime/prompt";
-import { loadAgentSkills } from "@/agent/skills";
+import { loadAgentSkills, type StudioSkillAccessScope } from "@/agent/skills";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
 import { isMemoryEnabled, readDocument } from "@/utils/personalization";
 import conf from "@/utils/conf";
 import { getRuntimePlatform } from "@/lib/platform";
 
-export async function createAgentResources(cwd: string, tools: ToolDefinition[], settings = SettingsManager.inMemory(), instructions = "") {
+export async function createAgentResources(cwd: string, tools: ToolDefinition[], settings = SettingsManager.inMemory(), instructions = "", studioScope?: StudioSkillAccessScope) {
   const savedPrompt = conf.get("settings", {}).agentSystemPrompt;
   const systemPrompt = typeof savedPrompt === "string" ? savedPrompt : undefined;
   const agentDir = join(cwd, ".agent");
@@ -19,7 +19,7 @@ export async function createAgentResources(cwd: string, tools: ToolDefinition[],
     throw new Error(t`读取工作区 AGENTS.md 失败：${error.message}`, { cause: error });
   });
   const [globalAgents, memory] = await Promise.all([readDocument("agents"), isMemoryEnabled() ? readDocument("memory") : { content: "" }]);
-  const skills = loadAgentSkills(cwd);
+  const skills = loadAgentSkills(cwd, undefined, studioScope);
   const sdkSkills = tools.some(tool => tool.name === "skillOperator")
     ? { ...skills, skills: skills.skills.map(skill => ({ ...skill, disableModelInvocation: true })) }
     : skills;

@@ -1,22 +1,9 @@
-// 由 D:/剧本/画风库_服务端全量.md 一次性生成，共 306 条。
-// 数据来源：RHSTORY POST /aivideo/styles/list，抓取时间 2026-10-15。
-export type StyleLibraryItem = {
-  number: number;
-  title: string;
-  groupKey: "realistic" | "3d-special" | "2d" | "custom";
-  groupLabel: string;
-  key: string;
-  id: number;
-  sortOrder: number;
-  nameZh: string;
-  nameEn: string;
-  nameJa: string;
-  nameKo: string;
-  promptZh: string;
-  promptEn: string;
-};
+import { studioStyleLibrary, type StudioStyleDefinition } from "./studioStyleLibrary";
 
-export const styleLibrary: StyleLibraryItem[] = [
+// 旧版 306 条画风仅用于兼容旧项目的 styleKey 与提示词读取，不再出现在产品画风库中。
+export type StyleLibraryItem = StudioStyleDefinition;
+
+const legacyStyleLibrary: StyleLibraryItem[] = [
   {
     "number": 1,
     "title": "🎬 电影超写实",
@@ -4611,6 +4598,7 @@ export const styleLibrary: StyleLibraryItem[] = [
 
 export type StyleGroup = { key: StyleLibraryItem["groupKey"]; label: string; styles: StyleLibraryItem[] };
 
+export const styleLibrary: StyleLibraryItem[] = studioStyleLibrary;
 export const styleGroups: StyleGroup[] = [
   { key: "realistic", label: "真人", styles: styleLibrary.filter(item => item.groupKey === "realistic") },
   { key: "3d-special", label: "3D", styles: styleLibrary.filter(item => item.groupKey === "3d-special") },
@@ -4618,27 +4606,14 @@ export const styleGroups: StyleGroup[] = [
   { key: "custom", label: "自定义", styles: styleLibrary.filter(item => item.groupKey === "custom") },
 ];
 
-export const styleByKey = new Map(styleLibrary.map(item => [item.key, item]));
+const legacyStyleByKey = new Map(legacyStyleLibrary.map(item => [item.key, item]));
+export const styleByKey = new Map([...legacyStyleByKey, ...styleLibrary.map(item => [item.key, item] as const)]);
 const builtinStyleLibrary = [...styleLibrary];
 
-export const featuredStyleKeys = [
-  "cinematic",
-  "tv-drama",
-  "cn-urban-realism",
-  "cn-cold-suspense",
-  "cn-costume-softlight",
-  "anime-style-3d",
-  "ghibli",
-  "ink-wash",
-  "pixar-disney",
-  "3d-guochao",
-  "3d-semi-realistic",
-  "otome-game-3d",
-  "jrpg-fantasy-cg",
-] as const;
+export const featuredStyleKeys = studioStyleLibrary.map(item => item.key);
 export const defaultEnabledStyleKeys = [...featuredStyleKeys];
-export const presetStyleRevision = 2;
-export const presetAddedStyleKeys = ["3d-guochao", "3d-semi-realistic", "otome-game-3d", "jrpg-fantasy-cg"] as const;
+export const presetStyleRevision = 3;
+export const presetAddedStyleKeys = [] as const;
 export const stylePreferenceStorageKey = "solodrama.enabledStyleKeys";
 export const stylePreferenceEvent = "solodrama:style-library-changed";
 
@@ -4694,14 +4669,21 @@ export function registerCustomStyles(value: unknown) {
   }));
   styleLibrary.splice(0, styleLibrary.length, ...builtinStyleLibrary, ...customItems);
   styleByKey.clear();
+  for (const item of legacyStyleLibrary) styleByKey.set(item.key, item);
   for (const item of styleLibrary) styleByKey.set(item.key, item);
   for (const group of styleGroups) group.styles.splice(0, group.styles.length, ...styleLibrary.filter(item => item.groupKey === group.key));
   return custom;
 }
 
 export function normalizeEnabledStyleKeys(value: unknown) {
-  const keys = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && styleByKey.has(item)) : [];
-  return keys.length ? [...new Set(keys)] : [...defaultEnabledStyleKeys];
+  const rawKeys = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && styleByKey.has(item)) : [];
+  if (!rawKeys.length) return [...defaultEnabledStyleKeys];
+  // 旧版画风库升级到 12 套内置风格时，旧 key 只用于读取旧项目提示词，不再作为启用列表。
+  if (rawKeys.some(key => legacyStyleByKey.has(key))) {
+    const currentKeys = rawKeys.filter(key => styleLibrary.some(item => item.key === key));
+    return [...new Set([...defaultEnabledStyleKeys, ...currentKeys])];
+  }
+  return [...new Set(rawKeys)];
 }
 
 export function migrateEnabledStyleKeys(value: unknown, revision: number) {

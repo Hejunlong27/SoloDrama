@@ -47,6 +47,8 @@ type AgentOptions = {
   streamingBehavior?: "steer" | "followUp";
   canvas?: CanvasContext;
   question?: QuestionContext;
+  studioKind?: "shortDrama" | "comic";
+  studioScene?: string;
   signal?: AbortSignal;
   onCancel?: () => void;
   onCanvasCancel?: (reason: Error) => void;
@@ -68,6 +70,8 @@ export async function run(
     streamingBehavior,
     canvas,
     question,
+    studioKind,
+    studioScene,
     signal,
     onCancel,
     onCanvasCancel,
@@ -149,6 +153,7 @@ export async function run(
   let messageAccepted = false;
   try {
     signal.throwIfAborted();
+    const studioScope = studioKind || studioScene ? { studioKind, studioScene } : undefined;
     const history = newHistory ?? SessionManager.open(sessionPath!, sessionsDir, cwd);
     const file = basename(history.getSessionFile()!);
     const parentFile = getParentSessionFile(history);
@@ -171,7 +176,7 @@ export async function run(
     };
     unregister = registerAgentSession(history.getSessionFile()!, active);
     if (!runId) unregisterRun = registerAgentRun({ runId: active.runId, directory: Promise.resolve(cwd), abort: active.abort, finished: finished.promise });
-    const tools = await createAgentTools(cwd, canvas, question);
+    const tools = await createAgentTools(cwd, canvas, question, true, studioScope);
     if (isMemoryEnabled()) {
       const memoryTool = createMemoryTool();
       if (tools.some(tool => tool.name === memoryTool.name)) throw new Error("工具名称 memory 已被内置全局记忆工具占用");
@@ -187,7 +192,7 @@ export async function run(
       try {
         return await runDelegatedAgent({
           cwd, parentFile: member.parentFile, name: member.name, task: message.content, message,
-          providerId: member.providerId, modelId: member.modelId, thinkingLevel: member.thinkingLevel,
+          providerId: member.providerId, modelId: member.modelId, thinkingLevel: member.thinkingLevel, studioKind, studioScene,
           canvas, signal: taskSignal, send, onReady,
           onCanvasCancel: reason => { controller.abort(reason); onCanvasCancel?.(reason); },
         });
@@ -200,13 +205,13 @@ export async function run(
     tools.push(await createSubAgentTool({
       cwd, tools, canvas, modelRuntime: runtime, model: runtimeModel, thinkingLevel: effectiveThinkingLevel,
       runTask: (name, task, taskSignal, onProgress) => runDelegatedAgent({
-        cwd, parentFile: file, name, task, providerId, modelId, thinkingLevel, canvas, signal: taskSignal, send, onProgress,
+        cwd, parentFile: file, name, task, providerId, modelId, thinkingLevel, studioKind, studioScene, canvas, signal: taskSignal, send, onProgress,
         onCanvasCancel: reason => { controller.abort(reason); onCanvasCancel?.(reason); },
       }),
     }));
     const resources = await createAgentResources(cwd, tools, undefined, child
       ? `## 子 Agent 职责\n你正在执行委派任务：${JSON.stringify({ file, name: child.name, task: child.task })}。遵守当前工作区规则与授权，用户可以进入此子会话补充要求。需要其他 Agent 配合时使用 listAgents 与 sendAgentMessage 直接沟通。重要进展与最终结论使用 report 上报父 Agent。`
-      : "");
+      : "", studioScope);
     const resendEntry = resendFrom ? history.getBranch().find((item) => item.id === resendFrom) : undefined;
     if (resendFrom && (resendEntry?.type !== "message" || resendEntry.message.role !== "user")) {
       throw Object.assign(new Error("重发消息不在当前对话中，请重新打开对话"), { status: 400 });

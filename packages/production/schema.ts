@@ -39,7 +39,7 @@ export const canvasBindingSchema = z.object({
 export const generationJobSchema = z.object({
   id,
   taskId: z.string().min(1).max(128),
-  kind: z.enum(["storyboard", "storyboardSheet", "shotImage", "blocking", "characterReference", "locationReference", "propReference", "voice", "voiceDesign", "music", "sfx"]),
+  kind: z.enum(["storyboard", "storyboardSheet", "shotImage", "blocking", "comicPanelImage", "comicVoice", "characterReference", "locationReference", "propReference", "voice", "voiceDesign", "videoDubbing", "music", "sfx"]),
   mediaType: mediaType,
   targetId: id,
   variantId: id.optional(),
@@ -341,8 +341,129 @@ export const episodeVideoJobSchema = z.object({
   completedAt: timestamp.optional(),
 });
 
+export const comicBubbleSchema = z.object({
+  id,
+  kind: z.enum(["dialogue", "narration", "sfx"]).default("dialogue"),
+  text: z.string().max(20000).default(""),
+  speakerId: id.optional(),
+  x: z.number().min(0).max(1).default(0.08),
+  y: z.number().min(0).max(1).default(0.08),
+  width: z.number().positive().max(1).default(0.84),
+  height: z.number().positive().max(1).default(0.16),
+  order: z.number().int().nonnegative().default(0),
+  revision: z.number().int().nonnegative().default(0),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+export const comicPanelSchema = z.object({
+  id,
+  number: z.number().int().positive(),
+  shape: z.enum(["rect", "wide", "square", "tall", "free"]).default("rect"),
+  x: z.number().min(0).max(1).default(0),
+  y: z.number().min(0).max(1).default(0),
+  width: z.number().positive().max(1).default(1),
+  height: z.number().positive().max(1).default(1),
+  description: z.string().max(20000).default(""),
+  prompt: z.string().max(100000).default(""),
+  negativePrompt: z.string().max(20000).default(""),
+  imageAssetId: id.optional(),
+  characterIds: z.array(id).default([]),
+  locationId: id.optional(),
+  propIds: z.array(id).default([]),
+  bubbles: z.array(comicBubbleSchema).default([]),
+  confirmed: z.boolean().default(false),
+  revision: z.number().int().nonnegative().default(0),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+export const comicPageSchema = z.object({
+  id,
+  number: z.number().int().positive(),
+  title: z.string().max(200).default(""),
+  layout: z.enum(["free", "grid2", "grid3", "cinematic", "vertical"]).default("free"),
+  width: z.number().positive().max(8192).default(1080),
+  height: z.number().positive().max(8192).default(1920),
+  background: z.string().max(10000).default(""),
+  panels: z.array(comicPanelSchema).default([]),
+  thumbnailAssetId: id.optional(),
+  status,
+  confirmed: z.boolean().default(false),
+  revision: z.number().int().nonnegative().default(0),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+export const comicChapterSchema = z.object({
+  id,
+  number: z.number().int().positive(),
+  title: z.string().max(200).default(""),
+  synopsis: z.string().max(20000).default(""),
+  script: z.string().max(2000000).default(""),
+  pages: z.array(comicPageSchema).default([]),
+  status,
+  confirmed: z.boolean().default(false),
+  revision: z.number().int().nonnegative().default(0),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+export const comicMotionItemSchema = z.object({
+  id,
+  pageId: id,
+  panelId: id.optional(),
+  startMs: z.number().int().nonnegative().default(0),
+  durationMs: z.number().int().positive().max(3600000).default(2500),
+  effect: z.enum(["still", "zoomIn", "zoomOut", "panLeft", "panRight"]).default("still"),
+  transition: z.enum(["cut", "fade", "slide"]).default("fade"),
+  audioAssetId: id.optional(),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+export const comicAudioClipSchema = z.object({
+  id,
+  kind: z.enum(["voice", "music", "sfx"]).default("voice"),
+  track: z.string().min(1).max(120).default("dialogue"),
+  label: z.string().max(200).default(""),
+  assetId: id.optional(),
+  startMs: z.number().int().nonnegative().default(0),
+  durationMs: z.number().int().positive().max(3600000).default(3000),
+  offsetMs: z.number().int().nonnegative().default(0),
+  volume: z.number().min(0).max(4).default(1),
+  muted: z.boolean().default(false),
+  fadeInMs: z.number().int().nonnegative().max(60000).default(0),
+  fadeOutMs: z.number().int().nonnegative().max(60000).default(0),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+export const comicSubtitleClipSchema = z.object({
+  id,
+  text: z.string().max(20000).default(""),
+  style: z.enum(["dialogue", "narration", "sfx"]).default("dialogue"),
+  startMs: z.number().int().nonnegative().default(0),
+  durationMs: z.number().int().positive().max(3600000).default(2500),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+export const comicDocumentSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  revision: z.number().int().nonnegative().default(0),
+  chapters: z.array(comicChapterSchema).default([]),
+  motionItems: z.array(comicMotionItemSchema).default([]),
+  audioClips: z.array(comicAudioClipSchema).default([]),
+  subtitleClips: z.array(comicSubtitleClipSchema).default([]),
+  selectedChapterId: id.optional(),
+  selectedPageId: id.optional(),
+  readingMode: z.enum(["scroll", "page", "animation"]).default("page"),
+  updatedAt: timestamp,
+});
+
 export const productionDocumentSchema = z.object({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]).default(1),
   revision: z.number().int().nonnegative(),
   id,
   name: z.string().min(1).max(200),
@@ -390,7 +511,9 @@ export const productionDocumentSchema = z.object({
     }).default({ enabled: true, preset: "tiktok", fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.08 }),
   }).default({ aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4", subtitle: { enabled: true, preset: "tiktok", fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.08 } }),
   sources: z.array(z.object({ id, kind: z.string().max(80), providerId: z.string().max(96).optional(), modelId: z.string().max(256).optional(), inputHash: z.string().max(128), section: z.string().max(120), rawResponse: z.string().max(500000).optional(), createdAt: timestamp })).default([]),
-  revisions: z.array(z.object({ revision: z.number().int().nonnegative(), action: z.string().max(120), createdAt: timestamp, snapshot: z.string().max(16 * 1024 * 1024) })).max(20).default([]),
+  externalizedContent: z.object({ version: z.literal(1), path: z.string().min(1).max(4096) }).optional(),
+  revisions: z.array(z.object({ revision: z.number().int().nonnegative(), action: z.string().max(120), createdAt: timestamp, snapshot: z.string().max(16 * 1024 * 1024).default(""), snapshotPath: z.string().min(1).max(4096).optional() })).max(20).default([]),
+  comic: comicDocumentSchema.optional(),
   confirmedSections: z.record(z.string(), z.boolean()).default({}),
   createdAt: timestamp,
   updatedAt: timestamp,
@@ -423,12 +546,24 @@ export type ProductionVariant = z.infer<typeof productionVariantSchema>;
 export type ProductionLocation = z.infer<typeof locationSchema>;
 export type ProductionProp = z.infer<typeof propSchema>;
 export type ProductionTimelineItem = z.infer<typeof timelineItemSchema>;
+export type ComicBubble = z.infer<typeof comicBubbleSchema>;
+export type ComicPanel = z.infer<typeof comicPanelSchema>;
+export type ComicPage = z.infer<typeof comicPageSchema>;
+export type ComicChapter = z.infer<typeof comicChapterSchema>;
+export type ComicMotionItem = z.infer<typeof comicMotionItemSchema>;
+export type ComicAudioClip = z.infer<typeof comicAudioClipSchema>;
+export type ComicSubtitleClip = z.infer<typeof comicSubtitleClipSchema>;
+export type ComicDocument = z.infer<typeof comicDocumentSchema>;
 export type ProductionDocument = z.infer<typeof productionDocumentSchema>;
 export type ScriptUnderstanding = z.infer<typeof scriptUnderstandingSchema>;
 
+export function emptyComicDocument(): ComicDocument {
+  return { schemaVersion: 1, revision: 0, chapters: [], motionItems: [], audioClips: [], subtitleClips: [], readingMode: "page", updatedAt: Date.now() };
+}
+
 export function emptyProductionDocument(name: string): ProductionDocument {
   const now = Date.now();
-  return { schemaVersion: 1, revision: 0, id: crypto.randomUUID(), name, description: "", storyIdea: "", synopsis: "", world: "", characters: [], locations: [], props: [], storyTimeline: [], continuityWarnings: [], episodes: [], assets: [], timeline: [], canvasBindings: [], generationJobs: [], storyboardSheets: [], episodeVideoJobs: [], output: { aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4", subtitle: { enabled: true, preset: "tiktok", fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.08 } }, sources: [], revisions: [], confirmedSections: {}, createdAt: now, updatedAt: now };
+  return { schemaVersion: 2, revision: 0, id: crypto.randomUUID(), name, description: "", storyIdea: "", synopsis: "", world: "", characters: [], locations: [], props: [], storyTimeline: [], continuityWarnings: [], episodes: [], assets: [], timeline: [], canvasBindings: [], generationJobs: [], storyboardSheets: [], episodeVideoJobs: [], output: { aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4", subtitle: { enabled: true, preset: "tiktok", fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.08 } }, sources: [], revisions: [], confirmedSections: {}, createdAt: now, updatedAt: now };
 }
 
 

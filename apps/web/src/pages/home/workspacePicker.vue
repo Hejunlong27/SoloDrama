@@ -56,7 +56,7 @@ type DirectoryListing = {
 };
 
 const selectedDirectory = defineModel<string>({ default: "" });
-const props = defineProps<{ disabled?: boolean; hideTrigger?: boolean; external?: boolean }>();
+const props = defineProps<{ disabled?: boolean; hideTrigger?: boolean; external?: boolean; preferBrowser?: boolean }>();
 const dialogVisible = ref(false);
 const selecting = ref(false);
 const loading = ref(false);
@@ -88,7 +88,7 @@ async function chooseDirectory(): Promise<string | null> {
 }
 
 async function chooseNativeDirectory(): Promise<{ supported: boolean; directory: string | null }> {
-  if (publicWeb.value) return { supported: false, directory: null };
+  if (publicWeb.value || props.preferBrowser) return { supported: false, directory: null };
   if (actualPlatform.isLocalDesktop) {
     try {
       const { data } = await axios.post<{ data: { directory: string | null } }>("/api/desktop/selectDirectory", null, { headers: { "x-solodrama-desktop": "1" } });

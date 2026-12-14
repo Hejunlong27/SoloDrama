@@ -11,11 +11,11 @@ import type { ThinkingLevel } from "@/lib/modelReasoning";
 
 export async function runDelegatedAgent(options: {
   cwd: string; parentFile?: string; name: string; task: string; message?: AgentPeerMessage;
-  providerId: string; modelId: string; thinkingLevel?: ThinkingLevel;
+  providerId: string; modelId: string; thinkingLevel?: ThinkingLevel; studioKind?: "shortDrama" | "comic"; studioScene?: string;
   canvas?: CanvasContext; signal?: AbortSignal; send: (event: AgentEvent) => void; onProgress?: (text: string) => void;
   onCanvasCancel?: (reason: Error) => void; onReady?: () => void;
 }) {
-  const { cwd, parentFile, name, task, message, providerId, modelId, thinkingLevel, canvas, signal, onProgress } = options;
+  const { cwd, parentFile, name, task, message, providerId, modelId, thinkingLevel, studioKind, studioScene, canvas, signal, onProgress } = options;
   if (!message && !parentFile) throw new Error("创建子 Agent 需要父会话");
   const runId = crypto.randomUUID();
   const controller = new AbortController();
@@ -43,7 +43,7 @@ export async function runDelegatedAgent(options: {
     const questions = createQuestionContext(cwd, send, () => controller.abort());
     const result: SubAgentResult = { name, file: child.file, status: "running", result: "准备执行" };
     try {
-      await run({ prompt: task, cwd, runId, sessionFile: child.file, providerId, modelId, thinkingLevel, canvas: bridge?.context, question: questions.context, signal: childSignal, onCancel: () => controller.abort(), onCanvasCancel: options.onCanvasCancel }, send, message ? { ...message, startsTurn: true } : undefined, snapshot => { entries = snapshot; });
+      await run({ prompt: task, cwd, runId, sessionFile: child.file, providerId, modelId, thinkingLevel, studioKind, studioScene, canvas: bridge?.context, question: questions.context, signal: childSignal, onCancel: () => controller.abort(), onCanvasCancel: options.onCanvasCancel }, send, message ? { ...message, startsTurn: true } : undefined, snapshot => { entries = snapshot; });
       result.status = childSignal.aborted ? "cancelled" : "completed";
     } catch (error) {
       result.status = childSignal.aborted ? "cancelled" : (error as { code?: string })?.code === "AGENT_LENGTH" ? "limited" : "error";

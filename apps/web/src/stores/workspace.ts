@@ -4,9 +4,13 @@ import axios from "axios";
 import type { AgentAttachment } from "@/components/agent/types";
 
 export type Project = {
+  id?: string;
   directory: string;
   name: string;
+  studioKind?: "shortDrama" | "comic";
+  studioModule?: "shortDrama" | "ecommerce" | "comic";
   lastOpenedAt: number;
+  revision?: number;
 };
 
 export const useWorkspaceStore = defineStore("workspace", () => {
@@ -15,7 +19,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const projectLoading = ref(false);
   const projectLoadingDrawn = ref(false);
   const projectLoadingVisible = ref(false);
-  const pendingAgentMessage = ref<{ directory: string; prompt: string; attachments?: AgentAttachment[]; model: string; reasoningEffort: string } | null>(null);
+  const pendingAgentMessage = ref<{ directory: string; prompt: string; attachments?: AgentAttachment[]; model: string; reasoningEffort: string; studioScene?: string } | null>(null);
 
   async function addProject(path: string, name?: string, signal?: AbortSignal, previousDirectory = path) {
     const { data } = await axios.get<{ code: number; data?: { directory: string }; message?: string }>("/api/workspaces/check", {
@@ -26,7 +30,15 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     const checkedDirectory = data.data.directory;
     const existing = projectList.value.find(project => project.directory === previousDirectory)
       ?? projectList.value.find(project => project.directory === checkedDirectory);
-    const added = { directory: checkedDirectory, name: name?.trim() || existing?.name || checkedDirectory.split(/[\\/]/).filter(Boolean).at(-1) || checkedDirectory, lastOpenedAt: Date.now() };
+    const added = {
+      id: existing?.id,
+      directory: checkedDirectory,
+      name: name?.trim() || existing?.name || checkedDirectory.split(/[\\/]/).filter(Boolean).at(-1) || checkedDirectory,
+      studioKind: existing?.studioKind,
+      studioModule: existing?.studioModule,
+      lastOpenedAt: Date.now(),
+      revision: existing?.revision,
+    };
     projectList.value = [
       added,
       ...projectList.value.filter(item => item.directory !== previousDirectory && item.directory !== checkedDirectory),
@@ -44,9 +56,13 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     for (const project of data.data) {
       const previous = existing.get(project.directory);
       discovered.set(project.directory, {
+        id: project.id,
         directory: project.directory,
-        name: previous?.name || project.name || project.directory.split(/[\\/]/).filter(Boolean).at(-1) || project.directory,
+        name: project.name || previous?.name || project.directory.split(/[\\/]/).filter(Boolean).at(-1) || project.directory,
+        studioKind: project.studioKind,
+        studioModule: project.studioModule,
         lastOpenedAt: Math.max(previous?.lastOpenedAt ?? 0, project.lastOpenedAt ?? 0),
+        revision: project.revision,
       });
     }
     for (const project of projectList.value) if (!discovered.has(project.directory)) discovered.set(project.directory, project);
@@ -58,7 +74,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   async function ensureAssetsDirectory(directory: string) {
     // ACT: 动态导入避免 workspaceFiles 与本 Store 的初始化循环；assets 是画布和素材库的保留目录。
     const { default: useWorkspaceFiles } = await import("@/lib/workspaceFiles");
-    await useWorkspaceFiles(directory).mkdir("assets").catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
+    const files = useWorkspaceFiles(directory);
+    const { entries } = await files.list().catch(() => ({ entries: [] as { name: string; type: "file" | "directory" }[] }));
+    if (entries.some(item => item.name === "assets" && item.type === "directory")) return;
+    await files.mkdir("assets").catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
       if (error.response?.data?.data?.code !== "EEXIST") throw error;
     });
   }
@@ -68,6 +87,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     await ensureAssetsDirectory(added.directory);
     project.value = added;
     pendingAgentMessage.value = null;
+    return added;
   }
 
   function renameProject(path: string, name: string) {

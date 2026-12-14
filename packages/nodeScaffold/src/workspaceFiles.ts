@@ -24,8 +24,15 @@ function getNodeDirectory(nodeId: string) {
 
 export async function uploadNodeFile(files: WorkspaceFiles, nodeId: string, file: File) {
   const directory = getNodeDirectory(nodeId);
-  for (const path of ["assets", directory]) {
-    await files.mkdir(path).catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
+  const rootEntries = (await files.list().catch(() => ({ entries: [] as { name: string; path: string; type: "file" | "directory" }[] }))).entries;
+  if (!rootEntries.some(entry => entry.type === "directory" && entry.name === "assets")) {
+    await files.mkdir("assets").catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
+      if (error.response?.data?.data?.code !== "EEXIST") throw error;
+    });
+  }
+  const assetEntries = (await files.list("assets").catch(() => ({ entries: [] as { name: string; path: string; type: "file" | "directory" }[] }))).entries;
+  if (!assetEntries.some(entry => entry.type === "directory" && entry.name === nodeId)) {
+    await files.mkdir(directory).catch((error: { response?: { data?: { data?: { code?: string } } } }) => {
       if (error.response?.data?.data?.code !== "EEXIST") throw error;
     });
   }

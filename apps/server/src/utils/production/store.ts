@@ -5,6 +5,90 @@ import { emptyProductionDocument, productionDocumentSchema, scriptUnderstandingS
 import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 
 export const productionPath = ".solodrama/production.json";
+export const productionContentPath = ".solodrama/content/production.json";
+export const productionHistoryFolder = ".solodrama/history/production";
+type ProductionContentFile = {
+  version: 1;
+  storyIdea: string;
+  episodes: Record<string, string>;
+  shots: Record<string, { firstFramePrompt: string; lastFramePrompt: string; videoPrompt: string; h3VideoPrompt?: string }>;
+  sources: Record<string, string>;
+};
+function emptyProductionContent(): ProductionContentFile {
+  return { version: 1, storyIdea: "", episodes: {}, shots: {}, sources: {} };
+}
+function splitProductionContent(document: ProductionDocument) {
+  const index = structuredClone(document);
+  const content = emptyProductionContent();
+  content.storyIdea = index.storyIdea;
+  index.storyIdea = "";
+  for (const episode of index.episodes) {
+    if (episode.script) content.episodes[episode.id] = episode.script;
+    episode.script = "";
+    for (const scene of episode.scenes) for (const shot of scene.shots) {
+      if (shot.firstFramePrompt || shot.lastFramePrompt || shot.videoPrompt || shot.h3VideoPrompt) {
+        content.shots[shot.id] = { firstFramePrompt: shot.firstFramePrompt, lastFramePrompt: shot.lastFramePrompt, videoPrompt: shot.videoPrompt, ...(shot.h3VideoPrompt ? { h3VideoPrompt: shot.h3VideoPrompt } : {}) };
+      }
+      shot.firstFramePrompt = "";
+      shot.lastFramePrompt = "";
+      shot.videoPrompt = "";
+      delete shot.h3VideoPrompt;
+    }
+  }
+  for (const source of index.sources) {
+    if (source.rawResponse) content.sources[source.id] = source.rawResponse;
+    delete source.rawResponse;
+  }
+  return { index, content };
+}
+function applyProductionContent(document: ProductionDocument, content: ProductionContentFile) {
+  const hydrated = structuredClone(document);
+  hydrated.storyIdea = content.storyIdea || hydrated.storyIdea;
+  for (const episode of hydrated.episodes) episode.script = content.episodes[episode.id] ?? episode.script;
+  for (const episode of hydrated.episodes) for (const scene of episode.scenes) for (const shot of scene.shots) {
+    const value = content.shots[shot.id];
+    if (!value) continue;
+    shot.firstFramePrompt = value.firstFramePrompt;
+    shot.lastFramePrompt = value.lastFramePrompt;
+    shot.videoPrompt = value.videoPrompt;
+    if (value.h3VideoPrompt) shot.h3VideoPrompt = value.h3VideoPrompt;
+  }
+  for (const source of hydrated.sources) if (content.sources[source.id]) source.rawResponse = content.sources[source.id];
+  return hydrated;
+}
+async function readProductionContent(root: string, path: string) {
+  const resolved = await resolveWorkspacePath(root, path, true);
+  try {
+    const value: unknown = JSON.parse(await readFile(resolved.path, "utf8"));
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid");
+    const content = value as ProductionContentFile;
+    if (content.version !== 1 || typeof content.storyIdea !== "string" || !content.episodes || !content.shots || !content.sources) throw new Error("invalid");
+    return content;
+  } catch {
+    invalid("Production 外置内容文件损坏，请从备份恢复", 503);
+  }
+}
+async function writeProductionContent(root: string, content: ProductionContentFile) {
+  const resolved = await resolveWorkspacePath(root, productionContentPath, true);
+  await mkdir(dirname(resolved.path), { recursive: true });
+  await writeWorkspaceFile(resolved.path, `${JSON.stringify(content, null, 2)}\n`);
+}
+async function externalizeRevisionSnapshots(root: string, revisions: ProductionDocument["revisions"]) {
+  for (const revision of revisions) {
+    if (!revision.snapshot) continue;
+    const relativePath = `${productionHistoryFolder}/rev-${String(revision.revision).padStart(6, "0")}.json`;
+    const resolved = await resolveWorkspacePath(root, relativePath, true);
+    await mkdir(dirname(resolved.path), { recursive: true });
+    await writeWorkspaceFile(resolved.path, revision.snapshot);
+    revision.snapshotPath = relativePath;
+    revision.snapshot = "";
+  }
+}
+async function hydrateProduction(root: string, document: ProductionDocument) {
+  if (document.schemaVersion !== 2 || !document.externalizedContent) return productionDocumentSchema.parse(document);
+  const content = await readProductionContent(root, document.externalizedContent.path);
+  return productionDocumentSchema.parse(applyProductionContent(document, content));
+}
 export type ProductionSource = { kind: string; input: string; providerId?: string; modelId?: string; section: string; rawResponse?: string };
 function invalid(message: string, status = 400): never { throw Object.assign(new Error(message), { status }); }
 function identity(value: string) { return value.trim().normalize("NFKC").toLowerCase(); }
@@ -23,8 +107,13 @@ export async function loadProduction(cwd: string): Promise<ProductionDocument> {
   const info = await lstat(path).catch((cause: NodeJS.ErrnoException) => cause.code === "ENOENT" ? null : Promise.reject(cause));
   if (!info) return saveProduction(root, emptyProductionDocument(await projectName(root)), 0, "create");
   if (!info.isFile() || info.isSymbolicLink() || info.size > 20 * 1024 * 1024) invalid("制作领域数据文件无效", 503);
-  try { return productionDocumentSchema.parse(JSON.parse(await readFile(path, "utf8"))); }
-  catch { invalid("制作领域数据文件损坏，请从备份恢复", 503); }
+  try {
+    const document = productionDocumentSchema.parse(JSON.parse(await readFile(path, "utf8")));
+    return await hydrateProduction(root, document);
+  } catch (cause) {
+    if (typeof cause === "object" && cause && "status" in cause) throw cause;
+    invalid("制作领域数据文件损坏，请从备份恢复", 503);
+  }
 }
 export async function saveProduction(cwd: string, input: ProductionDocument, expectedRevision: number, action: string) {
   const root = await realpath(cwd);
@@ -37,30 +126,47 @@ export async function saveProduction(cwd: string, input: ProductionDocument, exp
     let previous: ProductionDocument | undefined;
     if (current) {
       if (!current.isFile() || current.isSymbolicLink() || current.size > 20 * 1024 * 1024) invalid("制作领域数据文件无效", 503);
-      try { previous = productionDocumentSchema.parse(JSON.parse(await readFile(path, "utf8"))); }
-      catch { invalid("制作领域数据文件损坏，不能覆盖", 503); }
+      previous = await loadProduction(root);
       if (previous.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后保存", 409);
     }
-    const revisions = [...(previous?.revisions ?? parsed.revisions)];
+    const revisions: ProductionDocument["revisions"] = [...(previous?.revisions ?? parsed.revisions)];
     if (previous) {
-      const snapshot = JSON.stringify({ ...previous, revisions: [] });
-      if (Buffer.byteLength(snapshot, "utf8") <= 12 * 1024 * 1024) {
-        revisions.unshift({ revision: previous.revision, action, createdAt: now(), snapshot });
-      }
+      const snapshot = JSON.stringify({ ...previous, schemaVersion: 1, externalizedContent: undefined, revisions: [] });
+      if (Buffer.byteLength(snapshot, "utf8") <= 12 * 1024 * 1024) revisions.unshift({ revision: previous.revision, action, createdAt: now(), snapshot });
     }
-    let document = productionDocumentSchema.parse({ ...parsed, revision: expectedRevision + 1, revisions: revisions.slice(0, 20), updatedAt: now() });
-    // ACT: 快照同时受时间上限和文件总量限制，避免历史累积到读取上限后把项目锁死。
-    while (document.revisions.length && Buffer.byteLength(JSON.stringify(document, null, 2), "utf8") > 18 * 1024 * 1024) {
-      document = productionDocumentSchema.parse({ ...document, revisions: document.revisions.slice(0, -1) });
-    }
+    let document = productionDocumentSchema.parse({ ...parsed, schemaVersion: 2, revision: expectedRevision + 1, revisions: revisions.slice(0, 20), updatedAt: now() });
+    await externalizeRevisionSnapshots(root, document.revisions);
+    const split = splitProductionContent(document);
+    split.index.schemaVersion = 2;
+    split.index.externalizedContent = { version: 1, path: productionContentPath };
+    document = productionDocumentSchema.parse(split.index);
     const content = `${JSON.stringify(document, null, 2)}\n`;
-    if (Buffer.byteLength(content, "utf8") > 20 * 1024 * 1024) invalid("制作数据超过 20 MB，请拆分项目或清理过大的来源文本", 413);
-    // ACT: 首次创建项目元数据时 .solodrama 目录可能尚不存在，先建立父目录再原子写入。
+    if (Buffer.byteLength(content, "utf8") > 20 * 1024 * 1024) invalid("Production 索引超过 20 MB，请检查资产、镜头或任务结构", 413);
+    await writeProductionContent(root, split.content);
     await mkdir(dirname(path), { recursive: true });
     await writeWorkspaceFile(path, content);
-    return document;
+    return productionDocumentSchema.parse(applyProductionContent(document, split.content));
   } finally { release(); }
 }
+export async function restoreProductionRevision(cwd: string, expectedRevision: number, revision: number) {
+  const document = await loadProduction(cwd);
+  if (document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后恢复版本", 409);
+  const target = document.revisions.find(item => item.revision === revision);
+  if (!target) invalid("版本快照不存在", 404);
+  if (!target.snapshotPath) invalid("版本快照文件不可用", 409);
+  const resolved = await resolveWorkspacePath(cwd, target.snapshotPath, true);
+  let snapshot: ProductionDocument;
+  try {
+    snapshot = productionDocumentSchema.parse(JSON.parse(await readFile(resolved.path, "utf8")));
+  } catch {
+    invalid("版本快照文件损坏，无法恢复", 503);
+  }
+  snapshot.revision = document.revision;
+  snapshot.revisions = document.revisions;
+  delete snapshot.externalizedContent;
+  return saveProduction(cwd, snapshot, expectedRevision, `revision:restore:${revision}`);
+}
+
 export async function mutateProduction(cwd: string, expectedRevision: number, action: string, mutate: (document: ProductionDocument) => void | Promise<void>) {
   const document = await loadProduction(cwd);
   if (document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后保存", 409);

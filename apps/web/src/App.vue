@@ -42,6 +42,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch, watchEffect } from "vue";
+import { useRoute } from "vue-router";
 import { ElMessage, useZIndex } from "element-plus";
 import { elementLocales } from "@solodrama/i18n/elementPlus";
 import { ConfigProvider, type GlobalConfigProvider } from "tdesign-vue-next";
@@ -70,6 +71,9 @@ import "element-plus/theme-chalk/dark/css-vars.css";
 
 if (currentUser.value?.role !== "user") useMcpControl();
 const workspaceStore = useWorkspaceStore();
+const route = useRoute();
+const usesStudioTheme = computed(() => route.path.startsWith("/studio") || route.path.startsWith("/legacy/") || route.path === "/cloudCompute");
+watchEffect(() => document.body.classList.toggle("studioTheme", usesStudioTheme.value));
 
 // ACT: TDesign 缺少的语言使用英语基底，聊天控件由应用字典补齐。
 const tdesignLocales = {
@@ -140,6 +144,7 @@ window.addEventListener("wheel", preventPageZoom, { capture: true, passive: fals
 window.addEventListener("keydown", preventPageZoomShortcut);
 onBeforeUnmount(() => {
   stopDesktopUpdateObservation();
+  document.body.classList.remove("studioTheme");
   window.removeEventListener("wheel", preventPageZoom, true);
   window.removeEventListener("keydown", preventPageZoomShortcut);
 });

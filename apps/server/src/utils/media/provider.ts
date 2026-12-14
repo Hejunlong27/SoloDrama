@@ -273,6 +273,7 @@ function parseProvider(source: string, accountLanguage = false) {
   const version = value("version");
   const readme = value("readme");
   const modelsUrl = value("modelsUrl");
+  const apiKeyOptional = value("apiKeyOptional");
   if (accountLanguage) {
     if (id !== "SoloDrama") invalid("账号文本供应商 ID 必须为 SoloDrama");
   } else if (!providerIdSchema.safeParse(id).success) invalid("供应商 ID 必须为小驼峰文件名");
@@ -284,18 +285,19 @@ function parseProvider(source: string, accountLanguage = false) {
     const url = new URL(value);
     return !url.username && !url.password && !url.hash;
   }).safeParse(modelsUrl).success) invalid("模型列表地址须为不含凭据或片段的 HTTP URL");
+  if (apiKeyOptional !== undefined && typeof apiKeyOptional !== "boolean") invalid("apiKeyOptional 必须为布尔值");
   const models = mediaModelsSchema.safeParse(value("models") ?? [], validationOptions());
   if (!models.success) invalid(models.error.issues.map(issue => translateMessage(issue.message)).join("; "));
   const rules = providerRulesSchema.safeParse(value("rules") ?? []);
   if (!rules.success) invalid("供应商 rules 必须为表单配置对象数组");
-  return { object, value, modelProperty: entries.get("models"), id: id as string, label, icon, version: version?.trim(), readme, modelsUrl: modelsUrl as string | undefined, rules: rules.data, models: models.data,
+  return { object, value, modelProperty: entries.get("models"), id: id as string, label, icon, version: version?.trim(), readme, modelsUrl: modelsUrl as string | undefined, apiKeyOptional: apiKeyOptional === true, rules: rules.data, models: models.data,
     supportsPrice: entries.has("getPrice"), supportsBalance: entries.has("getBalance") };
 }
 
 function metadata(fileName: string, source: string) {
-  const { id, label, icon, version, readme, modelsUrl, rules, models, supportsPrice, supportsBalance } = parseProvider(source);
+  const { id, label, icon, version, readme, modelsUrl, apiKeyOptional, rules, models, supportsPrice, supportsBalance } = parseProvider(source);
   if (fileName !== `${id}.ts`) invalid("供应商 ID 与文件名不一致");
-  return { fileName, id, label, icon, version, readme, modelsUrl, rules, models,
+  return { fileName, id, label, icon, version, readme, modelsUrl, apiKeyOptional, rules, models,
     supportsPrice, supportsBalance, revision: createHash("sha256").update(source).digest("hex"), loadError: "" };
 }
 
@@ -382,7 +384,7 @@ export async function listMediaProviders() {
   const files = await readdir(path, { withFileTypes: true });
   return Promise.all(files.filter(file => file.isFile() && mediaProviderFileSchema.safeParse(file.name).success)
     .sort((left, right) => left.name.localeCompare(right.name)).map(async file => {
-      let current = { fileName: file.name, id: file.name.slice(0, -3), source: "", revision: "" };
+      let current: { fileName: string; id: string; source: string; revision: string; apiKeyOptional?: boolean } = { fileName: file.name, id: file.name.slice(0, -3), source: "", revision: "", apiKeyOptional: false };
       try {
         current = await readProvider(path, file.name);
         return metadata(current.fileName, current.source);
@@ -616,6 +618,7 @@ export async function loadMediaProviderSource(source: string, config: Record<str
     // 查询上下文使用原始注入 fetch，避免继承某次生成请求的取消信号。
     queryFetch: guardedFetchRequest,
     sourceRevision: createHash("sha256").update(source).digest("hex"),
+    models: definition.models,
     config: providerConfig,
     signal,
     saveTaskData: typeof definition.resumeTask === "function" && saveTaskData

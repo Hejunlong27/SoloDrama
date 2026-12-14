@@ -29,6 +29,8 @@
       :sessionFile="item.file"
       :disabled="loading || !initialized"
       :branchingId="branchingId"
+      :studioKind="studioKind"
+      :studioScene="studioScene"
       @session="setSessionFile(item, $event)"
       @branch="newConversation({ file: item.file, message: $event })"
       @event="receiveAgentEvent"
@@ -50,6 +52,8 @@ import agentMenu from "./menu.vue";
 import conversation from "./conversation.vue";
 
 const visible = defineModel<boolean>({ default: false });
+const props = defineProps<{ studioKind?: "shortDrama" | "comic"; studioScene?: string }>();
+const emit = defineEmits<{ event: [event: AgentEvent] }>();
 type OpenConversation = { key: number; name: string; file?: string; parentFile?: string; runId?: string; retiredRunIds: Set<string>; subAgents: AgentSubAgent[]; session: AgentConversation | null; initialModel?: string };
 // ACT: 会话实例保留到工作区关闭，让切换后的回复继续接收流式内容。
 const conversations = ref<OpenConversation[]>([]);
@@ -105,6 +109,7 @@ function deliverEvent(item: OpenConversation, event: AgentEvent) {
 }
 
 function receiveAgentEvent(event: AgentEvent) {
+  emit("event", event);
   if (event.type === "subAgent") {
     const child = conversations.value.find(item => item.file === event.agent.file);
     if (event.agent.runId && child?.retiredRunIds.has(event.agent.runId)) return;

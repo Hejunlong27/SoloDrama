@@ -4,7 +4,7 @@ import { lstat, mkdir, realpath, stat } from "@solodrama/file";
 import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
 import type { GeneratedMedia, MediaGenerationRequest } from "@solodrama/tools-scaffold/runtime";
 import { buildImagePromptPreset, propReferenceComposition, sceneReferenceComposition, stripLegacyComposition } from "@solodrama/production";
-import type { ProductionAsset, ProductionCharacter, ProductionDocument, ProductionGenerationJob, ProductionShot, ShotTake } from "@solodrama/production";
+import type { ComicAudioClip, ProductionAsset, ProductionCharacter, ProductionDocument, ProductionGenerationJob, ProductionShot, ShotTake } from "@solodrama/production";
 import { loadProduction, mutateProduction } from "./store";
 import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
@@ -12,7 +12,7 @@ import { cancel as cancelMediaTasks, start as startMediaTask, status as mediaTas
 import { createWorkspaceFfmpeg } from "@/utils/ffmpeg";
 
 export type ProductionGenerationInput = {
-  targetType: "shot" | "storyboard" | "storyboardSheet" | "shotImage" | "blocking" | "characterReference" | "locationReference" | "propReference" | "voice" | "voiceDesign" | "music" | "sfx";
+  targetType: "shot" | "storyboard" | "storyboardSheet" | "shotImage" | "blocking" | "comicPanelImage" | "comicVoice" | "characterReference" | "locationReference" | "propReference" | "voice" | "voiceDesign" | "videoDubbing" | "music" | "sfx";
   targetId: string;
   variantId?: string;
   mediaType: "image" | "video" | "audio";
@@ -81,6 +81,52 @@ function productionVideoOutputBase(document: ProductionDocument, shot: Productio
 }
 function locateShot(document: ProductionDocument, shotId: string) {
   return allShots(document).find(item => item.id === shotId);
+}
+
+function locateComicPanel(document: ProductionDocument, panelId: string) {
+  for (const chapter of document.comic?.chapters ?? []) {
+    for (const page of chapter.pages) {
+      const panel = page.panels.find(item => item.id === panelId);
+      if (panel) return { chapter, page, panel };
+    }
+  }
+  return undefined;
+}
+
+function locateComicBubble(document: ProductionDocument, bubbleId: string) {
+  for (const chapter of document.comic?.chapters ?? []) {
+    for (const page of chapter.pages) {
+      for (const panel of page.panels) {
+        const bubble = panel.bubbles.find(item => item.id === bubbleId);
+        if (bubble) return { chapter, page, panel, bubble };
+      }
+    }
+  }
+  return undefined;
+}
+
+function comicPanelReferenceAssets(document: ProductionDocument, panelId: string) {
+  const target = locateComicPanel(document, panelId);
+  if (!target) return [];
+  const { panel } = target;
+  const characterAssets = panel.characterIds.flatMap(id => {
+    const character = document.characters.find(item => item.id === id);
+    const assetId = character?.masterImageAssetId ?? character?.referenceImages[0]?.assetId;
+    return assetId ? [assetId] : [];
+  });
+  const location = panel.locationId ? document.locations.find(item => item.id === panel.locationId) : undefined;
+  const locationAssetId = location?.masterImageAssetId ?? location?.referenceImages[0]?.assetId;
+  const propAssets = panel.propIds.flatMap(id => {
+    const prop = document.props.find(item => item.id === id);
+    const assetId = prop?.masterImageAssetId ?? prop?.referenceImages[0]?.assetId;
+    return assetId ? [assetId] : [];
+  });
+  return referenceAssets(document, [
+    ...(panel.imageAssetId ? [panel.imageAssetId] : []),
+    ...(locationAssetId ? [locationAssetId] : []),
+    ...characterAssets,
+    ...propAssets,
+  ]).slice(0, maxShotReferences);
 }
 
 function variantEntity(document: ProductionDocument, input: ProductionGenerationInput) {
@@ -172,6 +218,31 @@ function promptFor(document: ProductionDocument, input: ProductionGenerationInpu
       ...cells,
     ].join("\n");
   }
+  if (input.targetType === "comicVoice") {
+    const target = locateComicBubble(document, input.targetId) ?? invalid("漫画画格文本不存在", 404);
+    const text = target.bubble.text.trim();
+    if (!text) invalid("画格文本为空，不能生成配音", 400);
+    return target.bubble.kind === "sfx" ? "拟声音效：" + text : text;
+  }
+  if (input.targetType === "comicPanelImage") {
+    const target = locateComicPanel(document, input.targetId) ?? invalid("漫画画格不存在", 404);
+    const { panel } = target;
+    const characterNames = panel.characterIds.flatMap(id => document.characters.find(item => item.id === id)?.name ?? []);
+    const locationName = panel.locationId ? document.locations.find(item => item.id === panel.locationId)?.name : undefined;
+    const propNames = panel.propIds.flatMap(id => document.props.find(item => item.id === id)?.name ?? []);
+    const bubbleText = panel.bubbles.map(item => item.text.trim()).filter(Boolean);
+    return panel.prompt.trim() || [
+      panel.description,
+      characterNames.length ? `角色：${characterNames.join("、")}` : "",
+      locationName ? `场景：${locationName}` : "",
+      propNames.length ? `道具：${propNames.join("、")}` : "",
+      bubbleText.length ? `画格文本：${bubbleText.join("；")}` : "",
+    ].filter(Boolean).join("\n") || invalid("画格缺少画面描述或提示词", 400);
+  }
+  if (input.targetType === "videoDubbing") {
+    if (!document.assets.some(item => item.id === input.targetId && item.type === "video")) invalid("视频素材不存在", 404);
+    return input.prompt?.trim() || invalid("视频配音需要台词或旁白文本", 400);
+  }
   if (["shot", "storyboard", "shotImage", "blocking", "voice"].includes(input.targetType)) {
     const shot = locateShot(document, input.targetId) ?? invalid("镜头不存在", 404);
     if (input.targetType === "voice") return shot.dialogue.trim() || invalid("镜头没有可配音的对白");
@@ -220,8 +291,10 @@ function generationRequest(document: ProductionDocument, input: ProductionGenera
     ...(input.firstFrameAssetId ? [input.firstFrameAssetId] : []),
     ...(input.lastFrameAssetId ? [input.lastFrameAssetId] : []),
   ]);
-  const automatic = ["shot", "storyboard", "voice"].includes(input.targetType)
-    ? shotReferenceAssets(document, locateShot(document, input.targetId)!) : [];
+  const automatic = input.targetType === "comicPanelImage"
+    ? comicPanelReferenceAssets(document, input.targetId)
+    : ["shot", "storyboard", "voice"].includes(input.targetType)
+      ? shotReferenceAssets(document, locateShot(document, input.targetId)!) : [];
   const images = [...explicit, ...automatic].filter((asset, index, list) => list.findIndex(item => item.id === asset.id) === index).slice(0, maxShotReferences);
   const firstFrame = images.find(item => item.id === input.firstFrameAssetId);
   const lastFrame = images.find(item => item.id === input.lastFrameAssetId);
@@ -308,6 +381,12 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
   const itemId = randomUUID();
   const shot = ["shot", "storyboard", "shotImage", "blocking", "voice"].includes(input.targetType) ? locateShot(document, input.targetId) : undefined;
   if (["shot", "storyboard", "shotImage", "blocking", "voice"].includes(input.targetType) && !shot) invalid("镜头不存在", 404);
+  if (input.targetType === "comicPanelImage" && input.mediaType !== "image") invalid("漫画画格只支持图片生成", 400);
+  if (input.targetType === "comicPanelImage" && !locateComicPanel(document, input.targetId)) invalid("漫画画格不存在", 404);
+  if (input.targetType === "comicVoice" && input.mediaType !== "audio") invalid("漫画配音只支持音频生成", 400);
+  if (input.targetType === "comicVoice" && !locateComicBubble(document, input.targetId)) invalid("漫画画格文本不存在", 404);
+  if (input.targetType === "videoDubbing" && input.mediaType !== "audio") invalid("视频配音只支持音频生成", 400);
+  if (input.targetType === "videoDubbing" && !document.assets.some(item => item.id === input.targetId && item.type === "video")) invalid("视频素材不存在", 404);
   if (["characterReference", "voiceDesign"].includes(input.targetType) && !document.characters.some(item => item.id === input.targetId)) invalid("角色不存在", 404);
   if (input.targetType === "locationReference" && !document.locations.some(item => item.id === input.targetId)) invalid("场景不存在", 404);
   if (input.targetType === "propReference" && !document.props.some(item => item.id === input.targetId)) invalid("道具不存在", 404);
@@ -459,12 +538,66 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
             delete sheet.error;
           }
         }
+        if (job.kind === "comicPanelImage" && job.targetId) {
+          const target = locateComicPanel(latest, job.targetId);
+          if (target) {
+            target.panel.imageAssetId = assets[0]!.id;
+            target.panel.revision += 1;
+            target.panel.updatedAt = Date.now();
+            target.page.revision += 1;
+            target.page.updatedAt = Date.now();
+            target.chapter.revision += 1;
+            target.chapter.updatedAt = Date.now();
+            if (latest.comic) {
+              latest.comic.revision += 1;
+              latest.comic.updatedAt = Date.now();
+            }
+          }
+        }
+        if (job.kind === "comicVoice" && job.targetId && latest.comic) {
+          const target = locateComicBubble(latest, job.targetId);
+          if (target) {
+            const motion = latest.comic.motionItems.find(item => item.panelId === target.panel.id);
+            const time = Date.now();
+            const clip: ComicAudioClip = {
+              id: randomUUID(),
+              kind: target.bubble.kind === "sfx" ? "sfx" : "voice",
+              track: target.bubble.kind === "sfx" ? "sfx" : "dialogue",
+              label: target.bubble.text.trim().slice(0, 80) || "漫画配音",
+              assetId: assets[0]!.id,
+              startMs: motion?.startMs ?? 0,
+              durationMs: Math.max(300, motion?.durationMs ?? 3000),
+              offsetMs: 0,
+              volume: 1,
+              muted: false,
+              fadeInMs: 0,
+              fadeOutMs: 0,
+              createdAt: time,
+              updatedAt: time,
+            };
+            latest.comic.audioClips.push(clip);
+            target.bubble.revision += 1;
+            target.bubble.updatedAt = time;
+            target.panel.revision += 1;
+            target.panel.updatedAt = time;
+            latest.comic.revision += 1;
+            latest.comic.updatedAt = time;
+          }
+        }
         if (job.kind === "voiceDesign" && job.targetId) {
           const character = latest.characters.find(item => item.id === job.targetId);
           if (character) {
             character.voice.previewAssetId = assets[0]!.id;
             character.updatedAt = Date.now();
             character.revision += 1;
+          }
+        }
+        if (job.kind === "videoDubbing" && job.targetId) {
+          const video = latest.assets.find(item => item.id === job.targetId && item.type === "video");
+          const audio = assets[0]!;
+          const duration = Number(audio.metadata?.duration);
+          if (video && !latest.timeline.some(item => item.assetId === audio.id)) {
+            latest.timeline.push({ id: randomUUID(), kind: "audio", assetId: audio.id, start: 0, duration: Number.isFinite(duration) && duration > 0 ? duration : 5, track: "dubbing", volume: 1, muted: false, transition: "cut" });
           }
         }
         if (job.kind === "voice" && job.targetId) {

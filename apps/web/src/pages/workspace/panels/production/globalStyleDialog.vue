@@ -25,8 +25,8 @@
 </template><script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import { enabledStyleGroups, getStylePrompt, readEnabledStyleKeys, styleLibrary, stylePreferenceEvent, type StyleLibraryItem } from "@solodrama/node-shared/styleLibrary";
-import { projectSettingsPath, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
+import { enabledStyleGroups, getStylePrompt, readEnabledStyleKeys, styleByKey, stylePreferenceEvent, type StyleLibraryItem } from "@solodrama/node-shared/styleLibrary";
+import { projectSettingsPath, readSoloDramaProject, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { buildProjectSettings } from "@/lib/projectDefaults";
 
@@ -41,7 +41,7 @@ const saving = ref(false);
 const form = reactive({ styleKey: "", stylePrompt: "" });
 const groups = ref(enabledStyleGroups());
 const groupOptions = computed(() => [{ label: "全部", value: "all" }, ...groups.value.map(item => ({ label: item.label, value: item.key }))]);
-const currentStyle = computed(() => styleLibrary.find(item => item.key === form.styleKey));
+const currentStyle = computed(() => styleByKey.get(form.styleKey));
 const filteredStyles = computed(() => {
   const query = search.value.trim().toLowerCase();
   return groups.value.flatMap(item => item.styles).filter(item => (group.value === "all" || item.groupKey === group.value)
@@ -53,7 +53,7 @@ onBeforeUnmount(() => window.removeEventListener(stylePreferenceEvent, refreshGr
 watch(visible, async value => {
   if (!value || !props.directory) return;
   try {
-    project.value = await files.readJson<SoloDramaProjectSettings>(projectSettingsPath).catch(() => undefined);
+    project.value = await readSoloDramaProject(files);
     if (!project.value) {
       const name = props.directory.split(/[\\/]/).filter(Boolean).at(-1) || "SoloDrama 项目";
       project.value = buildProjectSettings({ name, aspectRatio: "9:16", resolution: "1080P", width: 1080, height: 1920, styleKey: "", stylePrompt: "", language: "zh-CN", directorSkill: "", episodeCount: 1, episodeSeconds: 90, fps: 30, tts: { voice: "", speed: 1 } });

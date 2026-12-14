@@ -601,6 +601,26 @@ export async function cancel(cwd: string, taskIds: string[], owner?: AuthIdentit
 }
 
 
+export async function retry(cwd: string, taskId: string, owner?: AuthIdentity | null) {
+  requireOwner(owner);
+  cwd = await realpath(cwd);
+  const key = taskPath(cwd, taskId);
+  const source = await locked(key, () => load(cwd, taskId, key, owner));
+  if (!source) invalid("生成任务不存在", 404);
+  if (source.record.state === "running") invalid("生成任务仍在运行，请先取消后再重试", 409);
+  if (source.record.state === "interrupted") invalid("上次供应商提交状态未知，请先核对供应商任务后再决定是否重新提交", 409);
+  if (source.record.state === "failed" && ["submitted", "accepted", "unknown"].includes(source.record.checkpoint.submissionState ?? "")) {
+    invalid("上次供应商提交状态无法确认，禁止直接重试，请先核对供应商任务", 409);
+  }
+  if (!source.record.request || !source.record.mediaType) invalid("原任务没有可重试的生成请求", 409);
+  const nextTaskId = crypto.randomUUID();
+  await start(cwd, nextTaskId, source.record.mediaType, source.record.request, {
+    nodeId: source.record.nodeId,
+    canvasPath: source.record.canvasPath,
+  }, owner);
+  return { taskId: nextTaskId, sourceTaskId: taskId };
+}
+
 export async function listWorkspaceTasks(cwd: string, limit = 500) {
   cwd = await realpath(cwd);
   const folder = dirname(taskPath(cwd, "00000000-0000-4000-8000-000000000000"));
@@ -616,7 +636,7 @@ export async function listWorkspaceTasks(cwd: string, limit = 500) {
       if (text.length > maxRecordSize) continue;
       const record = recordSchema.parse(JSON.parse(text));
       tasks.push({
-        taskId: record.taskId, state: record.state, mediaType: record.mediaType,
+        taskId: record.taskId, state: record.state, mediaType: record.mediaType, submissionState: record.checkpoint.submissionState,
         providerId: record.request?.providerId, modelId: record.request?.modelId,
         prompt: record.request?.prompt?.slice(0, 300), nodeId: record.nodeId, canvasPath: record.canvasPath,
         quote: record.quote, quoteError: record.quoteError, chargeStatus: record.chargeStatus,

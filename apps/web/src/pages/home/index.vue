@@ -56,7 +56,7 @@
                   <div class="composerFooter">
                     <div class="composerTools">
                       <el-button class="attachmentButton" text circle :icon="IconPaperclip" :disabled="creating || opening" aria-label="添加附件" title="添加附件" @click="attachmentInput?.click()" />
-                      <workspacePicker ref="promptWorkspacePicker" v-model="workspaceDirectory" :disabled="creating || opening" />
+                      <workspacePicker ref="promptWorkspacePicker" v-model="workspaceDirectory" :disabled="creating || opening" :preferBrowser="!actualPlatform.isLocalDesktop" />
                     </div>
                     <div class="sendActions">
                       <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" class="modelSelect" :disabled="creating || opening" />
@@ -110,7 +110,7 @@
     </el-scrollbar>
     <assetLibraryDialog v-if="currentUser?.role !== 'user'" v-model="assetsVisible" />
     <settings ref="settingsDialog" v-model="settingsVisible" />
-    <workspacePicker ref="relocationPicker" hideTrigger />
+    <workspacePicker ref="relocationPicker" hideTrigger :preferBrowser="!actualPlatform.isLocalDesktop" />
     <solodramaImportDialog v-model="soloDramaImportVisible" @imported="finishSoloDramaImport" />
     <projectSetupDialog v-model="projectSetupVisible" :directory="pendingCreate?.directory ?? ''" :suggestedName="pendingCreate?.suggestedName" @confirm="confirmProjectSetup" />
   </div>
@@ -137,6 +137,7 @@ import type { AgentAttachment } from "@/components/agent/types";
 import logoUrl from "@solodrama/assets/logo.svg";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
+import { actualPlatform } from "@/lib/platform";
 import { hasDesktopUpdate } from "@/stores/desktopUpdate";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import saveFile from "@/lib/saveFile";
@@ -148,8 +149,8 @@ import projectCard from "./projectCard.vue";
 import workspacePicker from "./workspacePicker.vue";
 import solodramaImportDialog from "./solodramaImportDialog.vue";
 import projectSetupDialog from "./projectSetupDialog.vue";
-import { projectSettingsPath } from "@solodrama/node-shared/projectSettings";
-import { buildProjectSettings, type ProjectSetupValue } from "@/lib/projectDefaults";
+import type { ProjectSetupValue } from "@/lib/projectDefaults";
+import { initializeStudioProject } from "@/lib/projectCreation";
 
 const settingsVisible = ref(false);
 const settingsDialog = ref<InstanceType<typeof settings>>();
@@ -392,7 +393,8 @@ async function enterWorkspace() {
   if (pageLifetime.signal.aborted) return;
   if (!document.hidden) await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   if (pageLifetime.signal.aborted) return;
-  await router.push("/workspace");
+  const projectId = workspaceStore.project?.id;
+  await router.push(projectId ? `/studio/project/${projectId}/assets` : "/studio");
 }
 
 async function finishSoloDramaImport(result: { directory: string; name: string }) {
@@ -492,14 +494,7 @@ async function confirmProjectSetup(value: ProjectSetupValue) {
   if (!pending || creating.value) return;
   creating.value = true;
   try {
-    const files = useWorkspaceFiles(pending.directory);
-    await files.mkdir(".solodrama").catch(error => {
-      const code = axios.isAxiosError<{ data?: { code?: string } }>(error) ? error.response?.data?.data?.code : undefined;
-      if (code !== "EEXIST") throw error;
-    });
-    const settings = buildProjectSettings(value);
-    await files.writeJson(projectSettingsPath, settings);
-    await files.writeJson("画布1.json", { solodramaCanvas: true, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, true);
+    await initializeStudioProject(pending.directory, value);
     await workspaceStore.openProject(pending.directory, pending.directory, undefined, value.name);
     if (pending.fromPrompt && (prompt.value.trim() || promptAttachments.value.length)) {
       workspaceStore.pendingAgentMessage = {

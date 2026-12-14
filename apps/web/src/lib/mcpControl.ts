@@ -52,11 +52,20 @@ export function useMcpControl() {
     }
     return /(?:api.?key|token|password|secret)$/i.test(key) && value ? "[REDACTED]" : value;
   }));
-  const getState = () => ({
-    directory: null, canvasId: null, panel: router.currentRoute.value.path.slice(1), tools: [] as NodeToolInfo[],
-    ...workspaceControl.value?.getState(),
-    projectList: workspaceStore.projectList,
-  });
+  const getState = () => {
+    const control = workspaceControl.value?.getState();
+    const path = router.currentRoute.value.path;
+    const studioSection = /^\/studio\/project\/[^/]+\/([^/]+)/.exec(path)?.[1];
+    const fallbackPanel = studioSection ? `studio:${studioSection}` : path.startsWith("/studio") ? "studio" : path.slice(1) || "home";
+    return {
+      directory: control?.directory ?? workspaceStore.project?.directory ?? null,
+      canvasId: control?.canvasId ?? null,
+      panel: (control?.panel ?? fallbackPanel).slice(0, 32),
+      tools: control?.tools ?? [] as NodeToolInfo[],
+      ...(control?.document === undefined ? {} : { document: control.document }),
+      projectList: workspaceStore.projectList,
+    };
+  };
   watch(() => workspaceStore.project?.directory, () => {
     for (const controller of calls.values()) controller.abort(new Error("工作区已切换，本次调用已停止"));
   }, { flush: "sync" });
@@ -148,10 +157,10 @@ export function useMcpControl() {
             const openedDirectory = workspaceStore.project?.directory;
             calls.set(request.callId, controller);
             callSignal.throwIfAborted();
-            await router.push("/workspace");
+            await router.push("/legacy/workspace");
             await waitForControlValue(() => workspaceControl.value, callSignal);
             callSignal.throwIfAborted();
-            if (router.currentRoute.value.path !== "/workspace" || workspaceStore.project?.directory !== openedDirectory) throw new Error("工作区打开已取消");
+            if (router.currentRoute.value.path !== "/legacy/workspace" || workspaceStore.project?.directory !== openedDirectory) throw new Error("工作区打开已取消");
             result = getState();
           } else {
             const control = workspaceControl.value;

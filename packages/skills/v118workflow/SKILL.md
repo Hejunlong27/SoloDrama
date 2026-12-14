@@ -6,6 +6,7 @@ metadata:
   displayName: 长篇短剧制作技能
   defaultEnabled: true
   author: SoloDrama
+  studioKind: shortDrama
   github: ""
 ---
 

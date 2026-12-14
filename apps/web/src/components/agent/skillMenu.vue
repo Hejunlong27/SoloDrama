@@ -27,7 +27,7 @@ import axios from "axios";
 import { IconBook } from "@tabler/icons-vue";
 import { ClickOutside as vClickOutside } from "element-plus";
 
-const props = defineProps<{ directory?: string; active: boolean; disabled: boolean; query?: string; editor?: HTMLElement }>();
+const props = defineProps<{ directory?: string; studioKind?: "shortDrama" | "comic"; studioScene?: string; active: boolean; disabled: boolean; query?: string; editor?: HTMLElement }>();
 const emit = defineEmits<{ select: [name: string]; dismiss: [] }>();
 const listId = useId();
 const buttonVisible = ref(false);
@@ -87,7 +87,7 @@ watch(visible, async (open, _previous, onCleanup) => {
   loadError.value = "";
   try {
     const { data } = await axios.get("/api/agent/skills", {
-      params: { directory: props.directory }, signal: controller.signal,
+      params: { directory: props.directory, studioKind: props.studioKind, studioScene: props.studioScene }, signal: controller.signal,
       headers: { "x-solodrama-workspace": "1" },
     });
     if (data.code !== 200) throw new Error(data.message || "加载技能失败");

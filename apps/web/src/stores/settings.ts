@@ -47,6 +47,43 @@ export const settingsStorage = {
 };
 
 export const defaultUiSettings = { theme: "dark", language: "system", primaryColor: "#409eff", fontScale: 100, mobileScale: 75, radius: 8, startupAnimation: true };
+export type ComfyHubCompatibilityCheck = {
+  instanceId: string;
+  workflowVersion?: number;
+  compatible: boolean;
+  missingNodes: string[];
+  missingModels: string[];
+  checkedAt: number;
+};
+export type ComfyHubCompatibilitySettings = {
+  defaultInstanceId?: string;
+  checks: Record<string, ComfyHubCompatibilityCheck>;
+};
+
+function normalizeComfyHubCompatibility(value: unknown): ComfyHubCompatibilitySettings {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const checksSource = source.checks && typeof source.checks === "object" && !Array.isArray(source.checks)
+    ? source.checks as Record<string, unknown> : {};
+  const checks: Record<string, ComfyHubCompatibilityCheck> = {};
+  for (const [workflowId, raw] of Object.entries(checksSource)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const item = raw as Record<string, unknown>;
+    if (typeof item.instanceId !== "string" || !item.instanceId || typeof item.compatible !== "boolean" || typeof item.checkedAt !== "number") continue;
+    checks[workflowId] = {
+      instanceId: item.instanceId,
+      ...(typeof item.workflowVersion === "number" ? { workflowVersion: item.workflowVersion } : {}),
+      compatible: item.compatible,
+      missingNodes: Array.isArray(item.missingNodes) ? item.missingNodes.filter((node): node is string => typeof node === "string") : [],
+      missingModels: Array.isArray(item.missingModels) ? item.missingModels.filter((model): model is string => typeof model === "string") : [],
+      checkedAt: item.checkedAt,
+    };
+  }
+  return {
+    ...(typeof source.defaultInstanceId === "string" && source.defaultInstanceId ? { defaultInstanceId: source.defaultInstanceId } : {}),
+    checks,
+  };
+}
+
 export const uiSettings = computed(() => {
   const raw = settings.value.ui;
   const ui = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
@@ -85,6 +122,7 @@ export const generalSettings = computed(() => {
     canvasEdgeAnimationEnabled: general.canvasEdgeAnimationEnabled !== false,
     canvasEdgeColorMode: general.canvasEdgeColorMode === "none" || general.canvasEdgeColorMode === "custom" ? general.canvasEdgeColorMode : "theme",
     canvasEdgeColor: typeof general.canvasEdgeColor === "string" && /^#[\da-f]{6}$/i.test(general.canvasEdgeColor) ? general.canvasEdgeColor : defaultUiSettings.primaryColor,
+    comfyHubCompatibility: normalizeComfyHubCompatibility(general.comfyHubCompatibility),
     canvasShortcuts: Object.fromEntries(canvasShortcutFields.map(field => {
       if (savedBindings.has(field.id)) return [field.id, savedBindings.get(field.id)];
       const binding = defaultCanvasShortcuts[field.id];

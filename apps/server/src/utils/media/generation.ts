@@ -13,6 +13,7 @@ import { modelGateway } from "@/utils/multiTenant/gateway";
 import { assertProviderUrl } from "@/utils/media/providerUrl";
 import { createComfyHubProviderTools } from "@/utils/comfyHub/runtime";
 import { comfyHubStore } from "@/utils/comfyHub/store";
+import { verifyWorkflow } from "@/utils/comfyHub/connector";
 
 const maxMediaSize = 100 * 1024 * 1024;
 export type MediaGenerationCheckpoint = {
@@ -77,7 +78,7 @@ export async function listMediaModels(): Promise<MediaModel[]> {
   const providerConfigs = record(conf.get("settings", {}).mediaProviderConfigs);
   const isConfigured = (provider: typeof installedProviders[number]) => {
     const apiKeyRule = Array.isArray(provider.rules) && provider.rules.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "apiKey");
-    if (!apiKeyRule) return true;
+    if (!apiKeyRule || provider.apiKeyOptional === true) return true;
     const config = record(providerConfigs[provider.id]);
     return typeof config.apiKey === "string" && !!config.apiKey.trim();
   };
@@ -238,6 +239,21 @@ async function configuredProvider(request: MediaGenerationRequest, mediaType: "i
     if (!resume) {
       const models = await comfyHubStore.models();
       if (!models.some(model => model.modelId === request.modelId && model.type === mediaType)) invalid("所选云端 ComfyUI 工作流不存在或类型不匹配，请刷新后重试");
+      const workflowId = typeof request.other?.workflowId === "string" ? request.other.workflowId : request.modelId;
+      const instanceId = typeof request.other?.instanceId === "string" ? request.other.instanceId : undefined;
+      const workflow = await comfyHubStore.getWorkflow(workflowId, typeof request.other?.workflowVersion === "number" ? request.other.workflowVersion : undefined);
+      const instance = instanceId
+        ? await comfyHubStore.getRuntimeInstance(instanceId)
+        : (await comfyHubStore.listRuntimeInstances()).find(item => item.enabled);
+      if (!instance) invalid(instanceId ? "所选 ComfyUI 实例不存在，请重新选择" : "没有可用的 ComfyUI 实例，请先在连接中心启用实例");
+      const check = await verifyWorkflow(instance, workflow);
+      if (!check.compatible) {
+        const missing = [
+          check.missingNodes.length ? `缺少节点：${check.missingNodes.join("、")}` : "",
+          check.missingModels.length ? `缺少模型：${check.missingModels.join("、")}` : "",
+        ].filter(Boolean).join("；");
+        invalid(`所选 ComfyUI 实例不兼容当前工作流${missing ? `；${missing}` : ""}`);
+      }
     }
     const provider = await loadMediaProviderSource(info.source, {}, signal, undefined, directory, saveTaskData, false, { comfyHub: createComfyHubProviderTools(saveTaskData) });
     return { provider, request };
@@ -362,7 +378,7 @@ async function executeMedia(
       const generate = mediaType === "image" ? provider.generateImage : mediaType === "video" ? provider.generateVideo : provider.generateAudio;
       if (typeof generate !== "function") invalid(t`此供应商不支持${translateMessage({ image: "图片", video: "视频", audio: "音频" }[mediaType])}生成`);
       const rules = Array.isArray(provider.rules) ? provider.rules : [];
-      if (provider.id !== "solodrama" && rules.some(rule => rule.field === "apiKey")
+      if (provider.id !== "solodrama" && provider.apiKeyOptional !== true && rules.some(rule => rule.field === "apiKey")
         && (typeof provider.config.apiKey !== "string" || !provider.config.apiKey.trim())) invalid("请先在媒体模型设置中配置供应商 API Key");
       const { type, ...parameters } = await prepareRequest(directory, mediaType, upstreamRequest, readReference, signal);
       signal?.throwIfAborted();

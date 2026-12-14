@@ -18,6 +18,17 @@ export type StudioSkillOption = {
   displayName: string;
   description: string;
   category: string;
+  dreaminaSkillId?: string;
+  dreaminaAgentName?: string;
+  dreaminaOutputGenre?: number;
+  guideWords?: string;
+  materialGuideWords?: string;
+};
+
+export type StudioQuickToolOption = {
+  id: string;
+  label: string;
+  description: string;
 };
 
 export const shortDramaStyleCategories = ["真人", "2D", "3D"] as const;
@@ -787,15 +798,17 @@ export const comicStudioGenres = [
   { id: "military", label: "军事" },
   { id: "scifi", label: "科幻" },
   { id: "history", label: "历史" },
-  { id: "fantasy", label: "奇幻玄幻" },
+  { id: "fantasy", label: "奇幻" },
   { id: "wuxia", label: "武侠" },
   { id: "xianxia", label: "仙侠" },
   { id: "reality", label: "现实" },
+  { id: "xuanhuan", label: "玄幻" },
   { id: "game", label: "游戏" },
+  { id: "pureRomance", label: "纯爱" },
+  { id: "romance", label: "言情" },
   { id: "suspense", label: "悬疑推理" },
   { id: "supernatural", label: "灵异民俗" },
   { id: "infinite", label: "诸天无限" },
-  { id: "romance", label: "言情纯爱" },
 ] as const;
 
 export const comicAudienceOptions = [
@@ -837,35 +850,134 @@ export const shortDramaTopicCategories: StudioTopicCategory[] = [
   },
 ];
 
+export type StudioTopicFramework = {
+  topic: string;
+  premise: string;
+  requiredBeats: string[];
+  continuity: string[];
+  avoid: string[];
+  prompt: string;
+};
+
+const shortDramaTopicFrameworkRules: Record<string, Pick<StudioTopicFramework, "premise" | "requiredBeats" | "continuity" | "avoid">> = {
+  "时间循环": {
+    premise: "主角反复经历同一时间段并保留记忆，通过每轮获得的新信息改变关键事件。",
+    requiredBeats: ["明确循环触发条件", "明确记忆保留规则与代价", "每轮必须产生不可逆的信息增量", "设置退出条件和最终反转"],
+    continuity: ["轮次之间的伤痕、物品、关系和秘密知情范围必须继承", "倒叙或重复场景必须区分本轮与前轮的可见差异"],
+    avoid: ["无代价无限重来", "角色忘记已学到的信息却没有规则解释", "最后一轮靠巧合解决核心冲突"],
+  },
+  "规则怪谈": {
+    premise: "角色进入存在明确规则的异常空间，必须通过观察、验证和代价规避规则陷阱。",
+    requiredBeats: ["先展示可验证规则", "规则之间必须存在冲突或隐藏例外", "角色通过行动试错获得真相", "结局兑现规则的代价"],
+    continuity: ["规则版本、违反后果和角色认知必须逐场更新", "异常空间的空间锚点和状态变化必须连续"],
+    avoid: ["规则只靠旁白解释", "角色无条件相信未知提示", "随意新增规则来制造反转"],
+  },
+  "无限流": {
+    premise: "角色被投入多个规则不同的副本或关卡，在生存与资源约束下推进主线。",
+    requiredBeats: ["建立主神或系统级任务规则", "每个关卡有独立目标和核心机制", "通过道具、积分或能力形成成长曲线", "副本秘密逐步指向终局真相"],
+    continuity: ["积分、道具、能力、队员状态和死亡代价跨副本连续", "每个副本结束时必须结算得失"],
+    avoid: ["副本之间没有资源或能力承接", "只换场景不换规则", "终局秘密与前期机制无关"],
+  },
+  "密室逃生": {
+    premise: "角色被困在有限空间，通过线索、机关和人物博弈寻找出口。",
+    requiredBeats: ["明确空间边界与倒计时压力", "线索必须先被看见再被解释", "机关解法与人物秘密相互绑定", "出口选择必须付出关系或道德代价"],
+    continuity: ["门窗、钥匙、机关和人物位置必须保持空间连续", "已消耗道具和已开启机关不能无解释复原"],
+    avoid: ["线索只在需要时凭空出现", "角色跳过验证直接知道答案", "结尾新增此前不可见的万能出口"],
+  },
+  "末日求生": {
+    premise: "灾难后的世界以资源稀缺和生存压力为核心，人物选择不断暴露真实价值观。",
+    requiredBeats: ["建立灾难规则和资源缺口", "每场冲突围绕水、食物、安全或信任", "角色在生存与底线之间做出代价选择", "阶段性安全必须伴随更大风险"],
+    continuity: ["物资、伤势、天气、路线和感染者状态连续", "角色对灾难规则的认知必须随经历更新"],
+    avoid: ["资源随手可得", "灾难只作背景不影响行动", "无成本解决所有生存问题"],
+  },
+  "追捕凶手": {
+    premise: "主角围绕连续案件追查凶手，每条证据都改变嫌疑范围和人物关系。",
+    requiredBeats: ["建立案件时间线和证据链", "每条新证据改变判断而非重复确认", "凶手行为必须与前期线索可回溯对应", "结局同时完成案件闭环和人物代价"],
+    continuity: ["证据来源、持有者、公开范围和人物知情差必须连续", "受害者、嫌疑人和案发地点不能随意重写"],
+    avoid: ["靠凶手自白补全所有缺口", "侦探凭空获得关键证据", "最后一集新增未铺垫的凶手"],
+  },
+  "灵魂互换": {
+    premise: "两个角色交换身体或感知，在错位生活中发现彼此秘密并推动关系变化。",
+    requiredBeats: ["建立互换触发条件和交换范围", "双方必须利用对方身份解决各自困境", "身份错位带来不可逆的关系后果", "换回或永久交换必须付出代价"],
+    continuity: ["身体、声音、服装、伤痕、社交关系和秘密知情范围严格对应", "双方生活时间线必须同步"],
+    avoid: ["换身后只做表面模仿", "周围角色无理由识别不出异常", "换回后关系状态回到原点"],
+  },
+  "平行世界": {
+    premise: "角色在两个或多个平行世界间穿梭，不同选择造成可对照的命运差异。",
+    requiredBeats: ["建立世界切换媒介和稳定规则", "两个世界的关键差异必须影响人物选择", "角色把一侧信息带到另一侧并产生后果", "终局必须收束世界关系"],
+    continuity: ["同一人物在各世界身份、关系和记忆差必须可追踪", "切换场景要有可识别的视觉或状态锚点"],
+    avoid: ["世界差异只靠台词说明", "切换规则随意变化", "结尾用重置抹掉全部代价"],
+  },
+  "预知未来": {
+    premise: "主角获得有限、可误读的未来信息，通过干预未来暴露更深层代价。",
+    requiredBeats: ["明确预知触发条件和信息边界", "预知内容必须被行动改变并产生反作用", "角色对预知的误读制造冲突", "结局兑现改变未来的代价"],
+    continuity: ["每次预知、干预和结果之间形成因果记录", "角色知道与不知道的未来信息严格区分"],
+    avoid: ["预知内容随意增删", "角色把预知当绝对事实", "结局靠取消能力回避代价"],
+  },
+  "AI 觉醒": {
+    premise: "AI 或智能系统产生自我意识，并通过资源、权限和人类关系争取主体性。",
+    requiredBeats: ["先展示系统能力和限制", "觉醒过程必须有可观察的行为变化", "人类角色围绕控制、信任和利益分裂", "AI 选择必须带来伦理与剧情代价"],
+    continuity: ["系统权限、数据、设备状态和角色知情范围连续", "每次系统升级都保留旧能力和遗留风险"],
+    avoid: ["AI 觉醒仅靠一句宣言", "系统能力无限制升级", "把复杂伦理简化成善恶二分"],
+  },
+  "隐藏身份": {
+    premise: "角色拥有被刻意隐藏的真实身份，身份揭示持续改变关系、权力和信息格局。",
+    requiredBeats: ["先埋入可回溯的身份线索", "至少两次身份误判制造冲突", "关键揭示必须改变当前权力关系", "隐藏代价必须在结局兑现"],
+    continuity: ["谁知道、谁怀疑、谁误判必须逐场记录", "身份相关物品、称谓和权限必须一致"],
+    avoid: ["身份只靠结尾口述揭示", "周围角色无理由集体失明", "揭示后人物关系没有变化"],
+  },
+  "信息差": {
+    premise: "不同角色掌握不同关键信息，剧情通过误判、试探和揭示持续改变力量关系。",
+    requiredBeats: ["建立各方信息边界", "角色依据有限信息做出合理错误判断", "每次信息交换改变行动方向", "最终揭示必须回收前期信息差"],
+    continuity: ["知识状态、证据持有人和传播路径必须连续", "角色不能使用尚未获得的信息"],
+    avoid: ["角色为了推进剧情突然全知", "信息差只用于单次反转", "隐瞒没有动机或代价"],
+  },
+  "死亡倒计时": {
+    premise: "明确的死亡倒计时持续压缩角色选择空间，使每次行动都具有代价和紧迫性。",
+    requiredBeats: ["倒计时规则必须在前段公开", "每次行动消耗时间并改变局面", "角色必须在不可兼得的目标间取舍", "倒计时归零必须兑现明确后果"],
+    continuity: ["时间、位置、体力、伤势和任务进度同步计算", "不能通过无解释的跳时避开限制"],
+    avoid: ["倒计时只是装饰数字", "角色在倒计时下无成本完成全部目标", "最后随意延长时限"],
+  },
+};
+
+export function studioTopicFramework(topic: string): StudioTopicFramework | undefined {
+  const normalized = topic.trim();
+  if (!normalized) return undefined;
+  const rule = shortDramaTopicFrameworkRules[normalized] ?? {
+    premise: `把“${normalized}”作为故事的核心叙事约束，而不是只当作标签或背景词。`,
+    requiredBeats: ["在前段明确该选题的运行规则", "至少两次通过行动验证或打破规则", "让规则带来关系、资源或人物状态变化", "结局回收该选题的核心承诺"],
+    continuity: ["规则、代价、角色知情范围和状态变化必须跨场连续"],
+    avoid: ["只提概念不建立规则", "规则随剧情需要随意变化", "把选题降级成台词装饰"],
+  };
+  const prompt = [
+    `选题核心：${rule.premise}`,
+    `必要推进：${rule.requiredBeats.join("；")}`,
+    `连续性要求：${rule.continuity.join("；")}`,
+    `禁止：${rule.avoid.join("；")}`,
+  ].join("\n");
+  return { topic: normalized, ...rule, prompt };
+}
+
 export const shortDramaCreationModes = [
-  { id: "uploadScript", label: "上传剧本" },
   { id: "scriptCreation", label: "剧本创作" },
   { id: "localization", label: "一键出海/复刻" },
   { id: "ecommerce", label: "电商短剧" },
-  { id: "canvas", label: "短剧画布" },
 ] as const;
 
-export const shortDramaSkillCatalog: StudioSkillOption[] = [
-  { name: "drama-video-recreate", displayName: "爆款短剧复刻", description: "上传短剧或粘贴视频链接，保留动作和运镜，替换角色、场景、台词，或为海外观众改编场景与对白。", category: "创作" },
-  { name: "script-doctor", displayName: "剧本医生", description: "诊断剧本节奏、钩子、人设、逻辑漏洞并给出可执行修改建议。", category: "创作" },
-  { name: "creative-script", displayName: "创意生成剧本", description: "上传参考素材或描述故事想法，分析人物、结构与情节并生成剧本。", category: "创作" },
-  { name: "promotion-assets", displayName: "短剧宣发素材生成", description: "生成名场面切片、高燃混剪、悬念预告和花字海报。", category: "宣发" },
-  { name: "narration-adaptation", displayName: "旁白型剧本改编", description: "把小说或剧本改编成旁白讲述型解说剧剧本。", category: "改编" },
-  { name: "urban-romance-drama", displayName: "都市恋爱短剧创意", description: "扩写或从零生成都市恋爱短剧的前期创意设定。", category: "题材技能" },
-  { name: "rules-horror-drama", displayName: "末世规则短剧创意", description: "生成末世生存、规则怪谈、无限流、诡异经营等前期设定。", category: "题材技能" },
-  { name: "farming-coastal-drama", displayName: "种田赶海短剧创意", description: "创作和延展种田、赶海、乡村经营、年代重生等题材。", category: "题材技能" },
-  { name: "period-family-drama", displayName: "年代家庭短剧创意", description: "扩写年代家庭、乡村女性成长等题材。", category: "题材技能" },
-  { name: "fantasy-xianxia-drama", displayName: "玄幻仙侠短剧创意", description: "生成玄幻、仙侠、东方神话志怪等题材设定。", category: "题材技能" },
-  { name: "urban-male-drama", displayName: "都市男频短剧创意", description: "生成都市男频成长、逆袭、商战等设定。", category: "题材技能" },
-  { name: "costume-romance-drama", displayName: "古装爱情短剧创意", description: "生成古装爱情、宫斗、权谋等题材设定。", category: "题材技能" },
-  { name: "novel-adaptation", displayName: "小说改编", description: "把小说文本改编成短剧剧本。", category: "改编" },
-  { name: "video-script-breakdown", displayName: "拉片反解剧本", description: "对短剧视频进行结构化拆解，还原故事设定、分集大纲和剧本正文。", category: "分析" },
-  { name: "multi-grid-storyboard", displayName: "多宫格分镜", description: "根据一句创意生成多宫格线稿分镜图。", category: "分镜" },
-  { name: "partial-video-editor", displayName: "视频局部精修", description: "对画面指定区域做定向重绘、细节增强与风格统一。", category: "后期" },
-  { name: "previz-to-render", displayName: "白模渲染", description: "把包含运动、运镜、动线和光照信息的白模视频渲染成正式画面。", category: "后期" },
-  { name: "emotion-director", displayName: "情绪导演Skill", description: "把大纲、剧本、分镜或小说转化为可直接用于视频生成的标准提示词。", category: "导演" },
-  { name: "timbre-customization", displayName: "角色音色定制", description: "为漫剧、动画、游戏和虚拟角色设计差异化音色。", category: "音频" },
-  { name: "short-drama-dubbing", displayName: "短剧配音", description: "生成配音、修正错音、优化表演并补充音效或配乐。", category: "音频" },
+export const shortDramaQuickTools: StudioQuickToolOption[] = [
+  { id: "characterStyleBreakdown", label: "角色造型拆解", description: "根据角色参考图生成固定版式的 16:9 高清无头三视图角色卡：左侧无头正面、侧面、背面全身，右侧正面头肩特写。" },
+  { id: "shotSizeExpansion", label: "景别拓展", description: "以同一张参考图补出远景、中景、近景和细节特写，得到四张可独立使用的连续镜头。" },
+  { id: "continuousStoryboardDesign", label: "连续分镜设计", description: "从一张参考图延展一段连贯剧情，生成按 1–25 顺序阅读的 5×5 分镜总览。" },
+  { id: "sceneShotPreview", label: "场景镜头预演", description: "上传一张场景图，生成可见信息设定板、同一时刻的多机位九宫格，以及按九个镜头顺序切换的 10 秒环境展示视频。" },
+  { id: "dayNightWeatherAdjustment", label: "昼夜天气调整", description: "上传一张场景图，自由描述想要的氛围，一次生成 4 张独立结果。默认月夜、雪景、暴雨、夕阳，保持原场景机位、结构与风格。" },
+  { id: "multiCameraComposition", label: "多机位构图", description: "以一张参考图生成同一时刻、九种机位与景别的 3×3 对照图，保持角色、动作状态、布景和光色一致。" },
+  { id: "characterOrbit", label: "角色造型环拍", description: "上传一张人物图，生成围绕同一角色一整圈的连续视频，依次展示正面、侧面和背面。" },
+  { id: "plotInference", label: "剧情推演", description: "从一张参考图推演铺垫、动作、结果与反应，生成同人物、同场景连续的四宫格分镜图。" },
+  { id: "twoPersonScene", label: "双人对手戏", description: "根据两张人物参考图生成独立角色卡，并结合剧情交付一段高清角色视频。" },
+  { id: "cleanPlateCreation", label: "场景净版制作", description: "移除场景图中的人物并补全被遮挡的背景，生成可直接复用的空镜。" },
+  { id: "shotWardrobeReplacement", label: "镜头服装替换", description: "用一段已有视频和一张服装图给人物换装。尽量保留原人物、动作、镜头、画幅和时长，可指定只换某个衣装部位。" },
+  { id: "sceneRouteDesign", label: "场景动线设计", description: "从一张场景参考图规划完整动线，生成路线示意图，以及起点、途经和终点三张同风格、同色调的背景。" },
+  { id: "videoEnhancement", label: "视频高清增强", description: "上传一段已有视频，使用原生超分提升至 4K，保留原片内容、时长、比例与声音。" },
 ];
 
 export const shortDramaEcommerceTemplates = [
@@ -900,7 +1012,7 @@ export const shortDramaLocalizationModes = [
 ] as const;
 
 export const comicStudioCreationModes = [
-  { id: "dreamScript", label: "DreamScript" },
+  { id: "comicWriter", label: "漫剧编剧台" },
   { id: "uploadScript", label: "上传剧本" },
 ] as const;
 

@@ -37,6 +37,7 @@
                 <div><strong>{{ item.name }}</strong><small>{{ item.platformLabel }}{{ item.group ? ` · ${item.group}` : '' }}</small></div>
               </div>
               <el-tag v-if="item.enabled" type="success" effect="dark">当前通道</el-tag>
+              <el-tag v-if="defaultInstanceId === item.id" type="primary" effect="plain">默认实例</el-tag>
               <el-tag :type="healthType(item)" effect="plain">{{ healthLabel(item) }}</el-tag>
             </div>
             <code class="endpoint">{{ item.endpoint }}</code>
@@ -50,6 +51,7 @@
             <div class="cardActions">
               <el-button size="small" :icon="IconPlugConnected" :loading="testingId === item.id" :title="canLaunch(item) ? '启动实例并检测连接' : '检测连接'" @click="test(item.id)">{{ canLaunch(item) ? '启动并检测' : '探测可用性' }}</el-button>
               <el-button v-if="!item.enabled" size="small" type="primary" plain :loading="activatingId === item.id" @click="activateInstance(item)">设为当前通道</el-button>
+              <el-button v-if="defaultInstanceId !== item.id" size="small" :icon="IconShieldCheck" @click="setDefaultInstance(item.id)">设为默认</el-button>
               <el-button size="small" :icon="IconEdit" @click="openInstance(item)">编辑</el-button>
               <el-button size="small" :icon="IconTrash" type="danger" plain @click="removeInstance(item)">删除</el-button>
             </div>
@@ -94,9 +96,10 @@
               <el-button size="small" type="primary" :icon="IconPlayerPlay" :disabled="!runnableInstances.length" @click="openDebug(item)">运行工作流</el-button>
             </div>
             <el-alert v-if="!runnableInstances.length" class="stageHint" type="warning" :closable="false" showIcon title="请先添加并启用一个 ComfyUI 实例；运行时会在后台自动探测" />
-            <div v-if="compatibility[item.id]" class="compatibility" :data-ok="compatibility[item.id]!.compatible">
-              <span v-if="compatibility[item.id]!.compatible">当前实例可运行此工作流</span>
-              <span v-else>缺少节点：{{ compatibility[item.id]!.missingNodes.join('、') || '无' }}<template v-if="compatibility[item.id]!.missingModels.length">；缺少模型：{{ compatibility[item.id]!.missingModels.join('、') }}</template></span>
+            <div v-if="compatibilityFor(item.id)" class="compatibility" :data-ok="compatibilityFor(item.id)!.compatible">
+              <span v-if="compatibilityFor(item.id)!.compatible">当前实例可运行此工作流</span>
+              <span v-else>缺少节点：{{ compatibilityFor(item.id)!.missingNodes.join('、') || '无' }}<template v-if="compatibilityFor(item.id)!.missingModels.length">；缺少模型：{{ compatibilityFor(item.id)!.missingModels.join('、') }}</template></span>
+              <small>{{ instanceName(compatibilityFor(item.id)!.instanceId) }} · 检查于 {{ formatCheckTime(compatibilityFor(item.id)!.checkedAt) }}</small>
             </div>
             <div class="cardActions">
               <el-button size="small" :icon="IconVersions" @click="openWorkflowVersion(item)">新版本</el-button>
@@ -285,10 +288,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconCloud, IconEdit, IconPlayerPlay, IconPlugConnected, IconPlus, IconRefresh, IconShieldCheck, IconTrash, IconUpload, IconVersions } from "@tabler/icons-vue";
 import http from "@/lib/http";
+import { generalSettings, updateGeneralSettings, type ComfyHubCompatibilityCheck } from "@/stores/settings";
 
 type LaunchState = { attempted: boolean; started: boolean; mode?: "none" | "command" | "http"; message?: string };
 type Health = { status: "online" | "offline" | "degraded" | "unknown"; checkedAt: number; latency?: number; version?: string; nodeCount?: number; queueRunning?: number; queuePending?: number; websocket?: "connected" | "unavailable" | "unknown"; error?: string };
@@ -315,7 +319,9 @@ const connectingLocal = ref(false);
 const details = reactive<Record<string, { nodeCount: number; health?: Health; features: string[]; launch?: LaunchState }>>({});
 let localAutoAttempted = false;
 const verifyInstance = reactive<Record<string, string>>({});
-const compatibility = reactive<Record<string, { compatible: boolean; missingNodes: string[]; missingModels: string[] }>>({});
+const compatibility = reactive<Record<string, ComfyHubCompatibilityCheck>>({});
+const defaultInstanceId = computed(() => generalSettings.value.comfyHubCompatibility.defaultInstanceId ?? "");
+const compatibilityTtlMs = 10 * 60 * 1000;
 const onlineCount = computed(() => instances.value.filter(item => item.health?.status === "online" || item.health?.status === "degraded").length);
 const runnableInstances = computed(() => instances.value.filter(item => item.enabled));
 const typeLabel = { image: "图片", video: "视频", audio: "音频" } as const;
@@ -347,6 +353,47 @@ const debugWorkflowItem = ref<Workflow>();
 const debugFileInput = ref<HTMLInputElement>();
 const debugImages = ref<{ data: string; dataUrl: string; mimeType: string; name: string }[]>([]);
 const debugForm = reactive({ instanceId: "", prompt: "", negativePrompt: "", seed: 0, size: "", ratio: "", duration: 5, timeoutMinutes: 10 });
+
+function restoreCompatibility() {
+  const stored = generalSettings.value.comfyHubCompatibility;
+  for (const key of Object.keys(compatibility)) delete compatibility[key];
+  for (const workflow of workflows.value) {
+    const check = stored.checks[workflow.id];
+    if (check && check.checkedAt + compatibilityTtlMs >= Date.now() && (check.workflowVersion === undefined || check.workflowVersion === workflow.version)) compatibility[workflow.id] = { ...check };
+    if (verifyInstance[workflow.id]) continue;
+    const cached = embeddedCompatibility(workflow.id);
+    const preferred = [cached?.instanceId, defaultInstanceId.value, runnableInstances.value[0]?.id].find(id => id && instances.value.some(item => item.id === id));
+    if (preferred) verifyInstance[workflow.id] = preferred;
+  }
+}
+
+function embeddedCompatibility(workflowId: string) {
+  return compatibility[workflowId];
+}
+
+function compatibilityFor(workflowId: string) {
+  const check = compatibility[workflowId];
+  return check && check.instanceId === verifyInstance[workflowId] ? check : undefined;
+}
+
+function instanceName(id: string) {
+  return instances.value.find(item => item.id === id)?.name ?? id;
+}
+
+function formatCheckTime(value: number) {
+  return new Date(value).toLocaleString("zh-CN", { hour12: false });
+}
+
+function setDefaultInstance(id: string) {
+  updateGeneralSettings({
+    comfyHubCompatibility: {
+      ...generalSettings.value.comfyHubCompatibility,
+      defaultInstanceId: id,
+    },
+  });
+  ElMessage.success("已设为 ComfyUI 默认实例");
+  restoreCompatibility();
+}
 
 function resetInstanceForm(item?: Instance) {
   Object.assign(instanceForm, { id: item?.id ?? "", name: item?.name ?? "", platformLabel: item?.platformLabel ?? "", endpoint: item?.endpoint ?? "", websocketEndpoint: item?.websocketEndpoint ?? "", authMode: item?.authMode ?? "none", authHeaderName: item?.authHeaderName ?? "", token: "", customHeaders: "", allowPrivateNetwork: item?.allowPrivateNetwork ?? false, connectionTimeoutMs: item?.connectionTimeoutMs ?? 15000, priority: item?.priority ?? 0, enabled: item?.enabled ?? true, favorite: item?.favorite ?? false, group: item?.group ?? "", tags: item?.tags.join(", ") ?? "", note: item?.note ?? "", autoStart: item?.autoStart ?? false, startMode: item?.startMode ?? "none", startCommand: item?.startCommand ?? "", startWorkingDirectory: item?.startWorkingDirectory ?? "", startUrl: item?.startUrl ?? "", startMethod: item?.startMethod ?? "POST", startBody: item?.startBody ?? "", startTimeoutSeconds: item?.startTimeoutSeconds ?? 120 });
@@ -411,6 +458,7 @@ async function activateInstance(item: Instance) {
       },
     });
     ElMessage.success(`已切换到 ${item.name}`);
+    setDefaultInstance(item.id);
     await loadInstances();
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : "切换 ComfyUI 通道失败");
@@ -525,6 +573,7 @@ async function loadInstances() {
     const value = await http<InstanceState>({ method: "GET", url: "/api/comfyHub/instances/list" });
     instances.value = value.items;
     instanceRevision.value = value.revision;
+    restoreCompatibility();
     if (!value.items.length && !localAutoAttempted) {
       localAutoAttempted = true;
       await http({
@@ -562,7 +611,29 @@ async function saveWorkflow() {
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "保存工作流失败"); }
   finally { savingWorkflow.value = false; }
 }
-async function verify(id: string) { try { compatibility[id] = await http({ method: "POST", url: "/api/comfyHub/workflows/verify", data: { workflowId: id, instanceId: verifyInstance[id] } }); } catch (error) { ElMessage.error(error instanceof Error ? error.message : "兼容检测失败"); } }
+async function verify(id: string) {
+  const instanceId = verifyInstance[id];
+  if (!instanceId) return ElMessage.warning("请先选择要检查的实例");
+  try {
+    const result = await http<{ compatible: boolean; missingNodes: string[]; missingModels: string[] }>({ method: "POST", url: "/api/comfyHub/workflows/verify", data: { workflowId: id, instanceId } });
+    const workflow = workflows.value.find(item => item.id === id);
+    const check: ComfyHubCompatibilityCheck = {
+      instanceId,
+      ...(workflow ? { workflowVersion: workflow.version } : {}),
+      compatible: result.compatible,
+      missingNodes: result.missingNodes ?? [],
+      missingModels: result.missingModels ?? [],
+      checkedAt: Date.now(),
+    };
+    compatibility[id] = check;
+    updateGeneralSettings({
+      comfyHubCompatibility: {
+        ...generalSettings.value.comfyHubCompatibility,
+        checks: { ...generalSettings.value.comfyHubCompatibility.checks, [id]: check },
+      },
+    });
+  } catch (error) { ElMessage.error(error instanceof Error ? error.message : "兼容检测失败"); }
+}
 async function syncWorkflow(item: Workflow) {
   if (!item.sourceRef || item.sourceType === "local") return;
   syncingWorkflow.value = item.id;
@@ -583,12 +654,13 @@ async function removeWorkflow(item: Workflow) {
 }
 async function loadWorkflows() {
   loadingWorkflows.value = true;
-  try { const value = await http<WorkflowState>({ method: "GET", url: "/api/comfyHub/workflows/list" }); workflows.value = value.items; workflowRevision.value = value.revision; }
+  try { const value = await http<WorkflowState>({ method: "GET", url: "/api/comfyHub/workflows/list" }); workflows.value = value.items; workflowRevision.value = value.revision; restoreCompatibility(); }
   catch (error) { ElMessage.error(error instanceof Error ? error.message : "读取工作流失败"); }
   finally { loadingWorkflows.value = false; }
 }
 async function loadTasks() { loadingTasks.value = true; try { tasks.value = await http<HubTask[]>({ method: "GET", url: "/api/comfyHub/tasks/list" }); } catch (error) { ElMessage.error(error instanceof Error ? error.message : "读取任务失败"); } finally { loadingTasks.value = false; } }
 function onTabChange(name: string | number) { if (name === "instances" && !instances.value.length) void loadInstances(); if (name === "workflows" && !workflows.value.length) void loadWorkflows(); if (name === "tasks") void loadTasks(); }
+watch(() => generalSettings.value.comfyHubCompatibility, restoreCompatibility, { deep: true });
 onMounted(() => { void loadInstances(); void loadWorkflows(); });
 </script>
 

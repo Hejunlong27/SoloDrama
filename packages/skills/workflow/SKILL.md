@@ -5,6 +5,7 @@ metadata:
   version: "2.8.0"
   displayName: 单集短片制作技能
   author: SoloDrama
+  studioKind: shortDrama
   github: ""
 ---
 

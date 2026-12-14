@@ -14,9 +14,16 @@ async function getProviderBalance(providerId: string, signal?: AbortSignal) {
   }, { signal, timeout: 25000, headers: { "x-solodrama-workspace": "1" } });
   if (data.code !== 200) throw new Error(data.message || "余额查询失败，请重试");
   if (entry && !signal?.aborted && providerBalances.value.includes(entry)) {
-    if (entry.accountId !== data.data.accountId) entry.revision = -1;
-    entry.accountId = data.data.accountId;
-    applySnapshot(data.data);
+    if (data.data.accountId.startsWith("unconfigured:")) {
+      entry.accountId = "";
+      entry.revision = 0;
+      entry.balance = null;
+      entry.error = data.message || "供应商尚未配置";
+    } else {
+      if (entry.accountId !== data.data.accountId) entry.revision = -1;
+      entry.accountId = data.data.accountId;
+      applySnapshot(data.data);
+    }
   }
   return data.data;
 }

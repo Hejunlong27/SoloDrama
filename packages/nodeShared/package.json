@@ -31,7 +31,9 @@
     "./upscaleDialog": "./src/components/upscaleDialog.vue",
     "./upscaleMedia": "./src/upscaleMedia.ts",
     "./mediaModelFilter": "./src/mediaModelFilter.ts",
-    "./studioCatalog": "./src/studioCatalog.ts"
+    "./studioCatalog": "./src/studioCatalog.ts",
+    "./studioSkills": "./src/studioSkills.ts",
+    "./studioTasks": "./src/studioTasks.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"

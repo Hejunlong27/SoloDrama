@@ -35,7 +35,7 @@ watch([visible, () => props.directory], async ([visible, directory], _previous, 
   let release = () => {};
   onCleanup(() => { controller.abort(); release(); });
   const files = useWorkspaceFiles(directory);
-  const directories = ["assets"];
+  const directories = [""];
   try {
     // ACT: 按目录层级和文件名查找首图，找到即停止；封面仍读取原图，大图优化可改用服务端缩略图。
     for (let index = 0; index < directories.length && !controller.signal.aborted; index++) {
@@ -49,7 +49,7 @@ watch([visible, () => props.directory], async ([visible, directory], _previous, 
         if (!controller.signal.aborted) coverUrl.value = url;
         return;
       }
-      directories.push(...entries.filter(entry => entry.type === "directory").map(entry => entry.path));
+      directories.push(...entries.filter(entry => entry.type === "directory" && !entry.path.startsWith(".solodrama")).map(entry => entry.path));
     }
   } catch {
     // 封面读取失败不影响打开项目，继续显示文件夹图标。

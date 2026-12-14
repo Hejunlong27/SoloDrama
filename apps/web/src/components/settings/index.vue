@@ -1,5 +1,11 @@
 <template>
-  <el-dialog v-model="visible" title="设置" width="min(1080px, calc(100vw - 32px))" alignCenter appendToBody>
+  <el-dialog v-model="visible" title="设置" class="settingsDialog" width="min(1120px, calc(100vw - 32px))" alignCenter appendToBody :show-close="false">
+    <template #header>
+      <header class="settingsHeader">
+        <div><span>STUDIO SETTINGS</span><h2>设置</h2></div>
+        <button type="button" aria-label="关闭设置" title="关闭设置" @click="visible = false"><icon-x :size="18" /></button>
+      </header>
+    </template>
     <div class="settings">
       <aside class="sidebar" aria-label="设置分类">
         <template v-for="(item, index) in settingsPanels" :key="item.id">
@@ -59,6 +65,7 @@ import {
   IconUserCircle,
   IconBook,
   IconCloud,
+  IconX,
 } from "@tabler/icons-vue";
 
 type SettingsPanel = { id: string; label: string; icon: Component; component: Component; groupLabel?: string };
@@ -137,16 +144,49 @@ defineExpose({ openPanel });
 </script>
 
 <style lang="scss" scoped>
+:global(.settingsDialog) {
+  color: #20242a;
+  background: #fff !important;
+  border-radius: 16px;
+  --el-bg-color: #fff;
+  --el-bg-color-overlay: #fff;
+  --el-fill-color-lighter: #f5f7fa;
+  --el-fill-color-light: #eef2f6;
+  --el-text-color-primary: #20242a;
+  --el-text-color-regular: #515862;
+  --el-text-color-secondary: #7d858f;
+  --el-border-color-lighter: #e8ebf0;
+}
+
+.settingsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+
+  div { display: grid; gap: 3px; }
+  span { color: #7d858f; font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+  h2 { margin: 0; font-size: 20px; letter-spacing: -.03em; }
+  button { display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 8px; color: var(--el-text-color-secondary); background: transparent; cursor: pointer; }
+  button:hover { color: var(--el-text-color-primary); background: var(--el-fill-color); }
+  button:focus-visible { outline: 2px solid #63b9ea; outline-offset: 2px; }
+}
+
 .settings {
   display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
-  height: min(72vh, calc(100dvh - 140px));
+  grid-template-columns: 184px minmax(0, 1fr);
+  height: min(74vh, calc(100dvh - 150px));
   overflow: hidden;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+  background: #fff;
 
   .sidebar {
     min-height: 0;
     overflow-y: auto;
-    padding: 2px;
+    padding: 8px;
+    border-right: 1px solid var(--el-border-color-lighter);
+    background: #f8fafc;
 
     .settingsGroupLabel {
       margin: 14px 12px 6px;
@@ -202,11 +242,15 @@ defineExpose({ openPanel });
     min-height: 0;
     padding: 0 20px;
     overflow: hidden;
+    background: #fff;
 
     .panelTitle {
       flex-shrink: 0;
-      margin: 0 0 20px;
+      margin: 0;
+      padding: 18px 0 14px;
+      border-bottom: 1px solid var(--el-border-color-lighter);
       font-size: 18px;
+      letter-spacing: -.02em;
     }
 
     .panelContent {
@@ -215,9 +259,7 @@ defineExpose({ openPanel });
       overflow-x: hidden;
       overflow-y: auto;
       overscroll-behavior: contain;
-      padding-left: 5px;
-      padding-right: 5px;
-      padding-bottom: 50px;
+      padding: 18px 5px 50px;
 
       > :deep(.el-fade-in-enter-active),
       > :deep(.el-fade-in-leave-active) {
@@ -227,7 +269,7 @@ defineExpose({ openPanel });
   }
 
   @media (max-width: 700px) {
-    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-columns: 48px minmax(0, 1fr);
 
     .sidebar {
       .settingsGroupLabel {
