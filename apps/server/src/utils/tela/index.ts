@@ -117,10 +117,19 @@ export async function getTelaReadiness(providerConfig: Record<string, unknown> =
 }
 
 async function listFiles(path: string): Promise<string[]> {
-  return readdir(path, { withFileTypes: true }).then(entries => entries.filter(entry => entry.isFile()).map(entry => entry.name).sort()).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return [] as string[];
+  const entries = await readdir(path, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
     throw error;
   });
+  const names: string[] = [];
+  for (const entry of entries) {
+    if (entry.isFile()) { names.push(entry.name); continue; }
+    if (!entry.isSymbolicLink()) continue;
+    // ACT: Linux 镜像常用软链接复用已有模型，Dirent.isFile() 对软链接返回 false，需要跟随一次 stat。
+    const info = await stat(join(path, entry.name)).catch(() => null);
+    if (info?.isFile()) names.push(entry.name);
+  }
+  return names.sort();
 }
 
 function safeModelName(value: string | undefined) {
@@ -170,7 +179,10 @@ function presetText(checkpoint: string, lora: string | undefined) {
     "# 复用 ONEDRAMA 云端镜像的 8 步蒸馏、Spark 与量化设置，底模优先使用均衡版 Hybrid INT8。",
     `checkpoint=${checkpoint}`,
   ];
-  if (lora) lines.push(`lora=${lora}:1.0:fold`, `knots=${onedramaKnots}`);
+  if (lora) {
+    lines.push(`lora=${lora}:1.0:fold`);
+    if (/8step/i.test(lora)) lines.push(`knots=${onedramaKnots}`);
+  }
   lines.push("spark=on");
   return `${lines.join("\n")}\n`;
 }
@@ -339,6 +351,9 @@ async function renderTela(request: TelaGenerateRequest, providerConfig: Record<s
     argv.push("--quant", `vae-video-dec=${quant.vaeDecode || "int8"}`);
     if (config.textQuant || quant.text) argv.push("--quant", `text=${quant.text || config.textQuant}`);
     argv.push("--sampler", "euler", "--cfg", "1.0", "--shift", "6/3");
+    const onedramaSchedule = !config.externalPreset && !!readiness.lora && /8step/i.test(readiness.lora);
+    // ACT: Tela 0.5.20 的 --shift 会覆盖 preset 中的 knots；显式传入才能保证 ONEDRAMA 8 步阶梯真正生效。
+    if (onedramaSchedule) argv.push("--knots", onedramaKnots);
     const requestedSteps = Number(request.steps);
     if (Number.isFinite(requestedSteps) && requestedSteps > 0) argv.push("--steps", String(Math.round(requestedSteps)));
     else if (!config.externalPreset && !readiness.lora) argv.push("--steps", "8");
