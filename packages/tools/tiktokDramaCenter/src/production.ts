@@ -5,7 +5,6 @@ import { fourViewComposition, propReferenceComposition, sceneReferenceCompositio
 import type { MediaGenerationRequest, MediaModel, MediaReference, ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaPlan, DramaJob } from "./types";
 import { burnEpisodeSubtitles, extractVideoFrame, probeMedia, renderCover, renderEpisodeBase, writeEpisodeSrt, type EpisodeClip } from "./render";
-import { buildH3VideoPrompt } from "./videoPrompt";
 import { filterGenerationModels, normalizeWorkflowKey } from "./workflowKeys";
 
 type ModelType = "image" | "video" | "audio";
@@ -31,9 +30,9 @@ const referenceVersion = 7;
 const referenceLongEdge = 2048;
 const referenceUpscalerResolution = 2160;
 const videoGroupVersion = 2;
-const minVideoTaskSeconds = 8;
-const maxVideoTaskSeconds = 12;
-const maxGroupedShots = 5;
+const maxGroupedShots = 10;
+const preferredVideoMinSeconds = 8;
+const preferredVideoMaxSeconds = 12;
 const maxVideoReferences = 9;
 type ImageAspectPreset = { ratio: "1:1" | "16:9" | "9:16" | "3:2"; size: string; label: string };
 const squareAssetAspect: ImageAspectPreset = { ratio: "1:1", size: "2048x2048", label: "1:1 (Square)" };
@@ -160,14 +159,29 @@ async function videoReference(context: ToolContext, path: string): Promise<Media
   return { path: path.replaceAll("\\", "/"), mimeType };
 }
 
-async function generateVideo(context: ToolContext, config: BatchConfig, model: MediaModel, prompt: string, negativePrompt: string, firstFrame: string | undefined, lastFrame: string | undefined, referenceImages: string[], outputDirectory: string, duration: number, seed: number, signal?: AbortSignal, instanceId?: string, task?: MediaRunState) {
+async function audioReference(context: ToolContext, path: string): Promise<MediaReference> {
+  await context.files.access(await context.resolvePath(path, true), true);
+  const extension = path.split(".").at(-1)?.toLowerCase();
+  const mimeType = extension === "mp3" ? "audio/mpeg"
+    : extension === "m4a" || extension === "aac" ? "audio/mp4"
+      : extension === "flac" ? "audio/flac"
+        : extension === "ogg" ? "audio/ogg"
+          : "audio/wav";
+  return { path: path.replaceAll("\\", "/"), mimeType };
+}
+
+async function generateVideo(context: ToolContext, config: BatchConfig, model: MediaModel, prompt: string, negativePrompt: string, firstFrame: string | undefined, lastFrame: string | undefined, referenceImages: string[], outputDirectory: string, duration: number, seed: number, signal?: AbortSignal, instanceId?: string, task?: MediaRunState, referenceVideos: string[] = [], referenceAudios: string[] = []) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const images = await Promise.all(referenceImages.map(path => imageReference(context, path)));
+  const videos = await Promise.all(referenceVideos.map(path => videoReference(context, path)));
+  const audios = await Promise.all(referenceAudios.map(path => audioReference(context, path)));
   const first = firstFrame ? await imageReference(context, firstFrame) : undefined;
   const last = lastFrame ? await imageReference(context, lastFrame) : undefined;
   const request: MediaGenerationRequest = { providerId: model.providerId, modelId: model.modelId, prompt, outputDirectory,
     ratio: config.videoRatio, duration, ...(config.videoResolution ? { resolution: config.videoResolution } : {}),
-    ...(images.length ? { images } : {}), ...(first ? { firstFrame: first } : {}), ...(last ? { lastFrame: last } : {}),
+    ...(model.audio === true || model.audio === "optional" ? { generateAudio: true } : {}),
+    ...(images.length ? { images } : {}), ...(videos.length ? { videos } : {}), ...(audios.length ? { audios } : {}),
+    ...(first ? { firstFrame: first } : {}), ...(last ? { lastFrame: last } : {}),
     other: { ...(negativePrompt ? { negativePrompt } : {}), seed, ...(instanceId ? { instanceId } : {}) } };
   const files = await runMediaTask(context, "video", request, task, signal);
   const video = files.find(item => item.mediaType === "video");
@@ -223,21 +237,45 @@ function propPrompt(plan: DramaPlan, key: string) {
   return [plan.stylePrompt, stripLegacyComposition(prop.prompt), propReferenceComposition].filter(Boolean).join("\n");
 }
 
+type ConcurrentFailure = { index: number; error: unknown; label?: string };
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error ?? "未知错误");
+}
+
+function isFatalMediaError(error: unknown) {
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 401 || status === 402 || status === 403 || status === 404;
+}
+
+function concurrentFailure(label: string, failures: ConcurrentFailure[]) {
+  const details = failures.slice(0, 8).map(item => `${item.label || `${label} #${item.index + 1}`}：${errorMessage(item.error)}`);
+  const more = failures.length > 8 ? `；另有 ${failures.length - 8} 项` : "";
+  return new Error(`${label}有 ${failures.length} 项失败，已完成其余可执行任务并保留断点：${details.join("；")}${more}`, { cause: failures[0]?.error });
+}
+
 async function mapConcurrent<T>(items: T[], limit: number, action: (item: T, index: number) => Promise<void>, signal?: AbortSignal) {
   let next = 0;
-  let failure: unknown;
+  let fatalFailure: unknown;
+  const failures: ConcurrentFailure[] = [];
   async function worker() {
     while (true) {
-      if (failure) return;
+      if (fatalFailure) return;
       signal?.throwIfAborted();
       const index = next++;
       if (index >= items.length) return;
       try { await action(items[index]!, index); }
-      catch (error) { failure ??= error; return; }
+      catch (error) {
+        if (signal?.aborted) throw error;
+        failures.push({ index, error });
+        if (isFatalMediaError(error)) fatalFailure = error;
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
-  if (failure) throw failure;
+  signal?.throwIfAborted();
+  if (fatalFailure) throw fatalFailure;
+  return failures;
 }
 
 export async function loadProgress(context: ToolContext, directory: string): Promise<DramaProgress> {
@@ -293,80 +331,142 @@ export async function clearDramaTask(context: ToolContext, directory: string, ta
 async function runMediaTask(context: ToolContext, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, task: MediaRunState | undefined, signal?: AbortSignal) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   if (context.media.startTask && context.media.waitTask) {
-    const existing = task ? task.progress.tasks?.[task.key] : undefined;
-    if (existing) {
-      try {
-        return await context.media.waitTask(existing.taskId, signal);
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        const mediaError = error as { notSubmitted?: boolean; cancelled?: boolean } | null;
-        const message = error instanceof Error ? error.message : String(error);
-        const outOfMemory = /out.?of.?memory|allocation on device/i.test(message);
-        if (task && (mediaError?.notSubmitted === true || mediaError?.cancelled === true || outOfMemory)) {
-          // ACT: 预提交失败、明确取消和 OOM 都是已知失败终态，可以换新 taskId；OOM 后由 ComfyUI 卸模型，短暂等待再提交短任务。
-          delete task.progress.tasks![task.key];
-          await task.save();
-          if (outOfMemory) await Bun.sleep(5000);
-        } else {
+    const maxAttempts = 3;
+    const retryable = (error: unknown) => {
+      const info = error as { notSubmitted?: boolean; cancelled?: boolean } | null;
+      const message = errorMessage(error);
+      return info?.notSubmitted === true || info?.cancelled === true || /out.?of.?memory|allocation on device|gpu.{0,12}busy|cuda.{0,12}busy/i.test(message);
+    };
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const existing = task ? task.progress.tasks?.[task.key] : undefined;
+      if (existing) {
+        try {
+          return await context.media.waitTask(existing.taskId, signal);
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          if (task && retryable(error) && attempt < maxAttempts - 1) {
+            delete task.progress.tasks![task.key];
+            await task.save();
+            await Bun.sleep(3000 * (attempt + 1));
+            continue;
+          }
           const label = task?.key ?? mediaType;
-          throw new Error(`${label} taskId=${existing.taskId}：${message}`, { cause: error });
+          throw new Error(`${label} taskId=${existing.taskId}：${errorMessage(error)}`, { cause: error });
         }
       }
+      let handle: { taskId: string };
+      try {
+        handle = await context.media.startTask(mediaType, request);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        if (retryable(error) && attempt < maxAttempts - 1) {
+          await Bun.sleep(3000 * (attempt + 1));
+          continue;
+        }
+        throw error;
+      }
+      if (task) {
+        task.progress.tasks ??= {};
+        task.progress.tasks[task.key] = { taskId: handle.taskId };
+        await task.save();
+      }
+      try {
+        return await context.media.waitTask(handle.taskId, signal);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        if (task && retryable(error) && attempt < maxAttempts - 1) {
+          // ACT: 仅预提交失败、取消或 OOM 这类明确失败终态才清理 taskId；未知提交状态必须保留供下次核实。
+          delete task.progress.tasks![task.key];
+          await task.save();
+          await Bun.sleep(3000 * (attempt + 1));
+          continue;
+        }
+        const label = task?.key ?? mediaType;
+        throw new Error(`${label} taskId=${handle.taskId}：${errorMessage(error)}`, { cause: error });
+      }
     }
-    const handle = await context.media.startTask(mediaType, request);
-    if (task) {
-      task.progress.tasks ??= {};
-      task.progress.tasks[task.key] = { taskId: handle.taskId };
-      await task.save();
-    }
-    return await context.media.waitTask(handle.taskId, signal);
+    throw new Error(`${task?.key ?? mediaType} 媒体任务重试后仍未完成`);
   }
   if (mediaType === "image") return context.media.generateImage(request, signal);
   if (mediaType === "video") return context.media.generateVideo(request, signal);
   return context.media.generateAudio(request, signal);
 }
 
-type VideoReferenceInfo = { key: string; label: string; path: string; role: "character" | "scene" | "prop" };
 type ShotGroup = { key: string; shots: DramaPlan["episodes"][number]["shots"]; duration: number };
-type ShotGroupPlan = { groups: number; penalty: number; next: number };
+type VideoDurationLimits = { minSeconds?: number; maxSeconds?: number };
+type VideoReferenceLimits = { images: number; videos: number; audios: number };
 
-function videoReferenceCandidates(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress) {
-  const references: VideoReferenceInfo[] = [];
+function uniquePaths(paths: string[]) {
+  return [...new Set(paths.map(path => path.trim()).filter(Boolean))];
+}
+
+function videoAssetImagePaths(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress) {
+  const references: { key: string; path: string }[] = [];
   for (const shot of shots) {
-    if (shot.locationKey && progress.locations[shot.locationKey]) references.push({
-      key: shot.locationKey, label: plan.locations.find(item => item.key === shot.locationKey)?.name || shot.locationKey,
-      path: progress.locations[shot.locationKey]!, role: "scene",
-    });
+    if (shot.locationKey && progress.locations[shot.locationKey]) references.push({ key: `scene:${shot.locationKey}`, path: progress.locations[shot.locationKey]! });
     for (const key of shot.characterKeys) {
       const path = progress.characters[key]?.sheetPath;
-      if (path) references.push({ key, label: plan.characters.find(item => item.key === key)?.name || key, path, role: "character" });
+      if (path) references.push({ key: `character:${key}`, path });
     }
     for (const key of shot.propKeys) {
       const path = progress.props[key];
-      if (path) references.push({ key, label: plan.props.find(item => item.key === key)?.name || key, path, role: "prop" });
+      if (path) references.push({ key: `prop:${key}`, path });
     }
   }
-  return [...new Map(references.map(reference => [`${reference.role}:${reference.key}`, reference])).values()];
+  return [...new Map(references.map(reference => [reference.key, reference.path])).values()];
 }
 
-function videoReferencesForShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress) {
-  // ACT: 单镜或组合镜头超过 6 个参考实体时，按镜头顺序保留场景、角色、道具，避免整集分组失败并触发错误重置。
-  return videoReferenceCandidates(plan, shots, progress).slice(0, maxVideoReferences);
+function videoReferenceLimits(model: MediaModel): VideoReferenceLimits {
+  const limits: VideoReferenceLimits = { images: maxVideoReferences, videos: 0, audios: 0 };
+  const modes = Array.isArray(model.mode) ? model.mode : [];
+  for (const mode of modes) {
+    if (!Array.isArray(mode)) continue;
+    for (const item of mode) {
+      const match = /^(image|video|audio)Reference:(\d+)$/.exec(String(item));
+      if (!match) continue;
+      const count = Math.max(0, Number(match[2]));
+      if (match[1] === "image") limits.images = count;
+      else if (match[1] === "video") limits.videos = count;
+      else limits.audios = count;
+    }
+  }
+  return limits;
 }
 
-function shotGroupPenalty(shotCount: number, preferredShots: number) {
-  const preferred = Math.max(2, Math.min(preferredShots, maxGroupedShots));
-  if (shotCount === preferred) return 0;
-  if (shotCount === 2 || shotCount === 3) return 1;
-  return 2 + Math.max(0, shotCount - 4);
+function videoGroupReferencePaths(plan: DramaPlan, episodeNumber: number, group: ShotGroup, progress: DramaProgress, limits: VideoReferenceLimits) {
+  const authored = authoredVideoTask(plan, episodeNumber, group);
+  // ACT: 参考数量按模型能力截断；分镜图优先于角色/场景/道具，其余按镜头顺序保留，不因参考过多阻断任务。
+  const images = uniquePaths([
+    ...(authored?.referenceImagePaths ?? []),
+    ...group.shots.flatMap(shot => shot.referenceImagePaths),
+    ...videoAssetImagePaths(plan, group.shots, progress),
+  ]).slice(0, limits.images);
+  const videos = uniquePaths([
+    ...(authored?.referenceVideoPaths ?? []),
+    ...group.shots.flatMap(shot => shot.referenceVideoPaths),
+  ]).slice(0, limits.videos);
+  const characterVoices = group.shots.flatMap(shot => shot.characterKeys
+    .map(key => plan.characters.find(item => item.key === key)?.voiceReferencePath ?? "")
+    .filter(Boolean));
+  const audios = uniquePaths([...(authored?.audioReferencePaths ?? []), ...characterVoices]).slice(0, limits.audios);
+  return { images, videos, audios };
 }
 
-function existingEpisodeGroups(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress, episodeProgress: DramaProgress["episodes"][string], preferredShots: number) {
+function videoDurationLimits(model: MediaModel): VideoDurationLimits {
+  const durations = (model.durationResolutionMap ?? []).flatMap(item => item.duration).filter(value => Number.isFinite(value) && value > 0);
+  return durations.length ? { minSeconds: Math.min(...durations), maxSeconds: Math.max(...durations) } : {};
+}
+
+function groupDuration(shots: DramaPlan["episodes"][number]["shots"]) {
+  return shots.reduce((sum, shot) => sum + shot.duration, 0);
+}
+
+function existingEpisodeGroups(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress, episodeProgress: DramaProgress["episodes"][string], preferredShots: number, limits: VideoDurationLimits) {
   const entries = Object.keys(episodeProgress.videos ?? {}).flatMap(key => {
     const match = /^(\d+)-(\d+)$/.exec(key);
     return match ? [{ key, start: Number(match[1]), end: Number(match[2]) }] : [];
   }).sort((left, right) => left.start - right.start);
-  if (!entries.length) return groupEpisodeShots(plan, shots, progress, preferredShots);
+  if (!entries.length) return groupEpisodeShots(plan, shots, progress, preferredShots, limits);
 
   const indexByNumber = new Map(shots.map((shot, index) => [shot.number, index]));
   const groups: ShotGroup[] = [];
@@ -374,78 +474,95 @@ function existingEpisodeGroups(plan: DramaPlan, shots: DramaPlan["episodes"][num
   for (const entry of entries) {
     const start = indexByNumber.get(entry.start);
     const end = indexByNumber.get(entry.end);
-    if (start === undefined || end === undefined || start < offset || end < start) return groupEpisodeShots(plan, shots, progress, preferredShots);
-    if (start > offset) groups.push(...groupEpisodeShots(plan, shots.slice(offset, start), progress, preferredShots));
+    if (start === undefined || end === undefined || start < offset || end < start) return groupEpisodeShots(plan, shots, progress, preferredShots, limits);
+    if (start > offset) groups.push(...groupEpisodeShots(plan, shots.slice(offset, start), progress, preferredShots, limits));
     const groupShots = shots.slice(start, end + 1);
-    const duration = groupShots.reduce((sum, shot) => sum + shot.duration, 0);
-    if (groupShots.length > maxGroupedShots || duration < minVideoTaskSeconds) return groupEpisodeShots(plan, shots, progress, preferredShots);
-    groups.push({ key: entry.key, shots: groupShots, duration });
+    if (groupShots.length > maxGroupedShots) return groupEpisodeShots(plan, shots, progress, preferredShots, limits);
+    groups.push({ key: entry.key, shots: groupShots, duration: groupDuration(groupShots) });
     offset = end + 1;
   }
-  if (offset < shots.length) groups.push(...groupEpisodeShots(plan, shots.slice(offset), progress, preferredShots));
+  if (offset < shots.length) groups.push(...groupEpisodeShots(plan, shots.slice(offset), progress, preferredShots, limits));
   return groups;
 }
 
-function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress, preferredShots: number) {
-  const memo = new Map<number, ShotGroupPlan | null>();
-  const solve = (start: number): ShotGroupPlan | null => {
-    if (start === shots.length) return { groups: 0, penalty: 0, next: shots.length };
-    const cached = memo.get(start);
-    if (cached !== undefined) return cached;
-    let best: ShotGroupPlan | null = null;
-    let totalDuration = 0;
-    for (let end = start; end < shots.length && end - start < maxGroupedShots; end += 1) {
-      totalDuration += shots[end]!.duration;
-      if (totalDuration > maxVideoTaskSeconds) break;
-      if (totalDuration < minVideoTaskSeconds) continue;
-      if (videoReferencesForShots(plan, shots.slice(start, end + 1), progress).length > maxVideoReferences) break;
-      const rest = solve(end + 1);
-      if (!rest) continue;
-      const candidate = {
-        groups: rest.groups + 1,
-        penalty: rest.penalty + shotGroupPenalty(end - start + 1, preferredShots),
-        next: end + 1,
-      };
-      if (!best || candidate.penalty < best.penalty || (candidate.penalty === best.penalty && candidate.groups < best.groups)) best = candidate;
-    }
-    memo.set(start, best);
-    return best;
-  };
-
-  const reachable = new Set<number>([0]);
-  for (let start = 0; start < shots.length; start++) {
-    if (!reachable.has(start)) continue;
-    let totalDuration = 0;
-    let hasCandidate = false;
-    for (let end = start; end < shots.length && end - start < maxGroupedShots; end += 1) {
-      totalDuration += shots[end]!.duration;
-      if (totalDuration > maxVideoTaskSeconds) break;
-      if (totalDuration < minVideoTaskSeconds) continue;
-      hasCandidate = true;
-      reachable.add(end + 1);
-    }
-    if (!hasCandidate) throw new Error(`无法从第 ${shots[start]!.number} 镜开始组成 8-12 秒视频任务；请检查该镜及其相邻镜头的时长`);
-  }
-
+function groupEpisodeShots(plan: DramaPlan, shots: DramaPlan["episodes"][number]["shots"], progress: DramaProgress, preferredShots: number, limits: VideoDurationLimits) {
   const groups: ShotGroup[] = [];
+  const targetShots = Math.max(1, Math.min(preferredShots, maxGroupedShots));
+  const groupShotLimit = targetShots === 1 ? 1 : maxGroupedShots;
   let offset = 0;
   while (offset < shots.length) {
-    const plan = solve(offset);
-    if (!plan) throw new Error(`第 ${shots[offset]!.number} 镜附近无法形成完整的 8-12 秒相邻镜头分组；请检查镜头时长`);
-    const groupShots = shots.slice(offset, plan.next);
-    const duration = groupShots.reduce((sum, shot) => sum + shot.duration, 0);
-    const start = groupShots[0]!.number;
-    const end = groupShots.at(-1)!.number;
-    groups.push({ key: `${start}-${end}`, shots: groupShots, duration });
-    offset = plan.next;
+    let end = offset;
+    let totalDuration = 0;
+    while (end < shots.length && end - offset < groupShotLimit) {
+      const nextDuration = shots[end]!.duration;
+      if (limits.maxSeconds && end > offset && totalDuration + nextDuration > limits.maxSeconds) break;
+      if (end > offset && totalDuration >= preferredVideoMinSeconds && totalDuration + nextDuration > preferredVideoMaxSeconds) break;
+      totalDuration += nextDuration;
+      end += 1;
+      if (end - offset >= targetShots && totalDuration >= preferredVideoMinSeconds) break;
+      if (totalDuration >= preferredVideoMaxSeconds) break;
+    }
+    if (end === offset) {
+      end = offset + 1;
+      totalDuration = shots[offset]!.duration;
+    }
+    const groupShots = shots.slice(offset, end);
+    const duration = groupDuration(groupShots);
+    const startNumber = groupShots[0]!.number;
+    const endNumber = groupShots.at(-1)!.number;
+    groups.push({ key: `${startNumber}-${endNumber}`, shots: groupShots, duration });
+    offset = end;
   }
   return groups;
 }
+
+function episodeVideoTasks(plan: DramaPlan, episodeNumber: number) {
+  // ACT: 多集计划里未声明 episodeNumber 的 videoTasks 无法安全归属，回退到自动分组，避免把同一任务套到所有集。
+  return (plan.videoTasks ?? []).filter(task => task.episodeNumber === episodeNumber || (plan.episodes.length === 1 && task.episodeNumber === undefined));
+}
+
+function authoredEpisodeGroups(plan: DramaPlan, episodeNumber: number, shots: DramaPlan["episodes"][number]["shots"]) {
+  const tasks = episodeVideoTasks(plan, episodeNumber);
+  if (!tasks.length) return undefined;
+  const order = new Map(shots.map((shot, index) => [shot.number, index]));
+  const used = new Set<number>();
+  const groups: ShotGroup[] = [];
+  for (const task of tasks) {
+    if (new Set(task.shotNumbers).size !== task.shotNumbers.length) return undefined;
+    const groupShots = task.shotNumbers.map(number => shots.find(shot => shot.number === number)).filter((shot): shot is DramaPlan["episodes"][number]["shots"][number] => !!shot);
+    if (groupShots.length !== task.shotNumbers.length) return undefined;
+    groupShots.sort((left, right) => (order.get(left.number) ?? 0) - (order.get(right.number) ?? 0));
+    if (groupShots.some(shot => used.has(shot.number))) return undefined;
+    if (groupShots.some((shot, index) => index > 0 && (order.get(shot.number) ?? 0) !== (order.get(groupShots[index - 1]!.number) ?? 0) + 1)) return undefined;
+    groupShots.forEach(shot => used.add(shot.number));
+    const start = groupShots[0]!.number;
+    const end = groupShots.at(-1)!.number;
+    groups.push({ key: `${start}-${end}`, shots: groupShots, duration: groupShots.reduce((sum, shot) => sum + shot.duration, 0) });
+  }
+  if (used.size !== shots.length) return undefined;
+  return groups.sort((left, right) => (order.get(left.shots[0]!.number) ?? 0) - (order.get(right.shots[0]!.number) ?? 0));
+}
+
+function authoredVideoTask(plan: DramaPlan, episodeNumber: number, group: ShotGroup) {
+  const signature = group.shots.map(shot => shot.number).sort((left, right) => left - right).join(",");
+  return episodeVideoTasks(plan, episodeNumber).find(task => task.shotNumbers.slice().sort((left, right) => left - right).join(",") === signature);
+}
+
+function groupVideoInstruction(plan: DramaPlan, episodeNumber: number, group: ShotGroup) {
+  const authored = authoredVideoTask(plan, episodeNumber, group);
+  const prompt = authored?.prompt.trim() || group.shots.map(shot => shot.videoPrompt?.trim() || shot.prompt.trim()).filter(Boolean).join("\n\n");
+  if (!prompt) throw new Error(`第 ${group.key} 组缺少 Agent/v118 提供的视频提示词`);
+  const negativePrompt = authored?.negativePrompt.trim() || [...new Set(group.shots.map(shot => shot.negativePrompt.trim()).filter(Boolean))].join("\n");
+  return { prompt, negativePrompt };
+}
+
 export async function generateDramaMedia(context: ToolContext, job: DramaJob, plan: DramaPlan, config: BatchConfig, onStage: (stage: DramaJob["status"]) => Promise<void>, signal?: AbortSignal, onEpisodeComplete?: () => Promise<void>) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const textToImage = await resolveMediaModel(context, config.textToImageModel, "image");
   const referenceUpscaler = await resolveMediaModel(context, referenceUpscalerWorkflowKey, "image", { allowUpscale: true });
   const video = await resolveMediaModel(context, config.videoModel, "video");
+  const durationLimits = videoDurationLimits(video);
+  const referenceLimits = videoReferenceLimits(video);
   const rtxUpscaler = await resolveMediaModel(context, rtxVsrWorkflowKey, "video", { allowUpscale: true });
   let dispatchIndex = 0;
   const nextInstance = () => config.instanceIds.length ? config.instanceIds[dispatchIndex++ % config.instanceIds.length] : undefined;
@@ -488,111 +605,133 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
   await ensureDramaStructure(context, job.directory);
   await onStage("generating");
 
-  for (const character of plan.characters) {
-    signal?.throwIfAborted();
-    const entry = progress.characters[character.key] ?? {};
-    if (!entry.sheetPath || !await is2KReference(context, entry.sheetPath, signal)) {
-      entry.sheetPath = await generateImage(context, textToImage, characterPrompt(plan, character.key), pathJoin(job.directory, "04-资产/characters/sheet"), [], [character.negativePrompt, "extra people", "inconsistent face", "extra limbs", "text", "labels", "watermark"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), characterSheetAspect, referenceUpscaler);
-      progress.characters[character.key] = entry;
-      await saveProgress(context, job.directory, progress);
-    }
-  }
+  const assetTasks: { label: string; run: () => Promise<void> }[] = [
+    ...plan.characters.map(character => ({
+      label: `角色 ${character.key}`,
+      run: async () => {
+        const entry = progress.characters[character.key] ?? {};
+        if (entry.sheetPath && await is2KReference(context, entry.sheetPath, signal)) return;
+        entry.sheetPath = await generateImage(context, textToImage, characterPrompt(plan, character.key), pathJoin(job.directory, "04-资产/characters/sheet"), [], [character.negativePrompt, "extra people", "inconsistent face", "extra limbs", "text", "labels", "watermark"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), characterSheetAspect, referenceUpscaler);
+        progress.characters[character.key] = entry;
+        await saveProgress(context, job.directory, progress);
+      },
+    })),
+    ...plan.locations.map(location => ({
+      label: `场景 ${location.key}`,
+      run: async () => {
+        if (progress.locations[location.key] && await is2KReference(context, progress.locations[location.key]!, signal)) return;
+        progress.locations[location.key] = await generateImage(context, textToImage, locationPrompt(plan, location.key), pathJoin(job.directory, "04-资产/scenes"), [], [location.negativePrompt, "people", "human silhouettes", "text", "labels", "watermark", "cluttered staging area"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`locations:${location.key}`), widescreenAssetAspect, referenceUpscaler);
+        await saveProgress(context, job.directory, progress);
+      },
+    })),
+    ...plan.props.map(prop => ({
+      label: `道具 ${prop.key}`,
+      run: async () => {
+        if (progress.props[prop.key] && await is2KReference(context, progress.props[prop.key]!, signal)) return;
+        progress.props[prop.key] = await generateImage(context, textToImage, propPrompt(plan, prop.key), pathJoin(job.directory, "04-资产/props"), [], [prop.negativePrompt, "multiple different props", "inconsistent shape", "perspective distortion", "cropped views", "overlapping views", "scene", "table", "gradient", "border", "text", "labels", "watermark"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`props:${prop.key}`), squareAssetAspect, referenceUpscaler);
+        await saveProgress(context, job.directory, progress);
+      },
+    })),
+  ];
+  const assetFailures = await mapConcurrent(assetTasks, config.concurrency, task => task.run(), signal);
+  if (assetFailures.length) throw concurrentFailure("资产生成", assetFailures.map(item => ({ ...item, label: assetTasks[item.index]?.label })));
 
-  await mapConcurrent(plan.locations, config.concurrency, async location => {
-    if (progress.locations[location.key] && await is2KReference(context, progress.locations[location.key]!, signal)) return;
-    progress.locations[location.key] = await generateImage(context, textToImage, locationPrompt(plan, location.key), pathJoin(job.directory, "04-资产/scenes"), [], [location.negativePrompt, "people", "human silhouettes", "text", "labels", "watermark", "cluttered staging area"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`locations:${location.key}`), widescreenAssetAspect, referenceUpscaler);
-    await saveProgress(context, job.directory, progress);
-  }, signal);
-
-  await mapConcurrent(plan.props, config.concurrency, async prop => {
-    if (progress.props[prop.key] && await is2KReference(context, progress.props[prop.key]!, signal)) return;
-    progress.props[prop.key] = await generateImage(context, textToImage, propPrompt(plan, prop.key), pathJoin(job.directory, "04-资产/props"), [], [prop.negativePrompt, "multiple different props", "inconsistent shape", "perspective distortion", "cropped views", "overlapping views", "scene", "table", "gradient", "border", "text", "labels", "watermark"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`props:${prop.key}`), squareAssetAspect, referenceUpscaler);
-    await saveProgress(context, job.directory, progress);
-  }, signal);
-
+  const episodeFailures: ConcurrentFailure[] = [];
   for (const episode of plan.episodes) {
     signal?.throwIfAborted();
-    // ACT: 每集开始重新标记生成阶段，避免上一集 assembling 状态覆盖下一集的实际执行状态。
-    await onStage("generating");
-    const episodeKey = String(episode.number);
-    const episodeProgress = progress.episodes[episodeKey] ?? { shots: {} };
-    progress.episodes[episodeKey] = episodeProgress;
-    const orderedShots = [...episode.shots].sort((left, right) => left.number - right.number);
+    try {
+      // ACT: 每集开始重新标记生成阶段，避免上一集 assembling 状态覆盖下一集的实际执行状态。
+      await onStage("generating");
+      const episodeKey = String(episode.number);
+      const episodeProgress = progress.episodes[episodeKey] ?? { shots: {} };
+      progress.episodes[episodeKey] = episodeProgress;
+      const orderedShots = [...episode.shots].sort((left, right) => left.number - right.number);
 
-    // ACT: imageReferences 消耗角色/场景/道具与 H3 九宫格切分图，图片参考总数受 9 张上限约束。
-    // ACT: 已有完整视频分组优先复用，避免参考图上限或分组算法调整后重新生成已完成剧集。
-    const shotGroups: ShotGroup[] = existingEpisodeGroups(plan, orderedShots, progress, episodeProgress, config.shotsPerVideoTask);
-    const groupPaths = new Map<string, string>();
-    await mapConcurrent(shotGroups, config.concurrency, async group => {
-      const existing = episodeProgress.videos?.[group.key];
-      if (existing && await exists(context, existing)) { groupPaths.set(group.key, existing); return; }
-      const uniqueVideoReferences = videoReferencesForShots(plan, group.shots, progress);
-      const videoReferences = uniqueVideoReferences.map(reference => reference.path);
-      const videoPrompt = buildH3VideoPrompt({ plan, episode, shots: group.shots, language: config.language, references: uniqueVideoReferences });
-      const rangeLabel = group.key.replace("-", "To");
-      await writeText(context, pathJoin(job.directory, `06-提示词/视频/Episode${String(episode.number).padStart(2, "0")}/Group${rangeLabel.padStart(7, "0")}.txt`), videoPrompt);
-      const totalDuration = group.shots.reduce((sum, shot) => sum + shot.duration, 0);
-      const negativePrompt = [...new Set([...group.shots.map(shot => shot.negativePrompt.trim()).filter(Boolean), "no text", "no watermark", "no contact-sheet grid", "no duplicated face", "no face patch"])].join("\n");
-      const generated = await generateVideo(context, config, video, videoPrompt, negativePrompt,
-        undefined, undefined, videoReferences,
-        pathJoin(job.directory, `07-成片/${String(episode.number).padStart(2, "0")}/shots`), totalDuration, videoSeed, signal, nextInstance(), mediaTask(`episodes:${episode.number}:groups:${group.key}:video:groupv${videoGroupVersion}`));
-      episodeProgress.videos ??= {};
-      episodeProgress.videos[group.key] = generated;
-      groupPaths.set(group.key, generated);
-      await saveProgress(context, job.directory, progress);
-    }, signal);
-    await onStage("assembling");
-    const episodeToken = String(episode.number).padStart(2, "0");
-    const episodeDir = pathJoin(job.directory, "07-成片", episodeToken);
-    const basePath = pathJoin(episodeDir, `Episode${episodeToken}.base.mp4`);
-    const upscaledPath = pathJoin(episodeDir, `Episode${episodeToken}.rtx1080.mp4`);
-    const finalPath = pathJoin(episodeDir, `Episode${episodeToken}.mp4`);
-    const srtPath = pathJoin(episodeDir, `Episode${episodeToken}.srt`);
-    const stalePostprocess = episodeProgress.postprocessVersion !== postprocessVersion;
-    if (stalePostprocess || !episodeProgress.basePath || !await exists(context, basePath)) {
-      await context.files.remove(await context.resolvePath(basePath, true)).catch(() => {});
-      const clips: EpisodeClip[] = shotGroups.map(group => {
-        const path = groupPaths.get(group.key);
-        if (!path) throw new Error(`第 ${episode.number} 集缺少 ${group.key} 视频片段`);
-        return { path, shotNumbers: group.shots.map(shot => shot.number) };
-      });
-      await renderEpisodeBase(context, config, episode, clips, basePath, signal);
-      episodeProgress.basePath = basePath;
-      delete episodeProgress.upscaledPath;
-      delete episodeProgress.finalPath;
-      delete episodeProgress.postprocessVersion;
-      await saveProgress(context, job.directory, progress);
-    }
-    await writeEpisodeSrt(context, config, episode, srtPath, undefined, shotGroups.map(group => group.key));
-    if (stalePostprocess || !episodeProgress.upscaledPath || !await exists(context, upscaledPath)) {
-      const generated = await upscaleVideoWithRtxVsr(context, config, rtxUpscaler, episodeProgress.basePath ?? basePath,
-        pathJoin(episodeDir, "rtx"), signal, nextInstance(), mediaTask(`episodes:${episode.number}:rtxVsr`));
-      const generatedAbsolute = await context.resolvePath(generated, true);
-      const upscaledAbsolute = await context.resolvePath(upscaledPath);
-      await context.files.remove(upscaledAbsolute).catch(() => {});
-      await context.files.rename(generatedAbsolute, upscaledAbsolute);
-      const upscaledMedia = await probeMedia(context, upscaledAbsolute, signal);
-      if (upscaledMedia.width !== deliveryWidth || upscaledMedia.height !== deliveryHeight) {
-        throw new Error(`RTX VSR 输出分辨率不正确：期望 ${deliveryWidth}×${deliveryHeight}，实际 ${upscaledMedia.width}×${upscaledMedia.height}`);
+      // ACT: Agent/v118 提供 videoTasks 时以它的分组为准；否则才使用插件兜底分组，绝不改写 Agent 提供的提示词。
+      const shotGroups: ShotGroup[] = authoredEpisodeGroups(plan, episode.number, orderedShots)
+        ?? existingEpisodeGroups(plan, orderedShots, progress, episodeProgress, config.shotsPerVideoTask, durationLimits);
+      const groupPaths = new Map<string, string>();
+      const groupFailures = await mapConcurrent(shotGroups, config.concurrency, async group => {
+        const existing = episodeProgress.videos?.[group.key];
+        if (existing && await exists(context, existing)) { groupPaths.set(group.key, existing); return; }
+        const references = videoGroupReferencePaths(plan, episode.number, group, progress, referenceLimits);
+        const instruction = groupVideoInstruction(plan, episode.number, group);
+        const rangeLabel = group.key.replace("-", "To");
+        await writeText(context, pathJoin(job.directory, `06-提示词/视频/Episode${String(episode.number).padStart(2, "0")}/Group${rangeLabel.padStart(7, "0")}.txt`), instruction.prompt);
+        const totalDuration = groupDuration(group.shots);
+        const generated = await generateVideo(context, config, video, instruction.prompt, instruction.negativePrompt,
+          undefined, undefined, references.images,
+          pathJoin(job.directory, `07-成片/${String(episode.number).padStart(2, "0")}/shots`), totalDuration, videoSeed, signal, nextInstance(), mediaTask(`episodes:${episode.number}:groups:${group.key}:video:groupv${videoGroupVersion}`),
+          references.videos, references.audios);
+        episodeProgress.videos ??= {};
+        episodeProgress.videos[group.key] = generated;
+        groupPaths.set(group.key, generated);
+        await saveProgress(context, job.directory, progress);
+      }, signal);
+      if (groupFailures.length) {
+        episodeFailures.push(...groupFailures.map(item => ({
+          ...item,
+          label: `第${episode.number}集 ${shotGroups[item.index]?.key ?? `视频组${item.index + 1}`}`,
+        })));
+        continue;
       }
-      episodeProgress.upscaledPath = upscaledPath;
-      delete episodeProgress.finalPath;
-      delete episodeProgress.postprocessVersion;
+      await onStage("assembling");
+      const episodeToken = String(episode.number).padStart(2, "0");
+      const episodeDir = pathJoin(job.directory, "07-成片", episodeToken);
+      const basePath = pathJoin(episodeDir, `Episode${episodeToken}.base.mp4`);
+      const upscaledPath = pathJoin(episodeDir, `Episode${episodeToken}.rtx1080.mp4`);
+      const finalPath = pathJoin(episodeDir, `Episode${episodeToken}.mp4`);
+      const srtPath = pathJoin(episodeDir, `Episode${episodeToken}.srt`);
+      const stalePostprocess = episodeProgress.postprocessVersion !== postprocessVersion;
+      if (stalePostprocess || !episodeProgress.basePath || !await exists(context, basePath)) {
+        await context.files.remove(await context.resolvePath(basePath, true)).catch(() => {});
+        const clips: EpisodeClip[] = shotGroups.map(group => {
+          const path = groupPaths.get(group.key);
+          if (!path) throw new Error(`第 ${episode.number} 集缺少 ${group.key} 视频片段`);
+          return { path, shotNumbers: group.shots.map(shot => shot.number) };
+        });
+        await renderEpisodeBase(context, config, episode, clips, basePath, signal);
+        episodeProgress.basePath = basePath;
+        delete episodeProgress.upscaledPath;
+        delete episodeProgress.finalPath;
+        delete episodeProgress.postprocessVersion;
+        await saveProgress(context, job.directory, progress);
+      }
+      await writeEpisodeSrt(context, config, episode, srtPath, undefined, shotGroups.map(group => group.key));
+      if (stalePostprocess || !episodeProgress.upscaledPath || !await exists(context, upscaledPath)) {
+        const generated = await upscaleVideoWithRtxVsr(context, config, rtxUpscaler, episodeProgress.basePath ?? basePath,
+          pathJoin(episodeDir, "rtx"), signal, nextInstance(), mediaTask(`episodes:${episode.number}:rtxVsr`));
+        const generatedAbsolute = await context.resolvePath(generated, true);
+        const upscaledAbsolute = await context.resolvePath(upscaledPath);
+        await context.files.remove(upscaledAbsolute).catch(() => {});
+        await context.files.rename(generatedAbsolute, upscaledAbsolute);
+        const upscaledMedia = await probeMedia(context, upscaledAbsolute, signal);
+        if (upscaledMedia.width !== deliveryWidth || upscaledMedia.height !== deliveryHeight) {
+          throw new Error(`RTX VSR 输出分辨率不正确：期望 ${deliveryWidth}×${deliveryHeight}，实际 ${upscaledMedia.width}×${upscaledMedia.height}`);
+        }
+        episodeProgress.upscaledPath = upscaledPath;
+        delete episodeProgress.finalPath;
+        delete episodeProgress.postprocessVersion;
+        await saveProgress(context, job.directory, progress);
+      }
+      if (stalePostprocess || !episodeProgress.finalPath || !await exists(context, finalPath)) {
+        await context.files.remove(await context.resolvePath(finalPath, true)).catch(() => {});
+        await burnEpisodeSubtitles(context, config, episodeProgress.upscaledPath ?? upscaledPath, srtPath, finalPath, signal);
+      }
+      const releasePath = pathJoin(job.directory, "09-发行/剧集", `Episode${episodeToken}.mp4`);
+      await context.files.remove(await context.resolvePath(releasePath, true)).catch(() => {});
+      await context.files.copyFile(await context.resolvePath(finalPath, true), await context.resolvePath(releasePath));
+      episodeProgress.finalPath = finalPath;
+      episodeProgress.srtPath = srtPath;
+      episodeProgress.postprocessVersion = postprocessVersion;
+      await onEpisodeComplete?.();
       await saveProgress(context, job.directory, progress);
+    } catch (error) {
+      if (signal?.aborted || isFatalMediaError(error)) throw error;
+      episodeFailures.push({ index: plan.episodes.indexOf(episode), error, label: `第${episode.number}集` });
     }
-    if (stalePostprocess || !episodeProgress.finalPath || !await exists(context, finalPath)) {
-      await context.files.remove(await context.resolvePath(finalPath, true)).catch(() => {});
-      await burnEpisodeSubtitles(context, config, episodeProgress.upscaledPath ?? upscaledPath, srtPath, finalPath, signal);
-    }
-    const releasePath = pathJoin(job.directory, "09-发行/剧集", `Episode${episodeToken}.mp4`);
-    await context.files.remove(await context.resolvePath(releasePath, true)).catch(() => {});
-    await context.files.copyFile(await context.resolvePath(finalPath, true), await context.resolvePath(releasePath));
-    episodeProgress.finalPath = finalPath;
-    episodeProgress.srtPath = srtPath;
-    episodeProgress.postprocessVersion = postprocessVersion;
-    await onEpisodeComplete?.();
-    await saveProgress(context, job.directory, progress);
   }
+  if (episodeFailures.length) throw concurrentFailure("视频生产", episodeFailures);
 
   await onStage("packaging");
   if (progress.coverVersion !== coverVersion || !progress.coverPath || !await exists(context, progress.coverPath)) {

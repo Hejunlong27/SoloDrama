@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { loadMediaProviderSource, replaceMediaProviderModels } from "@/utils/media/provider";
+import { createTelaProviderTools } from "@/utils/tela";
 import { t, translateError } from "@/lib/i18n";
 import { requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 
@@ -109,7 +110,11 @@ export async function runProviderSource(
   }, { preconnect: fetch.preconnect }) as typeof fetch;
 
   try {
-    const provider = await loadMediaProviderSource(models === undefined ? source : replaceMediaProviderModels(source, models), config, signal, fetchRequest);
+    const effectiveSource = models === undefined ? source : replaceMediaProviderModels(source, models);
+    let provider = await loadMediaProviderSource(effectiveSource, config, signal, fetchRequest);
+    if (provider.id === "solodramaTela") {
+      provider = await loadMediaProviderSource(effectiveSource, config, signal, fetchRequest, undefined, undefined, false, { tela: createTelaProviderTools(config) });
+    }
     collectSecrets(provider.config);
     const model = provider.models.find(model => model.id === request.model);
     if (!model) throw new Error("模型已变更，请重新选择模型");

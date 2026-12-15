@@ -9,12 +9,23 @@ function pathJoin(...parts: string[]) {
   return parts.filter(Boolean).map(part => part.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "")).join("/");
 }
 
-function shotSize(camera: string) {
-  if (/extreme close|macro/i.test(camera)) return "大特写";
-  if (/close/i.test(camera)) return "近景";
-  if (/over.shoulder/i.test(camera)) return "过肩";
-  if (/medium/i.test(camera)) return "中近景";
-  return "中景";
+function cameraFields(shot: DramaShot) {
+  const camera = shot.camera.trim();
+  const shotSize = shot.shotSize?.trim() || (
+    /extreme close|macro|大特写/i.test(camera) ? "大特写"
+      : /extreme wide|大远景/i.test(camera) ? "大远景"
+        : /wide|establishing|远景/i.test(camera) ? "远景"
+          : /full shot|full.body|全景|全身/i.test(camera) ? "全景"
+            : /medium close|中近景/i.test(camera) ? "中近景"
+              : /close|近景/i.test(camera) ? "近景"
+                : /medium|中景/i.test(camera) ? "中景"
+                  : "中景"
+  );
+  const angleMatch = camera.match(/平视|俯拍|俯视|仰拍|仰视|过肩|侧拍|侧面|正面|背面|POV|主观视角|斜侧/i);
+  const cameraAngle = shot.cameraAngle?.trim() || angleMatch?.[0] || "平视";
+  const movementMatch = camera.match(/(?:缓慢|快速|急速|slow|fast|quick)?\s*(?:推近|推进|拉远|后退|摇|移|跟拍|升降|环绕|手持|固定|push.?in|pull.?out|dolly|pan|tilt|track|orbit|handheld|static|locked)/i);
+  const cameraMovement = shot.cameraMovement?.trim() || movementMatch?.[0]?.trim() || (camera.slice(0, 80) || "固定");
+  return { shotSize, cameraAngle, cameraMovement };
 }
 
 function sceneNumberFor(episode: DramaPlan["episodes"][number], shot: DramaShot) {
@@ -66,12 +77,13 @@ function understandingFor(plan: DramaPlan, config: BatchConfig): ScriptUnderstan
           const name = plan.characters.find(item => item.key === key)?.name;
           if (name && !scene.characterNames.includes(name)) scene.characterNames.push(name);
         }
+        const camera = cameraFields(shot);
         scene.shots.push({
           number: shot.number,
           duration: shot.duration,
-          shotSize: shotSize(shot.camera),
-          cameraAngle: "平视",
-          cameraMovement: shot.camera,
+          shotSize: camera.shotSize,
+          cameraAngle: camera.cameraAngle,
+          cameraMovement: camera.cameraMovement,
           description: shot.prompt,
           action: shot.action,
           positions: "",
@@ -82,7 +94,7 @@ function understandingFor(plan: DramaPlan, config: BatchConfig): ScriptUnderstan
           propNames: shot.propKeys.flatMap(key => plan.props.find(item => item.key === key)?.name ?? []),
           firstFramePrompt: [plan.stylePrompt, shot.prompt, shot.camera].filter(Boolean).join("\n"),
           lastFramePrompt: "",
-          videoPrompt: [plan.stylePrompt, shot.prompt, shot.camera, shot.action, shot.dialogue].filter(Boolean).join("\n"),
+          videoPrompt: shot.videoPrompt?.trim() || [plan.stylePrompt, shot.prompt, shot.camera, shot.action, shot.dialogue].filter(Boolean).join("\n"),
         });
       }
       return { number: episode.number, title: episode.title, synopsis: episode.synopsis, script: episode.script, scenes };
@@ -209,14 +221,16 @@ export async function syncDramaToWorkbench(context: ToolContext, job: DramaJob, 
         const target = findDocumentShot(latest, episode.number, shot.number);
         if (!target) continue;
         const prompt = prompts?.get(shot.number);
+        const camera = cameraFields(shot);
         target.description = shot.prompt;
         target.action = shot.action;
         target.dialogue = shot.dialogue;
-        target.cameraAngle = "平视";
-        target.cameraMovement = shot.camera;
-        target.shotSize = shotSize(shot.camera);
-        target.videoPrompt = prompt?.text || [plan.stylePrompt, shot.prompt, shot.camera, shot.action, shot.dialogue].filter(Boolean).join("\n");
-        target.h3VideoPrompt = prompt?.text || target.videoPrompt;
+        target.cameraAngle = camera.cameraAngle;
+        target.cameraMovement = camera.cameraMovement;
+        target.shotSize = camera.shotSize;
+        const authoredPrompt = shot.videoPrompt?.trim();
+        target.videoPrompt = prompt?.text || authoredPrompt || [plan.stylePrompt, shot.prompt, shot.camera, shot.action, shot.dialogue].filter(Boolean).join("\n");
+        target.h3VideoPrompt = prompt?.text || authoredPrompt || target.videoPrompt;
         target.characterIds = shot.characterKeys.flatMap(key => characterIdByKey.get(key) ?? []);
         target.propIds = shot.propKeys.flatMap(key => propIdByKey.get(key) ?? []);
         target.updatedAt = now;

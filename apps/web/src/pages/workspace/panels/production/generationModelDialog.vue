@@ -66,7 +66,7 @@ function pickModel(key: string) {
 function capabilityLabel(model: Model) {
   if (kind.value === "text") return "文本理解";
   if (model.type === "image") return "图像生成 / 编辑";
-  if (model.type === "video") return "视频生成";
+  if (model.type === "video") return model.category === "工作流视频" || model.providerId === "solodramaTela" ? "工作流视频" : "视频生成";
   return "音频生成";
 }
 function balanceText(providerId: string) {

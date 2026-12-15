@@ -4,9 +4,15 @@ import { readSoloDramaProject } from "@solodrama/tools-scaffold/project";
 import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 
 export const defaultStyleKeys: Record<BatchConfig["language"], string> = {
-  en: "us-retro-hollywood",
-  es: "magical-realism",
-  zh: "short-form-drama",
+  en: "american-street-action-cartoon",
+  es: "latin-american-magic-realism",
+  zh: "3d-semi-realistic-guoman",
+};
+
+const defaultStyleFields: Record<BatchConfig["language"], string> = {
+  en: "defaultStyleKeyEn",
+  es: "defaultStyleKeyEs",
+  zh: "defaultStyleKeyZh",
 };
 
 function findStyle(value: string | undefined) {
@@ -23,13 +29,16 @@ function promptForStyle(styleKey: string | undefined, language: BatchConfig["lan
 
 export async function resolveDramaStyle(context: ToolContext, language: BatchConfig["language"], requestedKey?: string, requestedPrompt?: string) {
   const project = await readSoloDramaProject(context).catch(() => undefined);
-  const styleKey = requestedKey?.trim() || project?.styleKey?.trim() || defaultStyleKeys[language];
+  const configuredKey = context.config[defaultStyleFields[language]];
+  const styleKey = requestedKey?.trim() || project?.styleKey?.trim()
+    || (typeof configuredKey === "string" && configuredKey.trim() ? configuredKey.trim() : "")
+    || defaultStyleKeys[language];
   const style = findStyle(styleKey);
-  const stylePrompt = requestedPrompt?.trim()
+  let stylePrompt = requestedPrompt?.trim()
     || project?.stylePrompt?.trim()
     || promptForStyle(styleKey, language)
     || getStylePrompt(styleKey);
-  if (!stylePrompt) throw new Error(`找不到可用画风：${styleKey}`);
+  if (!stylePrompt) stylePrompt = "保持全剧统一的短剧视觉风格，人物造型、场景、道具、光线和色彩前后一致。";
   return { styleKey: style?.key || styleKey, styleName: style?.nameZh || styleKey, stylePrompt };
 }
 

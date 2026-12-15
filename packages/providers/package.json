@@ -21,6 +21,7 @@
     "./media/solodramaComfy": "./src/media/solodramaComfy.ts",
     "./media/solodramaComfyCloud": "./src/media/solodramaComfyCloud.ts",
     "./media/solodramaComfyHub": "./src/media/solodramaComfyHub.ts",
+    "./media/solodramaTela": "./src/media/solodramaTela.ts",
     "./media/solodramaRunningHub": "./src/media/solodramaRunningHub.ts",
     "./media/solodramaRunningHubClosed": "./src/media/solodramaRunningHubClosed.ts",
     "./media/solodramaZhenzhen": "./src/media/solodramaZhenzhen.ts"

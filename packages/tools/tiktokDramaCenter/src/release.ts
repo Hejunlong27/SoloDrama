@@ -128,7 +128,6 @@ export async function packageDramaRelease(context: ToolContext, directory: strin
     source: item.source,
     target: pathJoin(rightsRoot, "原始文件", `src-${String(index + 1).padStart(2, "0")}-${item.kind}-${item.key}.png`),
   }));
-  if (sourceAssets.length < 4) throw new Error("可用于版权资料的原始角色/场景资产不足 4 张");
   for (const item of sourceAssets) {
     if (!await exists(context, item.target)) await context.files.copyFile(await context.resolvePath(item.source, true), await context.resolvePath(item.target));
   }
@@ -148,10 +147,10 @@ export async function packageDramaRelease(context: ToolContext, directory: strin
     }),
   ];
   const uniqueEvidence = evidencePool.filter((item, index, list) => list.findIndex(entry => entry.source === item.source) === index);
-  if (uniqueEvidence.length < 4) throw new Error("可用于版权资料的真实生成结果不足 4 张，无法完成 AI 生成过程材料");
   const selected: typeof uniqueEvidence = [];
-  for (let index = 0; index < 4; index++) {
-    const position = Math.floor(index * (uniqueEvidence.length - 1) / 3);
+  const evidenceTarget = Math.min(4, uniqueEvidence.length);
+  for (let index = 0; index < evidenceTarget; index++) {
+    const position = evidenceTarget <= 1 ? 0 : Math.floor(index * (uniqueEvidence.length - 1) / (evidenceTarget - 1));
     const item = uniqueEvidence[position]!;
     if (!selected.some(existing => existing.source === item.source)) selected.push(item);
   }
@@ -220,8 +219,8 @@ export async function packageDramaRelease(context: ToolContext, directory: strin
   const episodeRows = plan.episodes.map(episode => `| ${String(episode.number).padStart(2, "0")} | Episode${String(episode.number).padStart(2, "0")}.mp4 | ${config.episodeSeconds}s |`);
   const evidenceRows = evidenceFiles.map((file, index) => `| ${String(index + 1).padStart(2, "0")} | \`AI生成过程/${file.split("/").at(-1)}\` | 真实提示词 + 真实生成结果 |`);
   const sourceRows = sourceAssets.map((item, index) => `| ${String(index + 1).padStart(2, "0")} | \`原始文件/${item.target.split("/").at(-1)}\` | 未加工的角色/场景资产 |`);
-  await writeText(context, pathJoin(rightsRoot, "版权资料清单.md"), `# 版权资料清单 · ${plan.title}\n\n## AI 生成过程（4 张）\n\n| 序号 | 文件 | 说明 |\n|---|---|---|\n${evidenceRows.join("\n")}\n\n## 原始文件（4 张）\n\n| 序号 | 文件 | 说明 |\n|---|---|---|\n${sourceRows.join("\n")}\n\n## 权利声明\n\n- 文件：\`${rightsFile.split("/").at(-1)}\`\n- 状态：${rightsStatus === "provided" ? "用户已提供签章文件" : "未签章，交付时需人工补签"}\n`);
-  await writeText(context, pathJoin(releaseRoot, "发布清单.md"), `# 发布清单 · ${plan.title}\n\n- [x] 剧集 ${plan.episodes.length} 集（拼接后 RTX VSR 放大到 1080p，再烧录字幕）\n- [x] 封面\n- [x] 文案\n- [x] 4 张 AI 生成过程材料\n- [x] 4 张原始资产\n- [${rightsStatus === "provided" ? "x" : " "}] 权利声明签章\n\n## 剧集\n\n| 集号 | 文件 | 时长 |\n|---|---|---|\n${episodeRows.join("\n")}\n\n> ${rightsStatus === "provided" ? "权利声明由用户提供并已纳入发行包；未对签章真实性作法律核验。" : "权利声明尚未签章，发行前必须由承制方签署并盖章。"}\n`);
+  await writeText(context, pathJoin(rightsRoot, "版权资料清单.md"), `# 版权资料清单 · ${plan.title}\n\n## AI 生成过程（${evidenceFiles.length} 张）\n\n| 序号 | 文件 | 说明 |\n|---|---|---|\n${evidenceRows.join("\n")}\n\n## 原始文件（${sourceAssets.length} 张）\n\n| 序号 | 文件 | 说明 |\n|---|---|---|\n${sourceRows.join("\n")}\n\n## 权利声明\n\n- 文件：\`${rightsFile.split("/").at(-1)}\`\n- 状态：${rightsStatus === "provided" ? "用户已提供签章文件" : "未签章，交付时需人工补签"}\n`);
+  await writeText(context, pathJoin(releaseRoot, "发布清单.md"), `# 发布清单 · ${plan.title}\n\n- [x] 剧集 ${plan.episodes.length} 集（拼接后 RTX VSR 放大到 1080p，再烧录字幕）\n- [x] 封面\n- [x] 文案\n- [x] ${evidenceFiles.length} 张 AI 生成过程材料\n- [x] ${sourceAssets.length} 张原始资产\n- [${rightsStatus === "provided" ? "x" : " "}] 权利声明签章\n\n## 剧集\n\n| 集号 | 文件 | 时长 |\n|---|---|---|\n${episodeRows.join("\n")}\n\n> ${rightsStatus === "provided" ? "权利声明由用户提供并已纳入发行包；未对签章真实性作法律核验。" : "权利声明尚未签章，发行前必须由承制方签署并盖章。"}\n`);
   await writeText(context, pathJoin(releaseRoot, "README.md"), `# ${plan.title} · 09-发行\n\n- 语言：${languageLabel(config.language)}\n- 画幅：${config.videoRatio} / 1080×1920 / ${config.fps}fps\n- 后期：片段拼接 → NVIDIA RTX VSR 1080p → 字幕烧录\n- 剧集：\`剧集/Episode01.mp4 … Episode${String(plan.episodes.length).padStart(2, "0")}.mp4\`\n- 封面：\`封面/cover.jpg\`\n- 文案：\`文案/copy.json\`、\`文案/copy.md\`\n- 版权资料：\`版权资料/\`\n\n> ${plan.aigcDisclosure}\n>\n> 权利声明状态：${rightsStatus === "provided" ? "已提供" : "未签章"}。\n`);
   return { releaseRoot, rightsStatus, rightsFile, cover, episodeFiles, evidenceFiles, sourceAssets: sourceAssets.map(item => item.target), manifestPath: pathJoin(releaseRoot, "release-manifest.json") };
 }

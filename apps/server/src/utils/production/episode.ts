@@ -305,7 +305,7 @@ async function runEpisodeJob(cwd: string, jobId: string, owner?: AuthIdentity | 
 export async function startEpisodeVideoGeneration(cwd: string, expectedRevision: number, input: EpisodeVideoInput, owner?: AuthIdentity | null) {
   const document = await loadProduction(cwd);
   if (document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后生成", 409);
-  if (input.providerId !== "solodramaComfyHub") invalid("当前实验仅支持云端 ComfyUI 中的 MiniMax H3 工作流", 409);
+  if (!["solodramaComfyHub", "solodramaTela"].includes(input.providerId)) invalid("整集视频当前仅支持 MiniMax H3 工作流（ComfyUI 或 Tela）", 409);
   const allShots = orderedShots(document, input.episodeId);
   const shots = input.segmentLimit ? allShots.slice(0, input.segmentLimit) : allShots;
   if (!shots.length) invalid("当前分集没有可生成的镜头", 409);

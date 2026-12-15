@@ -112,8 +112,9 @@ export function buildH3VideoPrompt(input: {
     "Reference images are not first frames: never freeze, copy, or reuse a reference image as the opening composition. Each shot must have a new, story-motivated camera setup.",
   ].filter(Boolean).join(" ");  const detailed: string[] = [
     `Follow this selected visual style consistently across every shot: ${stylePrompt}`,
+    "Rhythm guidance: individual shots are generally kept within 6 seconds with a 2-3 second average, and grouped video tasks generally target 8-12 seconds. Follow the actual shot durations supplied below and treat these ranges as suggestions rather than hard limits.",
     "Preserve natural adult faces, coherent anatomy and stable wardrobe within the selected style. Reference images are identity, environment and prop anchors only; they are never literal first frames or reusable compositions.",
-    `This generation task uses ${shots.length} consecutive shots totaling ${totalDuration.toFixed(2)} seconds and must stay within 8-12 seconds. Keep screen direction, scene geography, lighting, character identity and wardrobe continuous across the sequence. Each shot must begin from a distinct camera angle and visible action; do not repeat the previous shot's framing, pose or opening composition. Use motivated cuts or a short continuous camera move rather than an unrelated hard splice.`,
+    `This generation task uses ${shots.length} consecutive shots totaling ${totalDuration.toFixed(2)} seconds. Keep timing aligned with the listed shot durations, and keep screen direction, scene geography, lighting, character identity and wardrobe continuous across the sequence. Each shot should follow its stated camera direction and visible action, with motivated cuts or a continuous camera move rather than an unrelated hard splice.`,
   ];
   let cursor = 0;
   shots.forEach((shot, index) => {
@@ -125,7 +126,7 @@ export function buildH3VideoPrompt(input: {
       `[Shot ${index + 1}] At ${at}, ${shot.prompt.trim()}`,
       shot.action.trim() ? `The visible action is: ${shot.action.trim()}` : "",
       scene ? `The environment in this shot is <Subject ${references.indexOf(scene) + 1}> from <Picture ${references.indexOf(scene) + 1}>; preserve its layout, depth, colors and lighting direction.` : "",
-      `Camera: ${shot.camera.trim() || "Use a close-up or medium close-up that keeps faces large and readable."} Keep the composition in close-up or medium close-up with the face clearly visible; never use a wide, establishing, full-body or distant shot.`,
+      `Camera: ${shot.camera.trim() || "Use a clear story-motivated framing that keeps the key subject readable."}`,
       dialogue,
       index > 0 ? "Match the previous shot's screen direction, light direction and character positions so the transition feels like one continuous dramatic sequence." : "",
     ].filter(Boolean).join("\n"));

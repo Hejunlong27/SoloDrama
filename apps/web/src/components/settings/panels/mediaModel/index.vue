@@ -8,14 +8,14 @@
       </div>
       <div class="providerFamilyTabs" role="tablist" aria-label="生成能力类型">
         <button type="button" :class="{ active: providerFamily === 'all' }" @click="providerFamily = 'all'">全部 <span>{{ providers.length }}</span></button>
-        <button type="button" :class="{ active: providerFamily === 'comfyui' }" @click="providerFamily = 'comfyui'">ComfyUI <span>{{ comfyProviderCount }}</span></button>
+        <button type="button" :class="{ active: providerFamily === 'comfyui' }" @click="providerFamily = 'comfyui'">工作流 <span>{{ comfyProviderCount }}</span></button>
         <button type="button" :class="{ active: providerFamily === 'closed' }" @click="providerFamily = 'closed'">闭源 API <span>{{ closedProviderCount }}</span></button>
       </div>
     </header>
     <div v-if="providerFamily !== 'closed'" class="providerGuide">
       <div>
-        <strong>{{ providerFamily === 'all' ? 'ComfyUI 工作流优先' : '直接运行工作流' }}</strong>
-        <span>本地和云端 ComfyUI 实例会在提交时静默探测；这里只保留工作流 Provider。旧版直连配置仅在排障或迁移时展开。</span>
+        <strong>{{ providerFamily === 'all' ? '工作流视频优先' : '直接运行工作流' }}</strong>
+        <span>本地 Tela 与云端 ComfyUI 共用工作流入口；旧版直连配置仅在排障或迁移时展开。</span>
       </div>
       <el-button v-if="legacyProviderCount" text @click="legacyExpanded = !legacyExpanded">
         {{ legacyExpanded ? '收起兼容配置' : `展开兼容配置 ${legacyProviderCount}` }}
@@ -77,7 +77,7 @@ const editProviderDialog = shallowRef<Component>();
 const providers = ref<MediaProvider[]>([]);
 type ProviderFamily = "all" | "comfyui" | "closed";
 const providerFamily = ref<ProviderFamily>("comfyui");
-const workflowProviderIds = new Set(["solodramaComfyHub", "solodramaRunningHub"]);
+const workflowProviderIds = new Set(["solodramaComfyHub", "solodramaTela", "solodramaRunningHub"]);
 const legacyProviderIds = new Set(["solodramaComfy", "solodramaComfyCloud"]);
 const comfyProviderIds = new Set([...workflowProviderIds, ...legacyProviderIds]);
 const legacyExpanded = ref(false);
@@ -85,6 +85,7 @@ function providerFamilyOf(provider: MediaProvider): Exclude<ProviderFamily, "all
   return comfyProviderIds.has(provider.id) || provider.label.toLowerCase().includes("comfyui") ? "comfyui" : "closed";
 }
 function providerFamilyLabel(provider: MediaProvider) {
+  if (provider.id === "solodramaTela") return "工作流视频";
   if (workflowProviderIds.has(provider.id)) return "ComfyUI / 工作流";
   if (legacyProviderIds.has(provider.id)) return "旧版 ComfyUI 直连";
   return "闭源模型 API";

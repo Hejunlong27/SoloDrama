@@ -19,11 +19,11 @@ export const batchConfigSchema = z.strictObject({
   scriptPath: relativePath.optional(),
   sourceDirectory: relativePath.optional(),
   language: languageSchema.describe("en 为英语，es 为拉美西语，zh 为中文"),
-  dramaCount: z.number().int().min(1).max(100).default(30),
-  episodesPerDrama: z.number().int().min(1).max(100).default(60),
-  episodeSeconds: z.number().int().min(60).max(90).default(60),
-  shotsPerEpisode: z.number().int().min(4).max(60).default(20),
-  shotsPerVideoTask: z.number().int().min(2).max(5).default(3),
+  dramaCount: z.number().int().min(1).max(100).default(1),
+  episodesPerDrama: z.number().int().min(1).max(100).default(10),
+  episodeSeconds: z.number().int().min(10).max(600).default(65),
+  shotsPerEpisode: z.number().int().min(1).max(200).default(20),
+  shotsPerVideoTask: z.number().int().min(1).max(10).default(3),
   outputDirectory: relativePath.default("tiktokDramaCenter"),
   styleKey: z.string().trim().max(128).optional(),
   stylePrompt: z.string().max(10000).optional(),
@@ -31,7 +31,7 @@ export const batchConfigSchema = z.strictObject({
   imageEditModel: modelKey,
   videoModel: modelKey,
   videoMode: videoModeSchema.default("imageReferences"),
-  videoDuration: z.number().positive().max(60).default(10),
+  videoDuration: z.number().positive().max(120).default(10),
   videoRatio: z.string().trim().min(1).max(32).default("9:16"),
   videoResolution: z.string().trim().max(32).optional(),
   width: z.number().int().min(240).max(7680).default(1080),
@@ -49,6 +49,7 @@ export const dramaCharacterSchema = z.object({
   role: z.string().trim().max(500).default(""),
   basePrompt: prompt.describe("角色外貌、年龄、发型、服装和配饰描述；不要写构图、背景、视图数量或排版"),
   negativePrompt: prompt.default(""),
+  voiceReferencePath: relativePath.optional().describe("Agent 提供的角色音色参考音频（工作区相对路径）"),
 }).passthrough();
 
 export const dramaLocationSchema = z.strictObject({
@@ -67,9 +68,15 @@ export const dramaPropSchema = z.strictObject({
 
 export const dramaShotSchema = z.strictObject({
   number: z.number().int().positive(),
-  duration: z.number().positive().max(60),
+  duration: z.number().positive().max(120),
   prompt: prompt,
+  videoPrompt: prompt.optional().describe("由 Agent/v118 编写的该镜头最终视频提示词；流水线只负责提交，不再自行生成"),
   negativePrompt: prompt.default(""),
+  shotSize: z.string().trim().max(80).optional(),
+  cameraAngle: z.string().trim().max(80).optional(),
+  cameraMovement: z.string().trim().max(80).optional(),
+  referenceImagePaths: z.array(relativePath).max(9).default([]).describe("Agent/v118 提供的分镜图或其他图片参考"),
+  referenceVideoPaths: z.array(relativePath).max(3).default([]).describe("Agent 提供的视频参考，用于参考、续写或后续二创/复刻"),
   dialogue: z.string().max(20000).default(""),
   subtitle: z.string().max(20000).default(""),
   camera: z.string().max(2000).default(""),
@@ -77,6 +84,17 @@ export const dramaShotSchema = z.strictObject({
   characterKeys: z.array(z.string().trim().min(1).max(96)).max(24).default([]),
   locationKey: z.string().trim().max(96).optional(),
   propKeys: z.array(z.string().trim().min(1).max(96)).max(24).default([]),
+});
+
+export const dramaVideoTaskSchema = z.strictObject({
+  key: z.string().trim().min(1).max(64),
+  episodeNumber: z.number().int().positive().optional().describe("多集计划中建议显式填写所属集数"),
+  shotNumbers: z.array(z.number().int().positive()).min(1).max(10),
+  prompt: prompt,
+  negativePrompt: prompt.default(""),
+  referenceImagePaths: z.array(relativePath).max(9).default([]),
+  referenceVideoPaths: z.array(relativePath).max(3).default([]),
+  audioReferencePaths: z.array(relativePath).max(3).default([]),
 });
 
 export const dramaEpisodeSchema = z.strictObject({
@@ -106,6 +124,7 @@ export const dramaPlanSchema = z.strictObject({
   locations: z.array(dramaLocationSchema).min(1).max(120),
   props: z.array(dramaPropSchema).max(200).default([]),
   episodes: z.array(dramaEpisodeSchema).min(1).max(100),
+  videoTasks: z.array(dramaVideoTaskSchema).max(500).default([]),
 });
 
 export const documentEntrySchema = z.strictObject({

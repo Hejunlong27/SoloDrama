@@ -1,6 +1,14 @@
 # 短剧流水线
 
-面向英语、拉美西语或中文的单语言短剧持续生产流水线。创作阶段默认调用 v1.1.1.8 长篇短剧制作技能（`v118workflow`），插件负责批次、计划落盘、ComfyUI 媒体任务、断点恢复、工作台/画布同步、字幕和发行。旧工具名 `startTikTokDramaBatch` 继续兼容。
+面向英语、拉美西语或中文的单语言短剧持续生产流水线。Agent 使用 v1.1.1.8 长篇短剧制作技能（`v118workflow`）完成剧本、分集、资产、分镜、运镜和视频提示词；本插件只负责生产监督与执行，包括批次、计划落盘、ComfyUI/Tela 媒体任务调度、重试与断点恢复、工作台/画布同步、字幕和发行。旧工具名 `startTikTokDramaBatch` 继续兼容。
+
+## 职责边界与持续监督协议
+
+- 用户提供剧本正文、剧本文件或剧本文件夹后，先调用 `startShortDramaPipeline` 登记来源，再立即调用 `getShortDramaCreationSkill` 读取 `v118workflow`。插件不会代替 Agent 创作，也不会在未保存计划时直接开工。
+- Agent 按 `v118workflow` 完成创作后，通过 `saveTikTokDramaPlan` / `saveTikTokDramaEpisodes` 写入计划；审核清单和节奏建议只作提示，不构成生产门禁。
+- 关键工具返回 `nextAction`、`nextTool`、`continueWithoutUserConfirmation`、`progress`、`completedDramas` 和 `remainingDramas`。当 `nextAction` 为 `continue` 或 `recover` 时，Agent 必须立即按 `nextTool` 继续调用，不等待用户确认。
+- 单个媒体任务失败时，插件会继续执行其他可执行任务并保留断点；`nextAction: "recover"` 时立即按返回的 `dramaIndex` 重试 `runTikTokDramaProduction`。只有 `blocked`（配置、权限或用户停止）或 `done` 才停止循环并汇报。
+- 新流程禁止调用旧题材 Skill；旧题材 Skill 只用于恢复旧批次或用户明确要求兼容旧流程。
 
 ## 启动
 
@@ -8,24 +16,32 @@
 2. 未明确指定工作流时，自动使用以下全局默认工作流：
    - 文生图：`Moss 文生图`（`solodramaComfyHub::91966584-48b2-4f01-9d9c-d94329ae8001`）
    - 图像编辑：`Qwen Image 2.1 Turbo 图生图（4 图）`（`solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002`）
-   - 视频：`MiniMax H3 短剧视频（均衡版）`（`solodramaComfyHub::48a45365-af1d-46d8-b0fd-98d35fdc3de0`）
+   - 视频：默认 `MiniMax H3 短剧视频（均衡版）`（`solodramaComfyHub::48a45365-af1d-46d8-b0fd-98d35fdc3de0`）；本地部署也可选择 `Tela 视频工作流`（`solodramaTela::minimaxH3Balanced`）
 3. 启动时填写已签章权利声明路径；没有则留空，交付时会生成未签章 DOCX 并明确标记。
 
 ## 单部生产
 
 1. 调用 `getShortDramaCreationSkill` 读取 v1.1.1.8 `v118workflow` 的 `SKILL.md`，再按技能引用读取当前阶段资料。
 2. Agent 按 `v118workflow` 生成整部结构化制作计划；插件题材 Skill 仅作为旧版兼容入口，不作为默认创作引擎。
-3. 先调用 `saveTikTokDramaPlan` 写入元数据、角色、场景、道具和第 1-10 集，再用 `saveTikTokDramaEpisodes` 按每批最多 10 集补齐剩余剧集。禁止用一个超长模型输出生成全部 60 集；计划未满 60 集时 `runTikTokDramaProduction` 会拒绝启动。单镜头不超过 6 秒、平均 2-3 秒；新视频任务按 8-12 秒自动拼接相邻镜头；历史已完成的分组继续复用，不重新生成。镜头机位按整集节奏轮换，强钩子只用于每集开头，悬念只用于每集结尾。
-4. 调用 `runTikTokDramaProduction` 生成角色四视图、场景和道具参考资产。每个角色只生成一张标准四视图，不再生成定妆照或独立基础图。统一流程为：Moss 文生图 → SeedVR2 2K 高清放大；参考图生成链不使用图像编辑模型，放大完成后才允许进入视频生成。视频任务图片参考合计不超过 9 张，分镜格、角色、场景和道具共同计入；H3 默认使用真真图片 G v2.6 低价版、1K 生成的 3×3 九宫格分镜。每集按“片段拼接 → NVIDIA RTX VSR 放大到 1080p → 字幕烧录”生成发行母版，并继续制作剧壳封面和版权资料。
+3. 先调用 `saveTikTokDramaPlan` 写入元数据、角色、场景、道具和已有剧集，再用 `saveTikTokDramaEpisodes` 分批补充。每次保存会生成 `00-创作/审核清单.md`，列出集数、时长、镜头与剧情检查提示，但不会拒绝后续生产。默认节奏建议：每集一般 65 秒左右、单镜建议不超过 6 秒、单集平均镜头建议 2–3 秒、视频任务一般按 8–12 秒相邻镜头分组；这些仅作为审核建议，不强制把所有镜头切成 3 秒。历史已完成的分组继续复用，不重新生成。
+4. 调用 `runTikTokDramaProduction` 生成角色四视图、场景和道具参考资产。每个角色只生成一张标准四视图，不再生成定妆照或独立基础图。统一流程为：Moss 文生图 → SeedVR2 2K 高清放大；参考图生成链不使用图像编辑模型。视频任务可使用 ComfyUI 或 Tela：分镜图写入镜头或视频任务的 `referenceImagePaths`，音色参考写入角色 `voiceReferencePath` 或视频任务 `audioReferencePaths`，视频参考写入 `referenceVideoPaths`；参考数量按所选模型能力裁剪。每集按“片段拼接 → NVIDIA RTX VSR 放大到 1080p → 字幕烧录”生成发行母版，并继续制作剧壳封面和版权资料。
 5. 整部剧目录生成后，必须通过镜像内置 `bdpan` 将整个剧目录上传到 `SOLODRAMA_BAIDU_REMOTE_ROOT/<MMDD+剧序号-剧名>`；上传内容包含创作记录、资产、提示词、成片和发行资料。上传失败不会标记为 `delivered`。
 6. 该部标记 `delivered` 后继续下一部，不等待逐部人工验收。
+
+## Tela 工作流视频配置
+
+- 模型：`solodramaTela::minimaxH3Balanced`，显示为“工作流视频”，默认 768P，可切换 480P / 1088P；镜头生成默认 768P。
+- 方案：复用 ONEDRAMA 云端镜像已跑通的 8 步 turbo、Spark、24fps、`sampler=euler`、`cfg=1.0`、`shift=6/3`、`dit=int8`、`vae-video-dec=int8` 设置；底模优先使用 Solodrama 均衡版的 `minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors`，避免镜像再放一套 H3 底模。
+- 镜像路径：Linux 默认 `TELA_HOME=/opt/tela`、`TELA_MODELS=/data/tela/models`、`TELA_CACHE=/data/tela/cache`；也兼容环境变量 `TELA_HOME`、`TELA_MODELS`、`TELA_CACHE`、`TELA_QUANT_TEXT`、`TELA_VRAM_BUDGET`。若镜像同时放置 int4/int8 文本编码器且需要 int8，请设置 `TELA_QUANT_TEXT=int8`（与 ONEDRAMA 部署一致）。插件会自动生成指向均衡底模的临时 preset，不要依赖 ONEDRAMA 的 `TELA_PRESET` 覆盖底模；确需排障覆盖时只设置 `SOLODRAMA_TELA_PRESET`。
+- 参考能力：支持文本、首帧、多参考图、视频参考和音色参考；Tela 的视频编辑能力（`--canvas` / `--mask` / `--facefix` / `--dub`）可作为后续二创、复刻视频功能的扩展基础，当前先接通参考视频生成链路。
+- 状态协议：成功、失败与恢复都以工具返回的 `nextAction` 为准；单部或单任务失败不结束批次，断点和任务 ID 继续保留。
 
 ## 工作台与画布
 
 工作台是正式制作数据源，画布是工作台实体的索引，不是第二套制作数据。画布 Agent 可以直接用“用这个剧本启动短剧流水线”触发本插件。
 
 1. 工作台 Agent 发起创作，结构化计划先通过 `syncTikTokDramaWorkbench` 同步到 `.solodrama/production.json`。
-2. 同步内容包含简介、世界观、角色、场景、道具、60 集剧本、分场、分镜、H3 视频提示词和分组视频 Take。
+2. 同步内容包含简介、世界观、角色、场景、道具、当前计划剧集、分场、分镜、H3 视频提示词和分组视频 Take。
 3. 工作台“角色与场景”“分镜与 Take”页签负责审阅和编辑正式实体。
 4. 画布节点通过 `canvasBindings` 指向角色、场景、道具、镜头或素材；节点只承担索引、预览和定位。
 5. `runTikTokDramaProduction` 在开始前自动同步工作台，并在每集完成后回写 Take、素材和阶段状态。

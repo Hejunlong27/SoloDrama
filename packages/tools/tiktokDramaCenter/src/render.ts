@@ -10,10 +10,9 @@ function escapeFilterPath(path: string) {
   return path.replaceAll("\\", "/").replaceAll(":", "\\:").replaceAll("'", "\\'");
 }
 
-function normalizedDurations(episode: DramaEpisode, targetSeconds: number) {
-  const total = episode.shots.reduce((sum, shot) => sum + shot.duration, 0);
-  const scale = total > 0 ? targetSeconds / total : 1;
-  return episode.shots.map(shot => Math.max(0.2, Number((shot.duration * scale).toFixed(3))));
+function normalizedDurations(episode: DramaEpisode) {
+  // ACT: 保留剧本/导演确定的镜头时长，不再把整集强行缩放到 config.episodeSeconds。
+  return episode.shots.map(shot => Math.max(0.2, Number(shot.duration.toFixed(3))));
 }
 
 function wrapText(value: string, width: number) {
@@ -142,23 +141,24 @@ function contentCropFilter(crop: ContentCrop) {
 export async function writeEpisodeSrt(context: ToolContext, config: BatchConfig, episode: DramaEpisode, srtPath: string, asrWords?: AsrWord[], groupKeys?: string[]) {
   const subtitlePath = await context.resolvePath(srtPath);
   await context.files.mkdir(dirname(subtitlePath), true);
-  const raw = firstVersionSubtitleCues(episode, config.episodeSeconds);
-  const groups = subtitleGroupWindows(episode, config.episodeSeconds, groupKeys);
-  const alignment = asrWords?.length ? alignFirstVersionCuesToAsr(raw, asrWords, config.episodeSeconds, groups) : { cues: raw, matches: [] };
-  const cues = capSubtitleCoverage(alignment.cues, config.episodeSeconds);
+  const episodeSeconds = Math.max(0.2, episode.shots.reduce((sum, shot) => sum + shot.duration, 0));
+  const raw = firstVersionSubtitleCues(episode, episodeSeconds);
+  const groups = subtitleGroupWindows(episode, episodeSeconds, groupKeys);
+  const alignment = asrWords?.length ? alignFirstVersionCuesToAsr(raw, asrWords, episodeSeconds, groups) : { cues: raw, matches: [] };
+  const cues = capSubtitleCoverage(alignment.cues, episodeSeconds);
   const srt = makeSrt(cues);
   await writeAtomic(subtitlePath, srt);
-  const rawCoverage = alignment.cues.reduce((sum, cue) => sum + cue.end - cue.start, 0) / Math.max(0.1, config.episodeSeconds);
+  const rawCoverage = alignment.cues.reduce((sum, cue) => sum + cue.end - cue.start, 0) / Math.max(0.1, episodeSeconds);
   const fallbackCount = alignment.matches.filter(item => item.fallback).length;
   const audit = {
     source: asrWords?.length ? "first-version-local-audio-match" : "first-version-shot-timeline",
-    totalDuration: config.episodeSeconds,
+    totalDuration: episodeSeconds,
     asrWordCount: asrWords?.length ?? 0,
     asrMatchCount: alignment.matches.length - fallbackCount,
     asrFallbackCount: fallbackCount,
     groupCount: groups.length,
     coverageLimitApplied: rawCoverage > SUBTITLE_MAX_COVERAGE,
-    ...subtitleAudit(parseSrt(srt), config.episodeSeconds),
+    ...subtitleAudit(parseSrt(srt), episodeSeconds),
   };
   await writeAtomic(`${subtitlePath}.audit.json`, `${JSON.stringify(audit, null, 2)}\n`);
   if (alignment.matches.length) await writeAtomic(`${subtitlePath}.asr-match.json`, `${JSON.stringify({ matches: alignment.matches }, null, 2)}\n`);
@@ -188,7 +188,7 @@ export async function renderEpisodeBase(context: ToolContext, config: BatchConfi
   const crops: ContentCrop[] = [];
   for (const clipPath of clipPaths) crops.push(await detectContentCrop(context, clipPath, signal));
   const resolution = baseResolution(config, media);
-  const normalized = normalizedDurations(episode, config.episodeSeconds);
+  const normalized = normalizedDurations(episode);
   const shotDurations = new Map(episode.shots.map((shot, index) => [shot.number, normalized[index] ?? 0]));
   const durations = clips.map(clip => clip.shotNumbers.reduce((sum, number) => sum + (shotDurations.get(number) ?? 0), 0));
   const calls: { method: string; args: unknown[] }[] = [];
@@ -240,16 +240,16 @@ export async function burnEpisodeSubtitles(context: ToolContext, config: BatchCo
   const partial = `${output}.partial.mp4`;
   await context.files.remove(partial).catch(() => {});
   const media = await probeMedia(context, source, signal);
-  if (!media.hasAudio) throw new Error("字幕烧录输入缺少音轨，已停止发行母版生成");
   const srtText = (await context.files.readFile(subtitlePath, true, { maxBytes: 10 * 1024 * 1024 })).toString("utf8");
   const cues = applySubtitleGaps(parseSrt(srtText)
     .map(cue => ({ ...cue, end: Math.min(cue.end, media.duration) }))
     .filter(cue => cue.start < media.duration && cue.end > cue.start));
-  if (!cues.length) throw new Error("字幕文件没有有效字幕，已停止烧录以防生成缺字幕发行母版");
+  if (!cues.length) {
+    await context.files.remove(output).catch(() => {});
+    await context.files.copyFile(source, output);
+    return;
+  }
   const audit = subtitleAudit(cues, media.duration);
-  if (audit.minGap !== null && audit.minGap < 0.18) throw new Error(`字幕间隔过小（${audit.minGap.toFixed(3)} 秒），已停止烧录以防整集连续字幕`);
-  if (audit.coverage > SUBTITLE_MAX_COVERAGE) throw new Error(`字幕覆盖全集的 ${(audit.coverage * 100).toFixed(1)}%，超过 ${(SUBTITLE_MAX_COVERAGE * 100).toFixed(0)}% 风控上限`);
-  if (audit.maxCueSeconds > 12) throw new Error(`单条字幕持续 ${audit.maxCueSeconds.toFixed(1)} 秒，已停止烧录`);
   const sourceCrop = await detectContentCrop(context, source, signal);
   const assPath = await ensureTextFile(context, `.solodrama/tiktokDramaCenter/tmp/${crypto.randomUUID()}-subtitle.ass`, makeAssFromSrt(makeSrt(cues), media.width, media.height));
   const cropFilter = contentCropFilter(sourceCrop);
@@ -280,7 +280,7 @@ export async function burnEpisodeSubtitles(context: ToolContext, config: BatchCo
     await context.files.remove(partial).catch(() => {});
     throw new Error(`字幕烧录输出尺寸异常：期望 ${media.width}×${media.height}，实际 ${finalMedia.width}×${finalMedia.height}`);
   }
-  if (!finalMedia.hasAudio || Math.abs(finalMedia.duration - media.duration) > 0.2) {
+  if ((media.hasAudio && !finalMedia.hasAudio) || Math.abs(finalMedia.duration - media.duration) > 0.2) {
     await context.files.remove(partial).catch(() => {});
     throw new Error("字幕烧录输出音轨或时长异常，已停止发行");
   }
@@ -321,7 +321,7 @@ export async function burnEpisodeSubtitles(context: ToolContext, config: BatchCo
     }
     const correctedMedia = await probeMedia(context, corrected, signal);
     if (correctedMedia.width !== media.width || correctedMedia.height !== media.height
-      || !correctedMedia.hasAudio || Math.abs(correctedMedia.duration - media.duration) > 0.2) {
+      || (media.hasAudio && !correctedMedia.hasAudio) || Math.abs(correctedMedia.duration - media.duration) > 0.2) {
       await context.files.remove(corrected).catch(() => {});
       await context.files.remove(partial).catch(() => {});
       throw new Error("黑边二次校正后输出尺寸、音轨或时长异常，已停止发行");

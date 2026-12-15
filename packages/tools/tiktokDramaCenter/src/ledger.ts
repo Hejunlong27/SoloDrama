@@ -82,6 +82,7 @@ export async function recordDramaCompletion(
   const completedAt = new Date(archive.uploadedAt || Date.now()).toISOString();
   const startedAt = job.startedAt ? new Date(job.startedAt).toISOString() : null;
   const gpuUsageSeconds = job.startedAt ? Math.max(0, Math.round(((archive.uploadedAt || Date.now()) - job.startedAt) / 1000)) : 0;
+  const totalDurationSeconds = Number(plan.episodes.reduce((sum, episode) => sum + episode.shots.reduce((episodeSum, shot) => episodeSum + shot.duration, 0), 0).toFixed(3));
   const entry: DramaLedgerEntry = {
     id: `${state.id}:${job.index}`,
     batchId: state.id,
@@ -91,7 +92,7 @@ export async function recordDramaCompletion(
     language: config.language,
     episodeCount: plan.episodes.length,
     episodeSeconds: config.episodeSeconds,
-    totalDurationSeconds: plan.episodes.length * config.episodeSeconds,
+    totalDurationSeconds,
     startedAt,
     completedAt,
     gpuUsageSeconds,

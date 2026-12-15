@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ProviderTaskData } from "@solodrama/providers";
 import { assertProviderUrl } from "@/utils/media/providerUrl";
+import { runExclusiveLocalGpu } from "@/utils/gpuLease";
 import { cancelQueuedPrompt, probeInstance, queueLoad, submitWorkflow, uploadMedia, waitForResult } from "./connector";
 import { comfyHubStore, type RuntimeComfyInstance, type RuntimeComfyWorkflow } from "./store";
 import { ensureComfyInstance } from "./launcher";
@@ -43,6 +44,13 @@ type HubRequest = {
 };
 
 const healthCache = new Map<string, { expires: number; nodes: Set<string>; models: Set<string>; online: boolean; queue: number; error?: string }>();
+
+function usesLocalGpu(endpoint: string) {
+  try {
+    const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1";
+  } catch { return false; }
+}
 
 function targets(value: unknown): Target[] {
   if (value === undefined) return [];
@@ -352,10 +360,13 @@ export function createComfyHubProviderTools(saveTaskData?: (data: ProviderTaskDa
       let promptId = "";
       const taskData: HubTaskData = { kind: "solodramaComfyHub", promptId: "", instanceId: selected.id, baseUrl: selected.endpoint, mediaType };
       try {
-        promptId = await submitWorkflow(selected, workflow, prepared.workflow);
-        taskData.promptId = promptId;
-        await saveTaskData?.(taskData);
-        return await waitForResult(selected, promptId, mediaType, activeSignal);
+        const execute = async () => {
+          promptId = await submitWorkflow(selected, workflow, prepared.workflow);
+          taskData.promptId = promptId;
+          await saveTaskData?.(taskData);
+          return waitForResult(selected, promptId, mediaType, activeSignal);
+        };
+        return usesLocalGpu(selected.endpoint) ? await runExclusiveLocalGpu(execute) : await execute();
       } catch (error) {
         console.error("ComfyHub 提交或等待阶段异常", error);
         if (activeSignal.aborted && promptId) await cancelQueuedPrompt(selected, promptId).catch(() => {});

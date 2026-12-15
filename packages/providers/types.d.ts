@@ -124,6 +124,26 @@ interface ProviderTools {
     generate(mediaType: "image" | "video" | "audio", request: Record<string, unknown>, signal?: AbortSignal): Promise<MediaAsset[]>;
     resume(data: ProviderTaskData, signal?: AbortSignal): Promise<MediaAsset[]>;
   };
+  /** SOLODRAMA 本地 Tela 视频工作流宿主能力；仅由内置受信任 Provider 使用。 */
+  tela?: {
+    generate(request: {
+      prompt: string;
+      negativePrompt?: string;
+      images?: MediaInput[];
+      videos?: MediaInput[];
+      audios?: MediaInput[];
+      firstFrame?: MediaInput;
+      lastFrame?: MediaInput;
+      duration?: number;
+      ratio?: string;
+      resolution?: string;
+      generateAudio?: boolean;
+      seed?: number;
+      size?: string;
+      steps?: number;
+      quant?: Record<string, string>;
+    }, signal?: AbortSignal): Promise<MediaAsset[]>;
+  };
 }
 
 interface ImageRequest extends MediaRequest {

@@ -92,7 +92,7 @@ const activeJobId = ref("");
 const localDirty = ref(false);
 const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets);
 const imageModelOptions = computed(() => props.imageModels);
-const h3VideoModels = computed(() => props.videoModels.filter(model => model.providerId === "solodramaComfyHub" && /h3|minimax/i.test(model.label)));
+const h3VideoModels = computed(() => props.videoModels.filter(model => (model.providerId === "solodramaComfyHub" || model.providerId === "solodramaTela") && /h3|minimax/i.test(model.label)));
 const selectedEpisode = computed(() => props.document.episodes.find(episode => episode.id === selectedEpisodeId.value));
 const episodeShots = computed(() => selectedEpisode.value?.scenes.slice().sort((left, right) => left.number - right.number).flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number)) ?? []);
 const imageAssets = computed(() => props.document.assets.filter(asset => asset.type === "image"));

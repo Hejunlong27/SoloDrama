@@ -3,25 +3,29 @@ import { createToolConfig } from "@solodrama/tools-scaffold";
 await createToolConfig({
   name: "tiktokDramaCenter",
   displayName: "短剧流水线",
-  description: "把指定剧本、剧本文件夹或创作主题接入默认长篇短剧制作技能，持续完成分集剧本、资产、分镜、视频与发行交付。",
+  description: "短剧生产监督与执行插件：接收用户剧本，由 Agent 使用 v118workflow 完成创作，插件负责批次、GPU 调度、断点恢复、工作台/画布同步和发行。",
   author: "SoloDrama",
   github: "",
-  prompt: `短剧流水线用于把用户指定的剧本正文、剧本文件、剧本文件夹或创作主题接入默认长篇短剧制作技能，并持续完成分集剧本、资产、分镜、视频和发行交付。用户说“启动短剧流水线”“用这个剧本做一部短剧”或“把这个文件夹里的剧本做成剧集”时，直接调用 startShortDramaPipeline；旧工具名 startTikTokDramaBatch 仅用于兼容旧对话。
-创作阶段默认使用 v1.1.1.8 长篇短剧制作技能（技能名 v118workflow）。必须先调用 getShortDramaCreationSkill 读取 SKILL.md，再按其要求读取 references；不要用插件内置题材摘要替代该技能。插件只负责批次状态、计划落盘、ComfyUI 媒体任务、断点恢复、工作台/画布同步和发行，不另建第二套创作流程。
-如果用户提供 scriptText、scriptPath 或 sourceDirectory，不强制问题材；先让 Agent 读取指定来源并按 v118workflow 改编。没有剧本时才使用题材主题。计划按 v118workflow 阶段完成，再通过 saveTikTokDramaPlan/saveTikTokDramaEpisodes 分批落盘；创作完成后调用 runTikTokDramaProduction。同步使用 syncTikTokDramaWorkbench，工作台 Production 是正式索引，画布节点只做引用和定位。
-视频默认遵循当前离线能力和 v118workflow 的 H3 规则：单段约 8-12 秒、图片参考合计不超过 9 张、优先 3×3 九宫格，镜头较多或用户要求时使用 25 宫格。发行默认使用已配置的 ComfyUI 工作流，版权资料和百度归档规则保持不变。
-不得伪造生成结果、文件路径、签章或完成状态。遇到失败先读取任务和断点状态，不重复提交结果未知的任务；旧批次、旧媒体和旧 Take 必须继续可恢复。`,
+  prompt: `短剧流水线是短剧生产的监督与执行插件，不承担剧本、分集、资产、分镜、运镜或视频提示词创作。用户说“启动短剧流水线”“用这个剧本做一部短剧”或“把这个文件夹里的剧本做成剧集”时，先调用 startShortDramaPipeline 登记用户提供的剧本正文、剧本文件或剧本文件夹，再立即调用 getShortDramaCreationSkill 读取默认长篇短剧制作技能 v118workflow。旧工具名 startTikTokDramaBatch 仅用于兼容旧对话。
+创作责任在 Agent：必须按 v118workflow 完成剧本理解、分集、角色/场景/道具、分镜设计、运镜、视频提示词和 videoTasks，再通过 saveTikTokDramaPlan / saveTikTokDramaEpisodes 写入。没有用户剧本时才使用题材主题或由技能创作。旧题材 Skill 仅用于恢复旧批次，新流程禁止调用，不得用插件代替创作。
+插件只负责批次状态、计划落盘、审核清单、媒体任务调度（ComfyUI/Tela）、并发与重试、断点恢复、工作台/画布同步、字幕合成和发行。审核清单与节奏建议不阻断生产：每集一般建议 65 秒左右、单镜建议不超过 6 秒、单集平均镜头建议 2-3 秒、视频任务一般按 8-12 秒相邻镜头分组；这些只是审核建议。集数、时长、镜头数量、机位和画风可随时修改，不强制切成 3 秒，不因超出建议时长拒绝派发任务。
+持续监督协议：关键工具返回 nextAction、nextTool、continueWithoutUserConfirmation、progress、completedDramas 和 remainingDramas。nextAction 为 continue 或 recover 时，必须立即调用 nextTool 或按返回的 dramaIndex 重试 runTikTokDramaProduction，不得等待用户确认；单任务失败时插件会继续执行其他可执行任务并保留断点，不得因此停止整个批次、重写创作计划、重置断点或重复提交结果未知的任务。只有 nextAction 为 blocked 或 done 时才停止循环并汇报。
+生成参考：Agent 把分镜图、角色、场景、道具参考写入计划；音色参考写入角色 voiceReferencePath 或 videoTasks.audioReferencePaths；视频参考写入 referenceVideoPaths 或 videoTasks.referenceVideoPaths。ComfyUI 与 Tela 都按模型能力裁剪参考数量。Tela 默认 768P，采用 ONEDRAMA 的 8 步 turbo、Spark、24fps 与量化设置，并优先使用均衡版 Hybrid INT8 底模；需要时可切 480P/1088P。
+同步使用 syncTikTokDramaWorkbench，工作台 Production 是正式索引，画布节点只做引用和定位。不得伪造生成结果、文件路径、签章或完成状态；旧批次、旧媒体和旧 Take 必须继续可恢复。`,
   configRules: [
     { type: "input", field: "defaultOutputDirectory", title: "默认输出目录（工作区相对路径）", value: "shortDramaPipeline" },
-    { type: "inputNumber", field: "defaultDramaCount", title: "默认总剧数", value: 60, props: { min: 1, max: 100, step: 1 } },
-    { type: "inputNumber", field: "defaultEpisodesPerDrama", title: "默认每部集数", value: 60, props: { min: 1, max: 100, step: 1 } },
-    { type: "inputNumber", field: "defaultEpisodeSeconds", title: "默认每集秒数", value: 60, props: { min: 60, max: 90, step: 1 } },
-    { type: "inputNumber", field: "defaultShotsPerEpisode", title: "默认每集镜头数", value: 24, props: { min: 10, max: 60, step: 1 } },
-    { type: "inputNumber", field: "defaultShotsPerVideoTask", title: "每个视频任务目标镜头数", value: 3, props: { min: 2, max: 5, step: 1 } },
+    { type: "inputNumber", field: "defaultDramaCount", title: "默认总剧数", value: 1, props: { min: 1, max: 100, step: 1 } },
+    { type: "inputNumber", field: "defaultEpisodesPerDrama", title: "默认每部集数", value: 10, props: { min: 1, max: 100, step: 1 } },
+    { type: "inputNumber", field: "defaultEpisodeSeconds", title: "默认每集秒数（建议 65 左右）", value: 65, props: { min: 10, max: 600, step: 1 } },
+    { type: "inputNumber", field: "defaultShotsPerEpisode", title: "默认每集镜头数", value: 24, props: { min: 1, max: 200, step: 1 } },
+    { type: "inputNumber", field: "defaultShotsPerVideoTask", title: "每个视频任务目标镜头数（优先 8-12 秒）", value: 3, props: { min: 1, max: 10, step: 1 } },
     { type: "inputNumber", field: "defaultConcurrency", title: "默认并行任务数", value: 1, props: { min: 1, max: 32, step: 1 } },
     { type: "inputNumber", field: "defaultWidth", title: "默认宽度", value: 1080, props: { min: 240, max: 7680, step: 2 } },
     { type: "inputNumber", field: "defaultHeight", title: "默认高度", value: 1920, props: { min: 240, max: 7680, step: 2 } },
     { type: "inputNumber", field: "defaultFps", title: "默认帧率", value: 30, props: { min: 1, max: 120, step: 1 } },
-    { type: "inputNumber", field: "defaultVideoDuration", title: "默认单段视频秒数（8-12）", value: 10, props: { min: 8, max: 12, step: 0.1 } },
+    { type: "inputNumber", field: "defaultVideoDuration", title: "默认单段视频秒数", value: 10, props: { min: 1, max: 120, step: 0.1 } },
+    { type: "input", field: "defaultStyleKeyEn", title: "英语默认画风 key", value: "american-street-action-cartoon" },
+    { type: "input", field: "defaultStyleKeyEs", title: "西语默认画风 key", value: "latin-american-magic-realism" },
+    { type: "input", field: "defaultStyleKeyZh", title: "中文默认画风 key", value: "3d-semi-realistic-guoman" },
   ],
 }, import.meta.url);

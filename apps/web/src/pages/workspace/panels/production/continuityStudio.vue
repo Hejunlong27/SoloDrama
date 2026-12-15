@@ -74,7 +74,7 @@ const generating = ref(false);
 const localDirty = ref(false);
 const activeJobId = ref("");
 const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets, ["image", "video"]);
-const h3VideoModels = computed(() => props.videoModels.filter(model => model.providerId === "solodramaComfyHub" && /h3|minimax/i.test(model.label)));
+const h3VideoModels = computed(() => props.videoModels.filter(model => (model.providerId === "solodramaComfyHub" || model.providerId === "solodramaTela") && /h3|minimax/i.test(model.label)));
 const selectedEpisode = computed(() => props.document.episodes.find(episode => episode.id === selectedEpisodeId.value));
 const episodeShots = computed(() => selectedEpisode.value?.scenes.slice().sort((left, right) => left.number - right.number).flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number)) ?? []);
 const targetShots = computed(() => segmentLimit.value === "all" ? episodeShots.value : episodeShots.value.slice(0, segmentLimit.value));
