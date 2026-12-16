@@ -1,6 +1,6 @@
 # 形态卡：国漫二次元
 
-形态选型与各环节协同见 [制作形态](../production-form-profiles.md)。
+形态选型与各环节协同见 [制作形态](../productionFormProfiles.md)。
 
 ## 视觉介质特征
 
