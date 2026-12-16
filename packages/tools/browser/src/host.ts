@@ -118,6 +118,14 @@ async function screenshotHasVisibleContent(page: Page, data: string, mimeType: "
 }
 
 async function captureBrowserScreenshot(page: Page, action: Extract<BrowserAction, { action: "screenshot" }>, cwd: string) {
+  if (action.viewportWidth || action.viewportHeight) {
+    const current = page.viewport();
+    await page.setViewport({
+      width: action.viewportWidth ?? current?.width ?? 1280,
+      height: action.viewportHeight ?? current?.height ?? 800,
+      deviceScaleFactor: 1,
+    });
+  }
   if (action.waitForSelector) await page.waitForSelector(action.waitForSelector, { visible: true, timeout: 15000 });
   if (action.waitForText) await page.waitForFunction(text => (globalThis as any).document.body.innerText.includes(text), { timeout: 15000 }, action.waitForText);
   await page.waitForNetworkIdle({ idleTime: 250, timeout: 5000 }).catch(() => {});

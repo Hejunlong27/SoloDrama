@@ -2,6 +2,7 @@ import type { ProductionAsset, ProductionDocument, ScriptUnderstanding } from "@
 import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { DramaProgress } from "./production";
 import type { BatchConfig, DramaJob, DramaPlan } from "./types";
+import { ensureStudioProjectMetadata } from "./workbenchCapture";
 
 type DramaShot = DramaPlan["episodes"][number]["shots"][number];
 
@@ -307,6 +308,7 @@ export async function syncDramaToWorkbench(context: ToolContext, job: DramaJob, 
       warnings.push(`${source.label}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  await ensureStudioProjectMetadata(context, plan, config).catch(() => undefined);
   return {
     revision: document.revision,
     characters: document.characters.length,

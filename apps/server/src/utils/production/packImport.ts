@@ -9,15 +9,27 @@ type PackManifestVariant = { code?: string; label?: string; kind?: string; promp
 type PackManifestAsset = { id?: string; kind?: string; name?: string; role?: string; anchors?: unknown[]; variants?: PackManifestVariant[] };
 type PackManifestShot = {
   id?: string; duration?: unknown; ratio?: string; shotsWithin?: unknown; cast?: unknown[];
-  boardPrompt?: string; videoPrompt?: string; dialogue?: unknown[]; notes?: string; boardPath?: string; videoPath?: string;
+  boardPrompt?: string; videoPrompt?: string; dialogue?: unknown; notes?: string; boardPath?: string; videoPath?: string;
+  description?: string; action?: string; shotSize?: string; cameraAngle?: string; cameraMovement?: string; videoSource?: string;
 };
-type PackManifestEpisode = { episode?: number; title?: string; durationTotal?: unknown; shots?: PackManifestShot[] };
+type PackManifestEpisode = { episode?: number; title?: string; durationTotal?: unknown; synopsis?: string; script?: string; shots?: PackManifestShot[] };
 type PackManifest = {
   spec?: string;
   pack?: Record<string, unknown>;
   assets?: PackManifestAsset[];
   episodes?: PackManifestEpisode[];
 };
+
+function dialogueText(value: unknown) {
+  if (typeof value === "string") return value.trim();
+  if (!Array.isArray(value)) return "";
+  return value.map(item => {
+    if (typeof item === "string") return item.trim();
+    if (!item || typeof item !== "object" || Array.isArray(item)) return "";
+    const record = item as Record<string, unknown>;
+    return String(record.text ?? record.line ?? record.speech ?? record.content ?? "").trim();
+  }).filter(Boolean).join("\n");
+}
 
 function mimeType(path: string) {
   return ({ ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".bmp": "image/bmp", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska" } as Record<string, string>)[extname(path).toLowerCase()] ?? "application/octet-stream";
@@ -48,6 +60,8 @@ export async function importPackProduction(cwd: string, manifestRelativePath = "
   const doc = emptyProductionDocument(String(pack.title || "SoloDrama 创作包"));
   doc.storyIdea = String(pack.logline || "");
   doc.description = String(pack.logline || "");
+  doc.synopsis = String(pack.synopsis || "");
+  doc.world = [pack.style_lock, pack.negative].filter(Boolean).map(String).join("\n");
   doc.creationContext = {
     source: "solodramaPack",
     ...(typeof pack.spec === "string" ? { packSpec: pack.spec } : {}),
@@ -64,7 +78,7 @@ export async function importPackProduction(cwd: string, manifestRelativePath = "
   const videoRatio = pack.aspect && typeof pack.aspect === "object" && !Array.isArray(pack.aspect) ? (pack.aspect as Record<string, unknown>).video : undefined;
   if (videoRatio === "9:16" || videoRatio === "16:9" || videoRatio === "1:1") doc.output.aspectRatio = videoRatio;
 
-  const assetByIdentity = new Map<string, { kind: string; productionId: string; images: string[] }>();
+  const assetByIdentity = new Map<string, { kind: string; productionId: string; images: string[]; name: string }>();
   for (const item of manifest.assets ?? []) {
     const packId = String(item.id || "").trim();
     if (!packId) continue;
@@ -95,17 +109,17 @@ export async function importPackProduction(cwd: string, manifestRelativePath = "
         clothingVersions: [], visualProfile: { face: "", hair: "", body: "", style: "" }, voice: {}, relationships: [],
       };
       doc.characters.push(character);
-      assetByIdentity.set(packId.toUpperCase(), { kind, productionId: character.id, images: referenceImages.map(reference => reference.assetId) });
+      assetByIdentity.set(packId.toUpperCase(), { kind, productionId: character.id, images: referenceImages.map(reference => reference.assetId), name: String(item.name || packId) });
     } else if (kind === "scene") {
       const location: ProductionLocation = {
         ...common, spatialStructure: description, lighting: "", colorPalette: "", timeOfDay: "", atmosphere: "", propIds: [],
       };
       doc.locations.push(location);
-      assetByIdentity.set(packId.toUpperCase(), { kind, productionId: location.id, images: referenceImages.map(reference => reference.assetId) });
+      assetByIdentity.set(packId.toUpperCase(), { kind, productionId: location.id, images: referenceImages.map(reference => reference.assetId), name: String(item.name || packId) });
     } else {
       const prop: ProductionProp = { ...common };
       doc.props.push(prop);
-      assetByIdentity.set(packId.toUpperCase(), { kind: "prop", productionId: prop.id, images: referenceImages.map(reference => reference.assetId) });
+      assetByIdentity.set(packId.toUpperCase(), { kind: "prop", productionId: prop.id, images: referenceImages.map(reference => reference.assetId), name: String(item.name || packId) });
     }
   }
 
@@ -115,26 +129,36 @@ export async function importPackProduction(cwd: string, manifestRelativePath = "
     const sceneId = randomUUID();
     const shots: ProductionShot[] = [];
     const locationIds: string[] = [];
+    const sharedVideoSources = new Set<string>();
+    let sceneTitle = "";
     for (const [index, shotManifest] of (episodeManifest.shots ?? []).entries()) {
       const shotId = randomUUID();
       const cast = (shotManifest.cast ?? []).flatMap(value => value && typeof value === "object" ? [value as Record<string, unknown>] : []);
       const castIdentities = cast.flatMap(item => assetByIdentity.get(String(item.asset || "").toUpperCase()) ?? []);
       const characterIds = castIdentities.filter(item => item.kind === "character").map(item => item.productionId);
       const propIds = castIdentities.filter(item => item.kind === "prop").map(item => item.productionId);
-      const locationId = castIdentities.find(item => item.kind === "scene")?.productionId;
-      if (locationId) locationIds.push(locationId);
+      const location = castIdentities.find(item => item.kind === "scene");
+      const locationId = location?.productionId;
+      if (locationId) { locationIds.push(locationId); sceneTitle ||= location?.name || ""; }
       const referenceAssetIds = castIdentities.flatMap(item => item.images);
       const board = mediaAsset(shotManifest.boardPath, { packShotId: shotManifest.id || "", role: "storyboard", boardPrompt: shotManifest.boardPrompt || "" }, now);
-      const video = mediaAsset(shotManifest.videoPath, { packShotId: shotManifest.id || "", role: "shotVideo", videoPrompt: shotManifest.videoPrompt || "" }, now);
       if (board) doc.assets.push(board);
-      if (video) doc.assets.push(video);
+      const videoSourceKey = String(shotManifest.videoSource || shotManifest.videoPath || "").trim();
+      const videoGroupKey = videoSourceKey || `${shotManifest.id || index}::${shotManifest.videoPath || ""}`;
+      const video = shotManifest.videoPath && !sharedVideoSources.has(videoGroupKey)
+        ? mediaAsset(shotManifest.videoPath, { packShotId: shotManifest.id || "", role: "shotVideo", videoPrompt: shotManifest.videoPrompt || "" }, now)
+        : undefined;
+      if (video) { doc.assets.push(video); sharedVideoSources.add(videoGroupKey); }
       const takeId = randomUUID();
       const duration = Number(shotManifest.duration);
+      const normalizedDuration = Number.isFinite(duration) && duration > 0 ? duration : 5;
       shots.push({
         id: shotId, sceneId, number: index + 1, title: String(shotManifest.id || `镜头${index + 1}`),
-        duration: Number.isFinite(duration) && duration > 0 ? duration : 5,
-        shotSize: "中景", cameraAngle: "平视", cameraMovement: "", description: "", action: "",
-        positions: "", expressions: "", dialogue: "", ambientSound: "",
+        duration: normalizedDuration,
+        shotSize: String(shotManifest.shotSize || "中景") || "中景", cameraAngle: String(shotManifest.cameraAngle || "平视") || "平视",
+        cameraMovement: String(shotManifest.cameraMovement || ""),
+        description: String(shotManifest.description || shotManifest.boardPrompt || ""), action: String(shotManifest.action || ""),
+        positions: "", expressions: "", dialogue: dialogueText(shotManifest.dialogue), ambientSound: "",
         characterIds, propIds, firstFramePrompt: String(shotManifest.boardPrompt || ""), lastFramePrompt: "",
         videoPrompt: String(shotManifest.videoPrompt || ""), h3VideoPrompt: String(shotManifest.videoPrompt || ""),
         takes: video ? [{
@@ -150,18 +174,20 @@ export async function importPackProduction(cwd: string, manifestRelativePath = "
         }] : [],
         ...(video ? { selectedTakeId: takeId } : {}),
         ...(board ? { storyboardAssetId: board.id, firstFrameAssetId: board.id, firstFrameSource: "storyboardSheet" as const, firstFrameLocked: false } : {}),
-        confirmed: !!video, revision: 0, createdAt: now, updatedAt: now,
+        confirmed: true, revision: 0, createdAt: now, updatedAt: now,
       });
       if (video) {
-        doc.timeline.push({ id: randomUUID(), kind: "video", shotId, takeId, assetId: video.id, start: timelineOffset, duration: Number.isFinite(duration) && duration > 0 ? duration : 5, track: "video", volume: 1, muted: false, transition: "cut" });
-        timelineOffset += Number.isFinite(duration) && duration > 0 ? duration : 5;
+        doc.timeline.push({ id: randomUUID(), kind: "video", shotId, takeId, assetId: video.id, start: timelineOffset, duration: normalizedDuration, track: "video", volume: 1, muted: false, transition: "cut" });
+        timelineOffset += normalizedDuration;
       }
     }
+    const episodeSynopsis = String(episodeManifest.synopsis || "");
+    const episodeScript = String(episodeManifest.script || "");
     doc.episodes.push({
       id: episodeId, number: Number(episodeManifest.episode) || doc.episodes.length + 1,
-      title: String(episodeManifest.title || `第${doc.episodes.length + 1}集`), synopsis: "", script: "", status: "completed",
+      title: String(episodeManifest.title || `第${doc.episodes.length + 1}集`), synopsis: episodeSynopsis, script: episodeScript, status: "completed",
       scenes: [{
-        id: sceneId, episodeId, number: 1, title: "创作包场次", description: "", characterIds: [...new Set(shots.flatMap(shot => shot.characterIds))],
+        id: sceneId, episodeId, number: 1, title: sceneTitle || "创作包场次", description: episodeSynopsis, characterIds: [...new Set(shots.flatMap(shot => shot.characterIds))],
         propIds: [...new Set(shots.flatMap(shot => shot.propIds))], ...(locationIds[0] ? { locationId: locationIds[0] } : {}),
         status: "completed", shots, confirmed: true, revision: 0, createdAt: now, updatedAt: now,
       }],
@@ -227,12 +253,23 @@ export async function syncPackProduction(cwd: string, expectedRevision: number, 
     }
     const shots = document.episodes.flatMap(episode => episode.scenes).flatMap(scene => scene.shots);
     for (const episodeManifest of manifest.episodes ?? []) {
+      const episode = document.episodes.find(candidate => candidate.number === Number(episodeManifest.episode));
+      if (episode) {
+        if (episodeManifest.synopsis !== undefined) episode.synopsis = String(episodeManifest.synopsis || "");
+        if (episodeManifest.script !== undefined) episode.script = String(episodeManifest.script || "");
+      }
       for (const shotManifest of episodeManifest.shots ?? []) {
         const shot = shots.find(candidate => candidate.title === String(shotManifest.id || ""));
         if (!shot) continue;
         shot.firstFramePrompt = String(shotManifest.boardPrompt || shot.firstFramePrompt || "");
         shot.videoPrompt = String(shotManifest.videoPrompt || shot.videoPrompt || "");
         shot.h3VideoPrompt = shot.videoPrompt;
+        if (shotManifest.description !== undefined) shot.description = String(shotManifest.description || "");
+        if (shotManifest.action !== undefined) shot.action = String(shotManifest.action || "");
+        if (shotManifest.dialogue !== undefined) shot.dialogue = dialogueText(shotManifest.dialogue);
+        if (shotManifest.shotSize !== undefined) shot.shotSize = String(shotManifest.shotSize || "中景");
+        if (shotManifest.cameraAngle !== undefined) shot.cameraAngle = String(shotManifest.cameraAngle || "平视");
+        if (shotManifest.cameraMovement !== undefined) shot.cameraMovement = String(shotManifest.cameraMovement || "");
         if (shotManifest.boardPath) {
           let board = document.assets.find(asset => asset.path === shotManifest.boardPath && asset.type === "image");
           if (!board) {

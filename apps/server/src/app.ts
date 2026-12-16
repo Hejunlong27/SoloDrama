@@ -13,7 +13,7 @@ import initializePlugins from "@/utils/plugins/initialize";
 import { languageRequest, setLocaleFallback, translateError, translateMessage } from "@/lib/i18n";
 import { detectLocale, normalizeLocale } from "@solodrama/i18n";
 
-const autoInstallProviders = ["solodramaComfy.ts", "solodramaComfyCloud.ts", "solodramaComfyHub.ts", "solodramaTela.ts", "solodramaRunningHub.ts", "solodramaRunningHubClosed.ts", "compshare.ts", "solodramaTts.ts", "solodramaZhenzhen.ts", "solodramaRest.ts"];
+const autoInstallProviders = ["solodramaComfy.ts", "solodramaComfyCloud.ts", "solodramaComfyHub.ts", "solodramaTela.ts", "solodramaRunningHub.ts", "solodramaRunningHubClosed.ts", "compshare.ts", "solodramaTts.ts", "solodramaQwen3Tts.ts", "solodramaZhenzhen.ts", "solodramaRest.ts"];
 const removedDefaultProviders = ["apiMart.ts", "metaso.ts"];
 
 async function removeLegacyBuiltinTools(directory: string) {

@@ -70,7 +70,7 @@ export const takeSchema = z.object({
   firstFrameAssetId: id.optional(),
   firstFrameSourceHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   seam: z.object({
-    mode: z.enum(["none", "tailFrame", "referenceSheet", "nativeMotionContext"]).default("none"),
+    mode: z.enum(["none", "tailFrame", "referenceSheet", "nativeMotionContext", "segmentGuide", "window", "extend"]).default("none"),
     sourceShotId: id.optional(),
     sourceTakeId: id.optional(),
     sourceAssetId: id.optional(),
@@ -124,6 +124,8 @@ export const shotSchema = z.object({
   blockingAssetId: id.optional(),
   continuationSourceShotId: id.optional(),
   continuationTakeId: id.optional(),
+  videoTransition: z.enum(["cut", "continue"]).optional(),
+  videoReferenceAssetIds: z.array(id).optional(),
   comicShape: z.enum(["wide", "square", "tall"]).optional(),
   comicCaption: z.string().max(10000).optional(),
   comicSfx: z.string().max(10000).optional(),
@@ -314,6 +316,14 @@ export const episodeVideoSegmentSchema = z.object({
   firstFrameAssetId: id.optional(),
   continuityContextAssetId: id.optional(),
   continuityLastFrameAssetId: id.optional(),
+  groupId: z.string().max(128).optional(),
+  transition: z.enum(["cut", "continue"]).optional(),
+  resolvedReferenceAssetIds: z.array(id).optional(),
+  contextFrames: z.number().int().positive().max(256).optional(),
+  plannedFrames: z.number().int().positive().optional(),
+  promptSnapshot: z.string().max(100000).optional(),
+  outputHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  quality: z.enum(["quality8", "turbo4"]).optional(),
   error: z.string().max(4000).optional(),
   startedAt: timestamp.optional(),
   completedAt: timestamp.optional(),
@@ -323,7 +333,7 @@ export const episodeVideoJobSchema = z.object({
   id,
   episodeId: id,
   sheetId: id.optional(),
-  mode: z.enum(["firstFrame", "continuity"]),
+  mode: z.enum(["firstFrame", "continuity", "longVideo"]),
   status: z.enum(["queued", "running", "completed", "failed", "cancelled"]).default("queued"),
   providerId: z.string().min(1).max(96),
   modelId: z.string().min(1).max(256),
@@ -331,6 +341,19 @@ export const episodeVideoJobSchema = z.object({
   workflowId: z.string().max(128).optional(),
   instanceId: z.string().max(128).optional(),
   contextFrames: z.union([z.literal(5), z.literal(22), z.literal(39), z.literal(56)]).default(22),
+  quality: z.enum(["quality8", "turbo4"]).optional(),
+  planHash: z.string().max(128).optional(),
+  planSnapshot: z.record(z.string(), z.json()).optional(),
+  masterReferenceAssetIds: z.array(id).optional(),
+  targetDurationSeconds: z.number().positive().max(3600).optional(),
+  selectedSegmentIndexes: z.array(z.number().int().nonnegative()).optional(),
+  groups: z.array(z.object({
+    id: z.string().min(1).max(128),
+    mode: z.enum(["cut", "continuous", "window"]),
+    segmentIndexes: z.array(z.number().int().nonnegative()).min(1),
+    contextFrames: z.number().int().positive().max(256).optional(),
+    plannedFrames: z.number().int().positive().optional(),
+  })).optional(),
   currentIndex: z.number().int().nonnegative().default(0),
   totalSegments: z.number().int().nonnegative().default(0),
   segments: z.array(episodeVideoSegmentSchema).default([]),
@@ -566,5 +589,3 @@ export function emptyProductionDocument(name: string): ProductionDocument {
   const now = Date.now();
   return { schemaVersion: 2, revision: 0, id: crypto.randomUUID(), name, description: "", storyIdea: "", synopsis: "", world: "", characters: [], locations: [], props: [], storyTimeline: [], continuityWarnings: [], episodes: [], assets: [], timeline: [], canvasBindings: [], generationJobs: [], storyboardSheets: [], episodeVideoJobs: [], output: { aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4", subtitle: { enabled: true, preset: "tiktok", fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.08 } }, sources: [], revisions: [], confirmedSections: {}, createdAt: now, updatedAt: now };
 }
-
-

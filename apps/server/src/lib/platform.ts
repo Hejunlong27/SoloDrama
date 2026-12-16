@@ -21,7 +21,8 @@ export function getRuntimePlatform() {
   return {
     os, development, desktop, mobile, local,
     nativeDevelopment, localServer,
-    browserSupported: desktop || development || localServer,
+    // ACT: 云端独立服务默认不向 Agent 暴露浏览器；显式设置 SOLODRAMA_HEADLESS_BROWSER=1 时启用已有本机 Chrome 做版权资料真实工作台截图。
+    browserSupported: desktop || development || localServer || process.env.SOLODRAMA_HEADLESS_BROWSER === "1",
     // 独立 Linux 服务仍保留服务器工作区边界；桌面宿主和本机启动器始终限制 Host。
     requiresLocalHost: desktop || nativeDevelopment || localServer,
   };

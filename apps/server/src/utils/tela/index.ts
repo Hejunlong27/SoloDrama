@@ -32,9 +32,11 @@ export type TelaProviderTools = {
   generate(request: TelaGenerateRequest, signal?: AbortSignal): Promise<MediaAsset[]>;
 };
 
-const preferredCheckpoint = "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors";
-const preferredLora = "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors";
-const onedramaKnots = "1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0";
+export const preferredCheckpoint = "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors";
+export const preferredLora = "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors";
+
+const preferred4StepLora = "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors";
+export const onedramaKnots = "1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0";
 const onedramaSizes: Record<string, { vertical: string; horizontal: string; square: string }> = {
   "480p": { vertical: "480x864", horizontal: "864x480", square: "480x480" },
   "768p": { vertical: "768x1344", horizontal: "1344x768", square: "768x768" },
@@ -42,9 +44,23 @@ const onedramaSizes: Record<string, { vertical: string; horizontal: string; squa
 };
 const maxInputBytes = 100 * 1024 * 1024;
 const outputCheckBytes = 4096;
-const defaultFps = 24;
+export const defaultFps = 24;
 
-type ResolvedTelaConfig = {
+export type TelaQuality = "quality8" | "turbo4";
+
+export type TelaQualityProfile = {
+  quality: TelaQuality;
+  ready: boolean;
+  reason: string;
+  checkpoint?: string;
+  lora?: string;
+  preset: string;
+  steps?: number;
+  knots?: string;
+  sparkReblockReuse: boolean;
+};
+
+export type ResolvedTelaConfig = {
   home: string;
   models: string;
   cache: string;
@@ -53,6 +69,9 @@ type ResolvedTelaConfig = {
   timeoutMs: number;
   textQuant?: string;
   externalPreset?: string;
+  checkpoint4Step?: string;
+  lora4Step?: string;
+  serveStartupTimeoutMs: number;
 };
 
 function configuredString(config: Record<string, unknown>, key: string, envNames: string[]) {
@@ -75,7 +94,7 @@ function configuredNumber(config: Record<string, unknown>, key: string, envNames
   return fallback;
 }
 
-function resolveConfig(config: Record<string, unknown>): ResolvedTelaConfig {
+export function resolveConfig(config: Record<string, unknown>): ResolvedTelaConfig {
   const windows = process.platform === "win32";
   const home = configuredString(config, "home", ["TELA_HOME"]) ?? (windows ? "D:/tools/tela" : "/opt/tela");
   const models = configuredString(config, "models", ["TELA_MODELS"]) ?? (windows ? join(home, "models") : "/data/tela/models");
@@ -90,10 +109,13 @@ function resolveConfig(config: Record<string, unknown>): ResolvedTelaConfig {
     timeoutMs: configuredNumber(config, "timeoutSeconds", ["SOLODRAMA_TELA_TIMEOUT_SECONDS", "TELA_TIMEOUT_SECONDS"], 1200) * 1000,
     textQuant: configuredString(config, "textQuant", ["SOLODRAMA_TELA_QUANT_TEXT", "TELA_QUANT_TEXT"]),
     externalPreset: configuredString(config, "preset", ["SOLODRAMA_TELA_PRESET"]),
+    checkpoint4Step: configuredString(config, "checkpoint4Step", ["SOLODRAMA_TELA_CHECKPOINT_4STEP", "TELA_CHECKPOINT_4STEP"]),
+    lora4Step: configuredString(config, "lora4Step", ["SOLODRAMA_TELA_LORA_4STEP", "TELA_LORA_4STEP"]),
+    serveStartupTimeoutMs: configuredNumber(config, "serveStartupTimeoutSeconds", ["SOLODRAMA_TELA_SERVE_STARTUP_SECONDS"], 240) * 1000,
   };
 }
 
-async function fileExists(path: string) {
+export async function fileExists(path: string) {
   const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -103,20 +125,44 @@ async function fileExists(path: string) {
 
 export async function getTelaReadiness(providerConfig: Record<string, unknown> = {}) {
   const config = resolveConfig(providerConfig);
-  if (!await fileExists(config.executable)) return { ready: false, reason: `找不到 Tela 可执行文件：${config.executable}` };
+  const fail = (reason: string) => ({
+    ready: false,
+    reason,
+    qualities: {
+      quality8: { ready: false, reason },
+      turbo4: { ready: false, reason },
+    },
+  });
+  if (!await fileExists(config.executable)) return fail(`找不到 Tela 可执行文件：${config.executable}`);
   const modelsInfo = await stat(config.models).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
     throw error;
   });
-  if (!modelsInfo?.isDirectory()) return { ready: false, reason: `Tela 模型目录不存在：${config.models}` };
-  const checkpoints = await listFiles(join(config.models, "diffusion_models"));
-  if (!checkpoints.some(name => /(?:^|[_-])minimax[_-]h3/i.test(name) && !/image/i.test(name))) {
-    return { ready: false, reason: `Tela 缺少 MiniMax H3 底模：${join(config.models, "diffusion_models")}` };
+  if (!modelsInfo?.isDirectory()) return fail(`Tela 模型目录不存在：${config.models}`);
+  let quality8 = { ready: false, reason: "" };
+  try {
+    await resolveCheckpoint(config.models, providerConfig);
+    quality8 = { ready: true, reason: "" };
+  } catch (error) {
+    quality8 = { ready: false, reason: error instanceof Error ? error.message : String(error) };
   }
-  return { ready: true, reason: "" };
+  let turbo4 = { ready: false, reason: "" };
+  try {
+    await resolve4StepCheckpoint(config.models, config);
+    await resolve4StepLora(config.models, config);
+    turbo4 = { ready: true, reason: "" };
+  } catch (error) {
+    turbo4 = { ready: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+  const ready = quality8.ready || turbo4.ready;
+  return {
+    ready,
+    reason: ready ? "" : [quality8.reason, turbo4.reason].filter(Boolean).join("；"),
+    qualities: { quality8, turbo4 },
+  };
 }
 
-async function listFiles(path: string): Promise<string[]> {
+export async function listFiles(path: string): Promise<string[]> {
   const entries = await readdir(path, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return [];
     throw error;
@@ -132,12 +178,12 @@ async function listFiles(path: string): Promise<string[]> {
   return names.sort();
 }
 
-function safeModelName(value: string | undefined) {
+export function safeModelName(value: string | undefined) {
   const name = value ? basename(value.trim()) : "";
   return name && name === value?.trim() && !name.startsWith(".") ? name : undefined;
 }
 
-async function resolveCheckpoint(models: string, config: Record<string, unknown>) {
+export async function resolveCheckpoint(models: string, config: Record<string, unknown>) {
   const root = join(models, "diffusion_models");
   const available = await listFiles(root);
   const requested = safeModelName(configuredString(config, "checkpoint", ["SOLODRAMA_TELA_CHECKPOINT", "TELA_CHECKPOINT"]));
@@ -149,7 +195,7 @@ async function resolveCheckpoint(models: string, config: Record<string, unknown>
   return checkpoint;
 }
 
-async function resolveLora(models: string, config: Record<string, unknown>) {
+export async function resolveLora(models: string, config: Record<string, unknown>) {
   const root = join(models, "loras");
   const available = await listFiles(root);
   const requested = safeModelName(configuredString(config, "lora", ["SOLODRAMA_TELA_LORA", "TELA_LORA"]));
@@ -161,7 +207,79 @@ async function resolveLora(models: string, config: Record<string, unknown>) {
   return available.find(name => /turbo.*8step.*\.safetensors$/i.test(name));
 }
 
-async function ensureReady(config: ResolvedTelaConfig, providerConfig: Record<string, unknown>) {
+async function resolve4StepCheckpoint(models: string, config: ResolvedTelaConfig) {
+  const root = join(models, "diffusion_models");
+  const available = await listFiles(root);
+  const requested = safeModelName(config.checkpoint4Step);
+  const checkpoint = requested ?? preferredCheckpoint;
+  if (!available.includes(checkpoint)) {
+    throw new Error(`Tela 4 步底模不存在：${join(root, checkpoint)}。请放入指定文件，或设置 SOLODRAMA_TELA_CHECKPOINT_4STEP`);
+  }
+  return checkpoint;
+}
+
+async function resolve4StepLora(models: string, config: ResolvedTelaConfig) {
+  const root = join(models, "loras");
+  const available = await listFiles(root);
+  const requested = safeModelName(config.lora4Step);
+  const lora = requested ?? preferred4StepLora;
+  if (!available.includes(lora)) {
+    throw new Error(`Tela 4 步 Turbo LoRA 不存在：${join(root, lora)}。请上传对应 LoRA，或设置 SOLODRAMA_TELA_LORA_4STEP`);
+  }
+  return lora;
+}
+
+function presetText4Step(checkpoint: string, lora: string) {
+  return [
+    "# SoloDrama Tela 4-step preset",
+    "# 复用镜像现有 Hybrid INT8 底模 + 4 步 Turbo LoRA；4 步窗口任务由执行器关闭 spark-reblock-reuse。",
+    `checkpoint=${checkpoint}`,
+    `lora=${lora}:1.0:fold`,
+    "steps=4",
+    "spark=on",
+    "",
+  ].join("\n");
+}
+
+export async function resolveTelaQualityProfile(providerConfig: Record<string, unknown>, quality: TelaQuality): Promise<TelaQualityProfile> {
+  const config = resolveConfig(providerConfig);
+  if (!await fileExists(config.executable)) throw new Error(`找不到 Tela 可执行文件：${config.executable}。请设置 TELA_HOME 或 TELA_EXE`);
+  const modelsInfo = await stat(config.models).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (!modelsInfo?.isDirectory()) throw new Error(`Tela 模型目录不存在：${config.models}`);
+  if (quality === "turbo4") {
+    const checkpoint = await resolve4StepCheckpoint(config.models, config);
+    const lora = await resolve4StepLora(config.models, config);
+    return {
+      quality,
+      ready: true,
+      reason: "",
+      checkpoint,
+      lora,
+      preset: presetText4Step(checkpoint, lora),
+      steps: 4,
+      sparkReblockReuse: false,
+    };
+  }
+  const checkpoint = await resolveCheckpoint(config.models, providerConfig);
+  const lora = await resolveLora(config.models, providerConfig);
+  const eightStep = !!lora && /8step/i.test(lora);
+  return {
+    quality,
+    ready: true,
+    reason: "",
+    checkpoint,
+    lora,
+    preset: presetText(checkpoint, lora),
+    steps: eightStep ? undefined : 8,
+    knots: eightStep ? onedramaKnots : undefined,
+    sparkReblockReuse: true,
+  };
+}
+
+export async function ensureReady(config: ResolvedTelaConfig, providerConfig: Record<string, unknown>) {
   if (!await fileExists(config.executable)) throw new Error(`找不到 Tela 可执行文件：${config.executable}。请设置 TELA_HOME 或 TELA_EXE`);
   const modelsInfo = await stat(config.models).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
@@ -173,7 +291,7 @@ async function ensureReady(config: ResolvedTelaConfig, providerConfig: Record<st
   return { checkpoint: await resolveCheckpoint(config.models, providerConfig), lora: await resolveLora(config.models, providerConfig) };
 }
 
-function presetText(checkpoint: string, lora: string | undefined) {
+export function presetText(checkpoint: string, lora: string | undefined) {
   const lines = [
     "# SoloDrama Tela preset",
     "# 复用 ONEDRAMA 云端镜像的 8 步蒸馏、Spark 与量化设置，底模优先使用均衡版 Hybrid INT8。",
@@ -238,7 +356,7 @@ function align32(value: number) {
   return Math.max(32, Math.round(value / 32) * 32);
 }
 
-function sizeArgument(resolution: unknown, ratio: unknown) {
+export function sizeArgument(resolution: unknown, ratio: unknown) {
   const text = typeof resolution === "string" ? resolution.trim() : "768p";
   if (/^(\d+)x(\d+)$/i.test(text)) {
     const match = /^(\d+)x(\d+)$/i.exec(text)!;
@@ -267,13 +385,13 @@ function sizeArgument(resolution: unknown, ratio: unknown) {
   return widthRatio >= heightRatio ? `${longSide}x${shortSide}` : `${shortSide}x${longSide}`;
 }
 
-function roundUpFrames(seconds: number) {
+export function roundUpFrames(seconds: number) {
   const frames = Math.max(1, Math.round(seconds * defaultFps));
   if (frames <= 5) return 5;
   return 17 * Math.ceil((frames - 5) / 17) + 5;
 }
 
-function classifyFailure(output: string, exitCode: number) {
+export function classifyFailure(output: string, exitCode: number) {
   const lowered = output.toLowerCase();
   if (lowered.includes("unknown option") || lowered.includes("usage: tela")) return "Tela 参数不被当前版本接受，请核对 Tela 版本与 preset 参数";
   if (lowered.includes("alloc_host") || lowered.includes("virtualalloc") || lowered.includes("avail_commit")) return `Tela 主机内存不足，无法分配权重流式缓存。请释放内存或提高系统虚拟内存。${output.trim().slice(-500)}`;
@@ -283,7 +401,7 @@ function classifyFailure(output: string, exitCode: number) {
   return `Tela 渲染失败（退出码 ${exitCode}）：${output.trim().slice(-1200)}`;
 }
 
-async function terminateProcess(processHandle: Bun.Subprocess<"ignore", "pipe", "pipe">) {
+export async function terminateProcess(processHandle: Bun.Subprocess<"ignore", "pipe", "pipe">) {
   if (processHandle.exitCode !== null) return;
   if (process.platform === "win32") {
     await Bun.spawn(["taskkill", "/F", "/T", "/PID", String(processHandle.pid)], { stdout: "ignore", stderr: "ignore" }).exited.catch(() => undefined);

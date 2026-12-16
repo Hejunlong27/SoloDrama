@@ -73,9 +73,12 @@ export default {
     { type: "input", field: "vramBudget", title: "显存预算（如 7.5gb 或 22gb）", value: "" },
     { type: "input", field: "checkpoint", title: "底模文件名（留空优先均衡版 Hybrid INT8）", value: "" },
     { type: "input", field: "lora", title: "8 步 Turbo LoRA 文件名（留空自动检测）", value: "" },
+    { type: "input", field: "checkpoint4Step", title: "4 步底模文件名（留空复用当前 8 步 Hybrid INT8 底模）", value: "" },
+    { type: "input", field: "lora4Step", title: "4 步 Turbo LoRA 文件名（留空自动检测，缺失时禁用 4 步档）", value: "" },
     { type: "input", field: "textQuant", title: "文本编码器量化（留空使用 TELA_QUANT_TEXT 或 auto）", value: "" },
     { type: "input", field: "preset", title: "排障用外部 preset（优先 SOLODRAMA_TELA_PRESET，留空自动按均衡底模生成）", value: "" },
     { type: "inputNumber", field: "timeoutSeconds", title: "单次渲染超时秒数", value: 1200, props: { min: 30, max: 7200, step: 30 } },
+    { type: "inputNumber", field: "serveStartupTimeoutSeconds", title: "Tela 常驻服务启动超时秒数", value: 240, props: { min: 30, max: 1800, step: 30 } },
   ],
   models: [{
     id: "minimaxH3Balanced",

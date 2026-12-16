@@ -33,6 +33,8 @@ export type ProductionGenerationInput = {
   voice?: string;
   speed?: number;
   language?: string;
+  emotion?: string;
+  instructions?: string;
   format?: string;
   continueFromPreviousShot?: boolean;
 };
@@ -320,6 +322,8 @@ function generationRequest(document: ProductionDocument, input: ProductionGenera
       ...(input.workflowId ? { workflowId: input.workflowId } : {}),
       ...(input.workflowVersion ? { workflowVersion: input.workflowVersion } : {}),
       ...(input.instanceId ? { instanceId: input.instanceId } : {}),
+      ...(input.emotion ? { emotion: input.emotion } : {}),
+      ...(input.instructions ? { instructions: input.instructions } : {}),
       productionTarget: { type: input.targetType, id: input.targetId },
     },
   };
@@ -369,9 +373,21 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
   const continuation = input.targetType === "shot" && input.mediaType === "video" && input.continueFromPreviousShot
     ? await extractPreviousTailFrame(root, document, input.targetId) : undefined;
   const project = await readProductionProjectContext(root, document);
-  const basePrompt = promptFor(document, input);
+  const voiceDesignCharacter = input.targetType === "voiceDesign"
+    ? document.characters.find(item => item.id === input.targetId) : undefined;
+  const voiceDesignInstructions = input.targetType === "voiceDesign"
+    ? [voiceDesignCharacter?.voice.designPrompt, voiceDesignCharacter?.visualDescription, voiceDesignCharacter?.personality, input.instructions, input.emotion].filter(Boolean).join("\n")
+    : "";
+  const effectiveInput = input.targetType === "voiceDesign"
+    ? {
+        ...input,
+        ...(!input.prompt?.trim() && voiceDesignCharacter?.voice.previewText?.trim() ? { prompt: voiceDesignCharacter.voice.previewText.trim() } : {}),
+        ...(voiceDesignInstructions ? { instructions: voiceDesignInstructions } : {}),
+      }
+    : input;
+  const basePrompt = promptFor(document, effectiveInput);
   const prompt = input.mediaType === "audio" ? basePrompt : applyProjectStyle(basePrompt, project.stylePrompt);
-  let { request, referenceAssetIds } = generationRequest(document, input, prompt);
+  let { request, referenceAssetIds } = generationRequest(document, effectiveInput, prompt);
   if (continuation) {
     const image = { path: continuation.asset.path, mimeType: continuation.asset.mimeType };
     request = { ...request, images: [...(request.images ?? []), image], firstFrame: image };

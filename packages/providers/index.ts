@@ -12,6 +12,7 @@ import solodramaRunningHub from "./src/media/solodramaRunningHub";
 import solodramaRunningHubClosed from "./src/media/solodramaRunningHubClosed";
 import solodramaRest from "./src/media/solodramaRest";
 import solodramaTts from "./src/media/solodramaTts";
+import solodramaQwen3Tts from "./src/media/solodramaQwen3Tts";
 
 export type Provider = ProviderDefinition;
 export type ProviderPrice = NonNullable<Awaited<ReturnType<NonNullable<Provider["getPrice"]>>>>;
@@ -29,4 +30,4 @@ export { annotateProviderError, classifyProviderError, isProviderErrorCode, prov
 export type { FfmpegFactory, FfmpegCommand } from "@solodrama/ffmpeg/types";
 
 export const languageProviders = [opencodeGo, commandCode, deepSeek] as const;
-export const mediaProviders = [solodramaComfy, solodramaComfyCloud, solodramaComfyHub, solodramaTela, solodramaRunningHub, solodramaRunningHubClosed, compshare, solodramaTts, solodramaRest] as const;
+export const mediaProviders = [solodramaComfy, solodramaComfyCloud, solodramaComfyHub, solodramaTela, solodramaRunningHub, solodramaRunningHubClosed, compshare, solodramaTts, solodramaQwen3Tts, solodramaRest] as const;

@@ -20,7 +20,7 @@ export const batchConfigSchema = z.strictObject({
   sourceDirectory: relativePath.optional(),
   language: languageSchema.describe("en 为英语，es 为拉美西语，zh 为中文"),
   dramaCount: z.number().int().min(1).max(100).default(1),
-  episodesPerDrama: z.number().int().min(1).max(100).default(10),
+  episodesPerDrama: z.number().int().min(1).default(10),
   episodeSeconds: z.number().int().min(10).max(600).default(65),
   shotsPerEpisode: z.number().int().min(1).max(200).default(20),
   shotsPerVideoTask: z.number().int().min(1).max(10).default(3),
@@ -34,6 +34,12 @@ export const batchConfigSchema = z.strictObject({
   videoDuration: z.number().positive().max(120).default(10),
   videoRatio: z.string().trim().min(1).max(32).default("9:16"),
   videoResolution: z.string().trim().max(32).optional(),
+  videoExecution: z.enum(["standard", "longVideo"]).default("standard"),
+  longVideoQuality: z.enum(["quality8", "turbo4"]).default("quality8"),
+  audioMode: z.enum(["generate", "tts", "none"]).default("generate"),
+  ttsModel: modelKey.optional(),
+  voiceDesignModel: modelKey.optional(),
+  workbenchBaseUrl: z.string().trim().min(1).max(4096).optional(),
   width: z.number().int().min(240).max(7680).default(1080),
   height: z.number().int().min(240).max(7680).default(1920),
   fps: z.number().int().min(1).max(120).default(30),
@@ -50,6 +56,8 @@ export const dramaCharacterSchema = z.object({
   basePrompt: prompt.describe("角色外貌、年龄、发型、服装和配饰描述；不要写构图、背景、视图数量或排版"),
   negativePrompt: prompt.default(""),
   voiceReferencePath: relativePath.optional().describe("Agent 提供的角色音色参考音频（工作区相对路径）"),
+  voiceDesignPrompt: z.string().max(10000).optional().describe("Qwen3-TTS VoiceDesign 的自然语言音色描述；未提供时回退角色设定"),
+  voiceSampleText: z.string().max(2000).optional().describe("用于设计音色的试听台词；未提供时取该角色首句对白"),
 }).passthrough();
 
 export const dramaLocationSchema = z.strictObject({
@@ -72,6 +80,7 @@ export const dramaShotSchema = z.strictObject({
   prompt: prompt,
   videoPrompt: prompt.optional().describe("由 Agent/v118 编写的该镜头最终视频提示词；流水线只负责提交，不再自行生成"),
   negativePrompt: prompt.default(""),
+  videoTransition: z.enum(["cut", "continue"]).optional(),
   shotSize: z.string().trim().max(80).optional(),
   cameraAngle: z.string().trim().max(80).optional(),
   cameraMovement: z.string().trim().max(80).optional(),
@@ -123,7 +132,7 @@ export const dramaPlanSchema = z.strictObject({
   characters: z.array(dramaCharacterSchema).min(1).max(80),
   locations: z.array(dramaLocationSchema).min(1).max(120),
   props: z.array(dramaPropSchema).max(200).default([]),
-  episodes: z.array(dramaEpisodeSchema).min(1).max(100),
+  episodes: z.array(dramaEpisodeSchema).min(1),
   videoTasks: z.array(dramaVideoTaskSchema).max(500).default([]),
 });
 

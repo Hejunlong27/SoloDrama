@@ -26,6 +26,7 @@ import { currentIdentity } from "@/utils/multiTenant/context";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import * as mediaTasks from "@/utils/media/tasks";
 import * as production from "@/utils/production";
+import * as longVideo from "@/utils/longVideo";
 import { applyProjectStyle, readProductionProjectContext } from "@/utils/production/projectContext";
 
 export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext, workspaceAvailable = true, studioScope?: StudioSkillAccessScope): ToolContext {
@@ -202,6 +203,11 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       mutate: (expectedRevision, action, mutate) => production.mutateProduction(cwd, expectedRevision, action, mutate),
       listCanvasSources: () => production.previewCanvasSources(cwd),
       importCanvasSource: (expectedRevision, sourceId, options) => production.importCanvasSource(cwd, expectedRevision, sourceId, options),
+    } : undefined,
+    longVideo: workspaceAvailable ? {
+      start: input => longVideo.startCanvasLongVideo(cwd, input),
+      status: jobId => longVideo.getCanvasLongVideoStatus(cwd, jobId),
+      cancel: jobId => longVideo.cancelCanvasLongVideo(cwd, jobId),
     } : undefined,
     sdk: {
       defineTool, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition,

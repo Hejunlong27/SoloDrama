@@ -1,5 +1,5 @@
 <template>
-  <section class="scriptWorkspace" v-loading="loading">
+  <section class="scriptWorkspace" v-loading="loading" :data-script-ready="loading ? 'false' : 'true'">
     <header class="scriptWorkspaceHeader">
       <div class="scriptHeading">
         <p class="eyebrow">STORY SCRIPT</p>
@@ -38,7 +38,7 @@ import { IconSparkles } from "@tabler/icons-vue";
 import { episodeScriptPath, type ProductionDocument } from "@solodrama/production";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 
-const props = defineProps<{ directory: string; document: ProductionDocument; saving?: boolean; title?: string }>();
+const props = defineProps<{ directory: string; document: ProductionDocument; saving?: boolean; title?: string; initialEpisodeNumber?: number }>();
 const emit = defineEmits<{ analyze: [payload: { text: string; title: string; episodeNumber: number }]; change: [payload: { episodeId: string; text: string }]; save: [] }>();
 const files = useWorkspaceFiles(() => props.directory);
 const loading = ref(false);
@@ -49,7 +49,11 @@ const dirty = ref(false);
 const episodes = computed(() => [...props.document.episodes].sort((left, right) => left.number - right.number));
 const selectedEpisode = computed(() => episodes.value.find(item => item.id === selectedEpisodeId.value));
 const episodeStateLabel = computed(() => !selectedEpisode.value ? "" : dirty.value ? "有未保存修改" : selectedEpisode.value.confirmed ? "剧本已确认" : "当前为草稿");
-watch(episodes, items => { if (!items.some(item => item.id === selectedEpisodeId.value)) selectedEpisodeId.value = items[0]?.id ?? ""; }, { immediate: true });
+watch([episodes, () => props.initialEpisodeNumber], ([items, episodeNumber]) => {
+  const requested = episodeNumber ? items.find(item => item.number === episodeNumber) : undefined;
+  if (requested) selectedEpisodeId.value = requested.id;
+  else if (!items.some(item => item.id === selectedEpisodeId.value)) selectedEpisodeId.value = items[0]?.id ?? "";
+}, { immediate: true });
 watch([selectedEpisodeId, () => props.document.revision], loadScript, { immediate: true });
 watch(() => props.document.revision, () => { dirty.value = false; });
 async function loadScript() {

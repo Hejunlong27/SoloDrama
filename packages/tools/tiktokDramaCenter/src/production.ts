@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import { fourViewComposition, propReferenceComposition, sceneReferenceComposition, stripLegacyComposition } from "@solodrama/production";
-import type { MediaGenerationRequest, MediaModel, MediaReference, ToolContext } from "@solodrama/tools-scaffold/runtime";
+import type { LongVideoStartInput, MediaGenerationRequest, MediaModel, MediaReference, ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaPlan, DramaJob } from "./types";
 import { burnEpisodeSubtitles, extractVideoFrame, probeMedia, renderCover, renderEpisodeBase, writeEpisodeSrt, type EpisodeClip } from "./render";
+import { generateEpisodeDialogueAudio, longVideoSegmentDurations, mixDialogueIntoVideo, resolveOptionalAudioModel } from "./dialogueAudio";
 import { filterGenerationModels, normalizeWorkflowKey } from "./workflowKeys";
 
 type ModelType = "image" | "video" | "audio";
@@ -14,9 +15,10 @@ export type DramaProgress = {
   characters: Record<string, { sheetPath?: string }>;
   locations: Record<string, string>;
   props: Record<string, string>;
-  episodes: Record<string, { shots: Record<string, string>; videos?: Record<string, string>; basePath?: string; upscaledPath?: string; finalPath?: string; srtPath?: string; postprocessVersion?: number }>;
+  episodes: Record<string, { shots: Record<string, string>; videos?: Record<string, string>; basePath?: string; upscaledPath?: string; finalPath?: string; srtPath?: string; postprocessVersion?: number; longVideoKey?: string }>;
   tasks?: Record<string, { taskId: string }>;
   videoSeed?: number;
+  voiceReferences?: Record<string, string>;
   coverPath?: string;
   coverVersion?: number;
   referenceVersion?: number;
@@ -179,7 +181,7 @@ async function generateVideo(context: ToolContext, config: BatchConfig, model: M
   const last = lastFrame ? await imageReference(context, lastFrame) : undefined;
   const request: MediaGenerationRequest = { providerId: model.providerId, modelId: model.modelId, prompt, outputDirectory,
     ratio: config.videoRatio, duration, ...(config.videoResolution ? { resolution: config.videoResolution } : {}),
-    ...(model.audio === true || model.audio === "optional" ? { generateAudio: true } : {}),
+    ...(model.audio === true || model.audio === "optional" ? { generateAudio: config.audioMode === "generate" } : {}),
     ...(images.length ? { images } : {}), ...(videos.length ? { videos } : {}), ...(audios.length ? { audios } : {}),
     ...(first ? { firstFrame: first } : {}), ...(last ? { lastFrame: last } : {}),
     other: { ...(negativePrompt ? { negativePrompt } : {}), seed, ...(instanceId ? { instanceId } : {}) } };
@@ -556,6 +558,83 @@ function groupVideoInstruction(plan: DramaPlan, episodeNumber: number, group: Sh
   return { prompt, negativePrompt };
 }
 
+function episodeLongVideoInput(plan: DramaPlan, episode: DramaPlan["episodes"][number], orderedShots: DramaPlan["episodes"][number]["shots"], episodeProgress: DramaProgress["episodes"][string], progress: DramaProgress, config: BatchConfig): LongVideoStartInput {
+  const masterReferences: NonNullable<LongVideoStartInput["masterReferences"]> = [];
+  const seen = new Set<string>();
+  const shotMasterPaths = new Map<number, string[]>();
+  const addReference = (shotNumber: number, path: string | undefined, label: string, role: NonNullable<LongVideoStartInput["masterReferences"]>[number]["role"]) => {
+    if (!path) return;
+    if (!seen.has(path)) {
+      seen.add(path);
+      masterReferences.push({ path, label, role });
+    }
+    const paths = shotMasterPaths.get(shotNumber) ?? [];
+    if (!paths.includes(path)) paths.push(path);
+    shotMasterPaths.set(shotNumber, paths);
+  };
+  for (const shot of orderedShots) {
+    if (shot.locationKey && progress.locations[shot.locationKey]) {
+      const location = plan.locations.find(item => item.key === shot.locationKey);
+      addReference(shot.number, progress.locations[shot.locationKey], location?.name ?? shot.locationKey, "location");
+    }
+    for (const key of shot.characterKeys) {
+      const path = progress.characters[key]?.sheetPath;
+      const character = plan.characters.find(item => item.key === key);
+      addReference(shot.number, path, character?.name ?? key, "character");
+    }
+    for (const key of shot.propKeys) {
+      const prop = plan.props.find(item => item.key === key);
+      addReference(shot.number, progress.props[key], prop?.name ?? key, "prop");
+    }
+  }
+  const segments: LongVideoStartInput["segments"] = orderedShots.map(shot => {
+    const storyboard = episodeProgress.shots[String(shot.number)];
+    const referencePaths = uniquePaths(shot.referenceImagePaths).filter(path => path !== storyboard);
+    return {
+      prompt: shot.videoPrompt?.trim() || shot.prompt,
+      durationSeconds: shot.duration,
+      ...(shot.videoTransition === "continue" ? { transition: "continue" as const } : { transition: "cut" as const }),
+      ...(referencePaths.length ? { referencePaths } : {}),
+      masterReferencePaths: shotMasterPaths.get(shot.number) ?? [],
+      ...(storyboard ? { firstFramePath: storyboard } : {}),
+    };
+  });
+  const targetDurationSeconds = orderedShots.reduce((sum, shot) => sum + shot.duration, 0);
+  const aspectRatio = config.videoRatio === "16:9" || config.videoRatio === "1:1" ? config.videoRatio : "9:16";
+  return {
+    title: `${plan.title} 第${episode.number}集`,
+    quality: config.longVideoQuality,
+    resolution: config.videoResolution || "768P",
+    aspectRatio,
+    audioMode: config.audioMode === "generate" ? "generate" : "none",
+    targetDurationSeconds,
+    contextFrames: 22,
+    ...(progress.videoSeed !== undefined ? { seed: progress.videoSeed } : {}),
+    masterPrompt: [
+      plan.stylePrompt,
+      "Keep every character, costume, location, prop, lighting and screen direction consistent across the whole episode. Each segment receives only the master references for the characters, locations and props appearing in that shot. Use per-segment references only for the segment that provides them. Use a clean hard cut and the supplied first frame when a shot starts a new shot; continue from the previous tail only for segments explicitly marked continue.",
+    ].filter(Boolean).join("\n\n"),
+    masterReferences,
+    segments,
+  };
+}
+async function generateEpisodeLongVideo(context: ToolContext, input: LongVideoStartInput, signal?: AbortSignal) {
+  if (!context.longVideo) throw new Error("当前宿主未提供统一长视频能力，无法使用 longVideo 视频生产模式");
+  let job = await context.longVideo.start(input);
+  while (true) {
+    signal?.throwIfAborted();
+    if (job.status === "completed") {
+      if (!job.outputPath) throw new Error("统一长视频任务完成但没有输出文件");
+      return { outputPath: job.outputPath, job };
+    }
+    if (job.status === "failed" || job.status === "cancelled") {
+      throw new Error(job.error || (job.status === "cancelled" ? "统一长视频任务已取消" : "统一长视频任务失败"));
+    }
+    await Bun.sleep(3000);
+    signal?.throwIfAborted();
+    job = await context.longVideo.status(job.id);
+  }
+}
 export async function generateDramaMedia(context: ToolContext, job: DramaJob, plan: DramaPlan, config: BatchConfig, onStage: (stage: DramaJob["status"]) => Promise<void>, signal?: AbortSignal, onEpisodeComplete?: () => Promise<void>) {
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const textToImage = await resolveMediaModel(context, config.textToImageModel, "image");
@@ -636,6 +715,22 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
   const assetFailures = await mapConcurrent(assetTasks, config.concurrency, task => task.run(), signal);
   if (assetFailures.length) throw concurrentFailure("资产生成", assetFailures.map(item => ({ ...item, label: assetTasks[item.index]?.label })));
 
+  const ttsModel = config.audioMode === "tts" ? await resolveOptionalAudioModel(context, config.ttsModel, "TTS 配音模型") : undefined;
+  let voiceDesignModel = config.audioMode === "tts" && config.voiceDesignModel
+    ? await resolveOptionalAudioModel(context, config.voiceDesignModel, "Qwen3-TTS 音色设计模型") : undefined;
+  if (config.audioMode === "tts" && !voiceDesignModel && context.media) {
+    const audioModels = (await context.media.listModels()).filter(item => item.type === "audio");
+    voiceDesignModel = audioModels.find(item => item.providerId === "solodramaQwen3Tts" || /qwen3|voice.?design/i.test(`${item.modelId} ${item.label}`));
+  }
+  const applyDialogueAudio = async (episodeToken: string, episode: DramaPlan["episodes"][number], orderedShots: DramaPlan["episodes"][number]["shots"], episodeDir: string, baseVideoPath: string, segmentDurations?: number[]) => {
+    if (config.audioMode !== "tts" || !ttsModel) return baseVideoPath;
+    const clips = await generateEpisodeDialogueAudio(context, plan, {
+      episode, orderedShots, episodeToken, config, ttsModel, voiceDesignModel, progress,
+      saveProgress: () => saveProgress(context, job.directory, progress), segmentDurations, signal,
+    });
+    if (!clips.length) return baseVideoPath;
+    return mixDialogueIntoVideo(context, baseVideoPath, clips, pathJoin(episodeDir, `Episode${episodeToken}.tts.mp4`), signal);
+  };
   const episodeFailures: ConcurrentFailure[] = [];
   for (const episode of plan.episodes) {
     signal?.throwIfAborted();
@@ -651,39 +746,56 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
       const shotGroups: ShotGroup[] = authoredEpisodeGroups(plan, episode.number, orderedShots)
         ?? existingEpisodeGroups(plan, orderedShots, progress, episodeProgress, config.shotsPerVideoTask, durationLimits);
       const groupPaths = new Map<string, string>();
-      const groupFailures = await mapConcurrent(shotGroups, config.concurrency, async group => {
-        const existing = episodeProgress.videos?.[group.key];
-        if (existing && await exists(context, existing)) { groupPaths.set(group.key, existing); return; }
-        const references = videoGroupReferencePaths(plan, episode.number, group, progress, referenceLimits);
-        const instruction = groupVideoInstruction(plan, episode.number, group);
-        const rangeLabel = group.key.replace("-", "To");
-        await writeText(context, pathJoin(job.directory, `06-提示词/视频/Episode${String(episode.number).padStart(2, "0")}/Group${rangeLabel.padStart(7, "0")}.txt`), instruction.prompt);
-        const totalDuration = groupDuration(group.shots);
-        const generated = await generateVideo(context, config, video, instruction.prompt, instruction.negativePrompt,
-          undefined, undefined, references.images,
-          pathJoin(job.directory, `07-成片/${String(episode.number).padStart(2, "0")}/shots`), totalDuration, videoSeed, signal, nextInstance(), mediaTask(`episodes:${episode.number}:groups:${group.key}:video:groupv${videoGroupVersion}`),
-          references.videos, references.audios);
-        episodeProgress.videos ??= {};
-        episodeProgress.videos[group.key] = generated;
-        groupPaths.set(group.key, generated);
-        await saveProgress(context, job.directory, progress);
-      }, signal);
-      if (groupFailures.length) {
-        episodeFailures.push(...groupFailures.map(item => ({
-          ...item,
-          label: `第${episode.number}集 ${shotGroups[item.index]?.key ?? `视频组${item.index + 1}`}`,
-        })));
-        continue;
-      }
-      await onStage("assembling");
       const episodeToken = String(episode.number).padStart(2, "0");
       const episodeDir = pathJoin(job.directory, "07-成片", episodeToken);
+      const useLongVideo = config.videoExecution === "longVideo";
+      if (useLongVideo) {
+        const input = episodeLongVideoInput(plan, episode, orderedShots, episodeProgress, progress, config);
+        const longVideoKey = createHash("sha256").update(JSON.stringify(input)).digest("hex").slice(0, 32);
+        if (episodeProgress.longVideoKey !== longVideoKey || !episodeProgress.basePath || !await exists(context, episodeProgress.basePath)) {
+          const generated = await generateEpisodeLongVideo(context, input, signal);
+          episodeProgress.basePath = await applyDialogueAudio(episodeToken, episode, orderedShots, episodeDir, generated.outputPath, longVideoSegmentDurations(generated.job));
+          episodeProgress.longVideoKey = longVideoKey;
+          delete episodeProgress.videos;
+          delete episodeProgress.upscaledPath;
+          delete episodeProgress.finalPath;
+          delete episodeProgress.postprocessVersion;
+          await saveProgress(context, job.directory, progress);
+        }
+      } else {
+        const groupFailures = await mapConcurrent(shotGroups, config.concurrency, async group => {
+          const existing = episodeProgress.videos?.[group.key];
+          if (existing && await exists(context, existing)) { groupPaths.set(group.key, existing); return; }
+          const references = videoGroupReferencePaths(plan, episode.number, group, progress, referenceLimits);
+          const instruction = groupVideoInstruction(plan, episode.number, group);
+          const rangeLabel = group.key.replace("-", "To");
+          await writeText(context, pathJoin(job.directory, `06-提示词/视频/Episode${String(episode.number).padStart(2, "0")}/Group${rangeLabel.padStart(7, "0")}.txt`), instruction.prompt);
+          const totalDuration = groupDuration(group.shots);
+          const generated = await generateVideo(context, config, video, instruction.prompt, instruction.negativePrompt,
+            undefined, undefined, references.images,
+            pathJoin(job.directory, `07-成片/${String(episode.number).padStart(2, "0")}/shots`), totalDuration, videoSeed, signal, nextInstance(), mediaTask(`episodes:${episode.number}:groups:${group.key}:video:groupv${videoGroupVersion}`),
+            references.videos, references.audios);
+          episodeProgress.videos ??= {};
+          episodeProgress.videos[group.key] = generated;
+          groupPaths.set(group.key, generated);
+          await saveProgress(context, job.directory, progress);
+        }, signal);
+        if (groupFailures.length) {
+          episodeFailures.push(...groupFailures.map(item => ({
+            ...item,
+            label: `第${episode.number}集 ${shotGroups[item.index]?.key ?? `视频组${item.index + 1}`}`,
+          })));
+          continue;
+        }
+      }
+      await onStage("assembling");
       const basePath = pathJoin(episodeDir, `Episode${episodeToken}.base.mp4`);
       const upscaledPath = pathJoin(episodeDir, `Episode${episodeToken}.rtx1080.mp4`);
       const finalPath = pathJoin(episodeDir, `Episode${episodeToken}.mp4`);
       const srtPath = pathJoin(episodeDir, `Episode${episodeToken}.srt`);
       const stalePostprocess = episodeProgress.postprocessVersion !== postprocessVersion;
-      if (stalePostprocess || !episodeProgress.basePath || !await exists(context, basePath)) {
+      const currentBasePath = episodeProgress.basePath ?? basePath;
+      if (!useLongVideo && (stalePostprocess || !episodeProgress.basePath || !await exists(context, currentBasePath))) {
         await context.files.remove(await context.resolvePath(basePath, true)).catch(() => {});
         const clips: EpisodeClip[] = shotGroups.map(group => {
           const path = groupPaths.get(group.key);
@@ -691,7 +803,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
           return { path, shotNumbers: group.shots.map(shot => shot.number) };
         });
         await renderEpisodeBase(context, config, episode, clips, basePath, signal);
-        episodeProgress.basePath = basePath;
+        episodeProgress.basePath = await applyDialogueAudio(episodeToken, episode, orderedShots, episodeDir, basePath);
         delete episodeProgress.upscaledPath;
         delete episodeProgress.finalPath;
         delete episodeProgress.postprocessVersion;

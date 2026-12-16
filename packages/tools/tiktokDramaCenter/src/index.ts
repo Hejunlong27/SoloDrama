@@ -10,13 +10,14 @@ import { dramaPlanSchema, dramaEpisodeSchema, batchConfigSchema, videoModeSchema
 import { clearDramaTask, ensureDramaStructure, generateDramaMedia, loadProgress, resetDramaAssets, resetDramaMediaProgress, resolveMediaModel } from "./production";
 import { syncDramaToWorkbench } from "./workbenchSync";
 import { archiveDramaRelease, packageDramaRelease, writeDramaDocuments } from "./release";
+import type { BrowserExecutionContext } from "./workbenchCapture";
 import { recordDramaCompletion } from "./ledger";
 import { filterGenerationModels, normalizeWorkflowKey } from "./workflowKeys";
 
 const configSchema = z.strictObject({
   defaultOutputDirectory: z.string().trim().min(1).max(4096).default("shortDramaPipeline"),
   defaultDramaCount: z.number().int().min(1).max(100).default(1),
-  defaultEpisodesPerDrama: z.number().int().min(1).max(100).default(10),
+  defaultEpisodesPerDrama: z.number().int().min(1).default(10),
   defaultEpisodeSeconds: z.number().int().min(10).max(600).default(65),
   defaultShotsPerEpisode: z.number().int().min(1).max(200).default(24),
   defaultShotsPerVideoTask: z.number().int().min(1).max(10).default(3),
@@ -25,6 +26,12 @@ const configSchema = z.strictObject({
   defaultHeight: z.number().int().min(240).max(7680).default(1920),
   defaultFps: z.number().int().min(1).max(120).default(30),
   defaultVideoDuration: z.number().positive().max(120).default(10),
+  defaultVideoExecution: z.enum(["standard", "longVideo"]).default("standard"),
+  defaultLongVideoQuality: z.enum(["quality8", "turbo4"]).default("quality8"),
+  defaultAudioMode: z.enum(["generate", "tts", "none"]).default("generate"),
+  defaultTtsModel: z.string().trim().max(512).optional(),
+  defaultVoiceDesignModel: z.string().trim().max(512).optional(),
+  defaultWorkbenchBaseUrl: z.string().trim().max(4096).optional(),
   defaultStyleKeyEn: z.string().trim().max(128).default("american-street-action-cartoon"),
   defaultStyleKeyEs: z.string().trim().max(128).default("latin-american-magic-realism"),
   defaultStyleKeyZh: z.string().trim().max(128).default("3d-semi-realistic-guoman"),
@@ -40,7 +47,7 @@ const startSchema = z.strictObject({
   styleKey: z.string().trim().max(128).optional(),
   stylePrompt: z.string().max(10000).optional(),
   dramaCount: z.number().int().min(1).max(100).optional(),
-  episodesPerDrama: z.number().int().min(1).max(100).optional(),
+  episodesPerDrama: z.number().int().min(1).optional(),
   episodeSeconds: z.number().int().min(10).max(600).optional(),
   shotsPerEpisode: z.number().int().min(1).max(200).optional(),
   shotsPerVideoTask: z.number().int().min(1).max(10).optional(),
@@ -50,6 +57,12 @@ const startSchema = z.strictObject({
   videoModel: z.string().trim().min(1).max(512).optional(),
   videoMode: videoModeSchema.optional(),
   videoResolution: z.string().trim().max(32).optional(),
+  videoExecution: z.enum(["standard", "longVideo"]).optional(),
+  longVideoQuality: z.enum(["quality8", "turbo4"]).optional(),
+  audioMode: z.enum(["generate", "tts", "none"]).optional(),
+  ttsModel: z.string().trim().min(1).max(512).optional(),
+  voiceDesignModel: z.string().trim().min(1).max(512).optional(),
+  workbenchBaseUrl: z.string().trim().min(1).max(4096).optional(),
   videoDuration: z.number().positive().max(60).optional(),
   fps: z.number().int().min(1).max(120).optional(),
   concurrency: z.number().int().min(1).max(32).optional(),
@@ -67,7 +80,7 @@ const runSchema = z.strictObject({ dramaIndex: z.number().int().positive().optio
 const syncWorkbenchSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional() });
 const getPlanSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional() });
 const getEpisodesSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional(), from: z.number().int().positive(), to: z.number().int().positive() }).refine(value => value.to >= value.from, "结束集数不能小于开始集数");
-const saveEpisodesSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional(), episodes: z.array(dramaEpisodeSchema).min(1).max(10) });
+const saveEpisodesSchema = z.strictObject({ dramaIndex: z.number().int().positive().optional(), episodes: z.array(dramaEpisodeSchema).min(1) });
 const splitShotsSchema = z.strictObject({
   dramaIndex: z.number().int().positive().optional(),
   targetSeconds: z.number().min(0.5).max(60).optional(),
@@ -83,7 +96,7 @@ const modelsSchema = z.strictObject({
   videoMode: videoModeSchema.optional(),
   videoResolution: z.string().trim().max(32).optional(),
 }).refine(value => !!(value.textToImageModel || value.imageEditModel || value.videoModel || value.videoMode || value.videoResolution), "至少指定一条工作流、视频模式或分辨率");
-const resetMediaSchema = z.strictObject({ episodeNumbers: z.array(z.number().int().positive()).min(1).max(100) });
+const resetMediaSchema = z.strictObject({ episodeNumbers: z.array(z.number().int().positive()).min(1) });
 const videoGroupingSchema = z.strictObject({ shotsPerVideoTask: z.number().int().min(1).max(10).default(3) });
 const emptySchema = z.strictObject({});
 
@@ -121,7 +134,7 @@ async function ensureBatchStyle(context: ToolContext, state: BatchState) {
 async function modelListText(context: ToolContext) {
   if (!context.media) return "当前宿主没有媒体模型，无法选择工作流。";
   const models = filterGenerationModels(await context.media.listModels());
-  return models.filter(item => item.type === "image" || item.type === "video")
+  return models.filter(item => item.type === "image" || item.type === "video" || item.type === "audio")
     .filter(item => `${item.providerId}::${item.modelId}` !== defaultWorkflowKeys.rtxVsrModel)
     .slice(0, 40).map(item => `${item.type}｜${item.providerLabel} / ${item.label}｜${item.providerId}::${item.modelId}`).join("\n").slice(0, 3200);
 }
@@ -158,6 +171,9 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
         { field: "outputDirectory", title: "输出目录（工作区相对路径）", type: "input", placeholder: defaults.defaultOutputDirectory },
         { field: "videoDuration", title: "单段视频秒数", type: "inputNumber", placeholder: String(defaults.defaultVideoDuration) },
         { field: "videoResolution", title: "视频分辨率（留空按模型默认，Tela 默认 768P）", type: "input" },
+        { field: "videoExecution", title: "视频生产模式", type: "radio", options: ["standard", "longVideo"] },
+        { field: "longVideoQuality", title: "长视频生成档位", type: "radio", options: ["quality8", "turbo4"] },
+        { field: "audioMode", title: "音频生产方式", type: "radio", options: ["generate", "tts", "none"] },
         { field: "shotsPerVideoTask", title: "每个视频任务目标镜头数（可随模型时长能力自动分组）", type: "inputNumber", placeholder: String(defaults.defaultShotsPerVideoTask) },
         { field: "concurrency", title: "并行任务数", type: "inputNumber", placeholder: String(defaults.defaultConcurrency) },
         { field: "signedRightsPath", title: "已盖章权利声明路径（可留空）", type: "input" },
@@ -202,6 +218,12 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
   };
   const outputDirectory = String(request.outputDirectory ?? values.outputDirectory ?? defaults.defaultOutputDirectory).trim();
   const videoResolution = String(request.videoResolution ?? (typeof values.videoResolution === "string" ? values.videoResolution : "")).trim();
+  const videoExecution = request.videoExecution ?? (values.videoExecution === "longVideo" ? "longVideo" : defaults.defaultVideoExecution);
+  const longVideoQuality = request.longVideoQuality ?? (values.longVideoQuality === "turbo4" ? "turbo4" : defaults.defaultLongVideoQuality);
+  const audioMode = request.audioMode ?? (values.audioMode === "tts" || values.audioMode === "none" ? values.audioMode : defaults.defaultAudioMode);
+  const ttsModel = request.ttsModel ?? (typeof values.ttsModel === "string" && values.ttsModel.trim() ? values.ttsModel.trim() : defaults.defaultTtsModel);
+  const voiceDesignModel = request.voiceDesignModel ?? (typeof values.voiceDesignModel === "string" && values.voiceDesignModel.trim() ? values.voiceDesignModel.trim() : defaults.defaultVoiceDesignModel);
+  const workbenchBaseUrl = request.workbenchBaseUrl ?? (typeof values.workbenchBaseUrl === "string" && values.workbenchBaseUrl.trim() ? values.workbenchBaseUrl.trim() : defaults.defaultWorkbenchBaseUrl) ?? `http://127.0.0.1:${process.env.SOLODRAMA_SERVER_PORT || 3000}`;
   return batchConfigSchema.parse({
     themeId: theme?.id ?? "scriptAdaptation",
     creativeSkill: "v118workflow",
@@ -223,6 +245,12 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
     videoModel,
     videoMode,
     ...(videoResolution ? { videoResolution } : {}),
+    videoExecution,
+    longVideoQuality,
+    audioMode,
+    ...(ttsModel ? { ttsModel } : {}),
+    ...(voiceDesignModel ? { voiceDesignModel } : {}),
+    workbenchBaseUrl,
     videoDuration: request.videoDuration ?? toNumber(values.videoDuration, defaults.defaultVideoDuration),
     videoRatio: "9:16",
     width: defaults.defaultWidth,
@@ -528,12 +556,12 @@ const plugin: ToolPlugin = {
     }, {
       name: "listTikTokDramaModels",
       label: "列出可用媒体工作流",
-      description: "列出 SoloDrama 当前可用的图片和视频模型，返回 providerId::modelId，供启动流水线时选择文生图、图像编辑和视频工作流（ComfyUI 或 Tela）。",
+      description: "列出 SoloDrama 当前可用的图片、视频和音频模型，返回 providerId::modelId，供启动流水线时选择文生图、图像编辑、视频工作流及音色设计/配音模型。",
       parameters: z.toJSONSchema(emptySchema, { io: "input", target: "draft-07" }),
       async execute() {
         if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
         const models = filterGenerationModels(await context.media.listModels());
-        const result = models.filter(item => item.type === "image" || item.type === "video").map(item => { const key = `${item.providerId}::${item.modelId}`; return { type: item.type, providerId: item.providerId, providerLabel: item.providerLabel, modelId: item.modelId, label: item.label, category: item.category, key, isDefault: Object.values(defaultWorkflowKeys).includes(key as never), ratio: item.imageRatios ?? [], durations: item.durationResolutionMap ?? [] }; });
+        const result = models.filter(item => item.type === "image" || item.type === "video" || item.type === "audio").map(item => { const key = `${item.providerId}::${item.modelId}`; return { type: item.type, providerId: item.providerId, providerLabel: item.providerLabel, modelId: item.modelId, label: item.label, category: item.category, key, isDefault: Object.values(defaultWorkflowKeys).includes(key as never), ratio: item.imageRatios ?? [], durations: item.durationResolutionMap ?? [] }; });
         return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: { models: result } };
       },
     }, {
@@ -576,9 +604,9 @@ const plugin: ToolPlugin = {
       label: "读取题材 Skill（旧版兼容）",
       description: "旧版题材 Skill 兼容入口，新批次禁止调用。新流程必须先接收用户剧本并调用 getShortDramaCreationSkill 读取 v118workflow；只有用户明确要求使用旧版内置题材 Skill 或恢复旧批次时才调用本工具。",
       promptSnippet: "旧版兼容入口，默认禁止调用。新创作流程只使用 getShortDramaCreationSkill 的 v118workflow。",
-      parameters: z.toJSONSchema(z.strictObject({ themeId: z.string().trim().min(1).max(128), language: languageSchema, styleKey: z.string().trim().max(128).optional(), stylePrompt: z.string().max(10000).optional(), episodesPerDrama: z.number().int().min(1).max(100).default(defaults.defaultEpisodesPerDrama), episodeSeconds: z.number().int().min(10).max(600).default(defaults.defaultEpisodeSeconds) }), { io: "input", target: "draft-07" }),
+      parameters: z.toJSONSchema(z.strictObject({ themeId: z.string().trim().min(1).max(128), language: languageSchema, styleKey: z.string().trim().max(128).optional(), stylePrompt: z.string().max(10000).optional(), episodesPerDrama: z.number().int().min(1).default(defaults.defaultEpisodesPerDrama), episodeSeconds: z.number().int().min(10).max(600).default(defaults.defaultEpisodeSeconds) }), { io: "input", target: "draft-07" }),
       async execute(_id, params) {
-        const request = z.strictObject({ themeId: z.string().trim().min(1).max(128), language: languageSchema, styleKey: z.string().trim().max(128).optional(), stylePrompt: z.string().max(10000).optional(), episodesPerDrama: z.number().int().min(1).max(100).default(defaults.defaultEpisodesPerDrama), episodeSeconds: z.number().int().min(10).max(600).default(defaults.defaultEpisodeSeconds) }).parse(params);
+        const request = z.strictObject({ themeId: z.string().trim().min(1).max(128), language: languageSchema, styleKey: z.string().trim().max(128).optional(), stylePrompt: z.string().max(10000).optional(), episodesPerDrama: z.number().int().min(1).default(defaults.defaultEpisodesPerDrama), episodeSeconds: z.number().int().min(10).max(600).default(defaults.defaultEpisodeSeconds) }).parse(params);
         const theme = resolveTheme(request.themeId);
         if (!theme) throw new Error(`无法识别题材：${request.themeId}`);
         const state = await loadBatchState(context).catch(() => undefined);
@@ -788,7 +816,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
     promptSnippet: "仅执行已由 Agent/v118 保存的计划。nextAction=recover 时立即用返回的 dramaIndex 再次调用本工具，不等待用户确认；nextAction 为 blocked 或 done 时才停止。",
     parameters: z.toJSONSchema(runSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
-    async execute(_id, params, signal) {
+    async execute(_id, params, signal, _onUpdate, executionContext) {
       const request = runSchema.parse(params);
       let state = await requireBatchState(context);
       state = await ensureBatchStyle(context, state);
@@ -837,7 +865,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
           await syncDramaToWorkbench(context, job, plan, state.config, await loadProgress(context, job.directory));
         });
         stage = "package-release";
-        const release = await packageDramaRelease(context, job.directory, plan, state.config, result.progress, activeSignal);
+        const release = await packageDramaRelease(context, job.directory, plan, state.config, result.progress, activeSignal, executionContext as BrowserExecutionContext);
         stage = "archive-release";
         const archive = await archiveDramaRelease(context, job.directory, archiveFolderName(job.index, plan.title, state), activeSignal);
         await recordDramaCompletion(context, state, job, plan, state.config, archive);

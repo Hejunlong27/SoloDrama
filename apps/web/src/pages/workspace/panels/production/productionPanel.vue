@@ -1,5 +1,5 @@
 <template>
-  <section class="productionPage" :class="{ standalone: props.standalone }">
+  <section class="productionPage" :class="{ standalone: props.standalone }" :data-capture-ready="captureReady ? 'true' : 'false'" :data-capture-section="activeTab === 'assets' ? `assets:${assetKind}` : activeTab">
     <header class="productionHeader">
       <div class="projectIdentity">
         <el-button class="projectBack" text circle :icon="IconArrowLeft" aria-label="返回项目" title="返回项目" @click="goHome" />
@@ -148,6 +148,7 @@
               :document="document"
               :saving="saving"
               :title="studioKind === 'comic' ? '漫画剧本' : '故事剧本'"
+              :initialEpisodeNumber="captureSelection?.episodeNumber"
               @analyze="openScriptAnalysis"
               @change="applyEpisodeScript"
               @save="save()" />
@@ -313,7 +314,7 @@
     <voiceDesignDialog v-if="document" v-model="voiceDesignerVisible" :directory="directory" :document="document" :characterId="voiceDesignerCharacterId" :audioModels="audioModels" @dirty="markDirty" @generate="generateVoiceDesign" />
   </section>
 </template><script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, toRaw, watch } from "vue";
+import { computed, nextTick, onMounted, onScopeDispose, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconArrowLeft, IconCheck, IconCpu, IconDots, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconReceipt, IconRefresh, IconSparkles, IconVector } from "@tabler/icons-vue";
@@ -368,11 +369,13 @@ const props = defineProps<{
   syncToCanvas?: (document: ProductionDocument) => Promise<{ created: number; remaining: number; groups: number }>;
   standalone?: boolean;
   initialSection?: string;
+  captureSelection?: { episodeNumber?: number; shotNumber?: number; entityName?: string };
 }>();
 const emit = defineEmits<{ openCanvas: []; sectionChange: [section: string] }>();
 const router = useRouter();
 const activeTab = ref(props.standalone ? "script" : "overview");
 const assetKind = ref<AssetKind>("character");
+const captureReady = ref(false);
 const studioKind = computed<"shortDrama" | "comic">(() => projectSettings.value?.studioKind === "comic" ? "comic" : "shortDrama");
 const studioTitle = computed(() => studioKind.value === "comic" ? "漫画工作室" : "短剧工作室");
 const shortDramaMode = computed(() => projectSettings.value?.shortDrama?.creationMode ?? "scriptCreation");
@@ -628,6 +631,22 @@ function handleMoreCommand(command: string) {
   else if (command === "overview" || command === "canvas" || command === "cost" || command === "review") activeTab.value = command;
   else if (command === "refresh") void load();
 }
+function applyCaptureSelection(selection?: { episodeNumber?: number; shotNumber?: number; entityName?: string }) {
+  if (!selection || !document.value) return;
+  if (selection.entityName) {
+    const name = selection.entityName.trim().toLowerCase();
+    const collection = assetKind.value === "location" ? document.value.locations : assetKind.value === "prop" ? document.value.props : document.value.characters;
+    const entity = collection.find(item => item.name.trim().toLowerCase() === name);
+    if (entity) designerId.value = entity.id;
+  }
+  if (selection.shotNumber) {
+    const episode = selection.episodeNumber ? document.value.episodes.find(item => item.number === selection.episodeNumber) : undefined;
+    const scopedShots = episode ? episode.scenes.slice().sort((left, right) => left.number - right.number).flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number)) : allShots.value.map(item => item.shot);
+    const shot = scopedShots.find(item => item.number === selection.shotNumber) ?? allShots.value.find(item => item.shot.number === selection.shotNumber)?.shot;
+    if (shot) selectedShotId.value = shot.id;
+  }
+}
+
 function applySection(section?: string) {
   if (!section) return;
   if (section === "assets" || section === "characters" || section === "character") {
@@ -921,6 +940,7 @@ watch(() => generationForm.value.mediaType, () => {
 async function load() {
   if (!props.directory) return;
   loading.value = true;
+  captureReady.value = false;
   error.value = "";
   try {
     const workspaceFiles = useWorkspaceFiles(props.directory);
@@ -942,6 +962,9 @@ async function load() {
     generationForm.value.modelKey ||= defaultModelKey(generationForm.value.mediaType) || (generationMediaModels.value[0] ? mediaModelKey(generationMediaModels.value[0]) : "");
     if (!shotRows.value.some(item => item.shot.id === selectedShotId.value)) selectedShotId.value = shotRows.value[0]?.shot.id ?? "";
     selectedEntityId.value = entityItems.value.some(item => item.id === selectedEntityId.value) ? selectedEntityId.value : entityItems.value[0]?.id ?? "";
+    applyCaptureSelection(props.captureSelection);
+    await nextTick();
+    captureReady.value = true;
     exportPath.value = `outputs/SoloDrama-${new Date().toISOString().slice(0, 10)}.${production.output.format}`;
     dirty.value = false;
     await loadCanvasSources();
@@ -1541,7 +1564,13 @@ onMounted(() => {
   void loadDreaminaStatus();
 });
 watch(() => props.directory, load);
-watch(() => props.initialSection, applySection, { immediate: true });
+watch([() => props.initialSection, () => props.captureSelection], async ([section, selection]) => {
+  captureReady.value = false;
+  applySection(section);
+  applyCaptureSelection(selection);
+  await nextTick();
+  captureReady.value = true;
+}, { immediate: true, deep: true });
 watch([activeTab, assetKind], ([tab, kind]) => {
   const section = tab === "assets" ? (kind === "prop" ? "props" : kind === "location" ? "locations" : "characters") : tab;
   emit("sectionChange", section);

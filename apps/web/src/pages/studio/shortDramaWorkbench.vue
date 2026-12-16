@@ -17,6 +17,7 @@
         :directory="directory"
         :standalone="true"
         :initialSection="initialSection"
+        :captureSelection="captureSelection"
         :openAgent="openAgent"
         :openTasks="openTasks"
         @openCanvas="openCanvas"
@@ -49,6 +50,11 @@ const workspaceStore = useWorkspaceStore();
 const panelRef = ref<InstanceType<typeof productionPanel>>();
 const openedProject = ref<Project>(props.project);
 const activeSection = ref(props.initialSection || "script");
+const captureSelection = computed(() => ({
+  ...(Number.isInteger(Number(route.query.episode)) ? { episodeNumber: Number(route.query.episode) } : {}),
+  ...(Number.isInteger(Number(route.query.shot)) ? { shotNumber: Number(route.query.shot) } : {}),
+  ...(typeof route.query.entity === "string" && route.query.entity.trim() ? { entityName: route.query.entity.trim() } : {}),
+}));
 const agentVisible = ref(false);
 const taskCenterVisible = ref(false);
 const loading = ref(true);

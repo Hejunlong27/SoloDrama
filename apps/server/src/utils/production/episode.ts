@@ -8,17 +8,20 @@ import { wait as waitMediaTask } from "@/utils/media/tasks";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
 import { loadProduction, mutateProduction } from "./store";
 import { selectProductionTake, startProductionGeneration, syncProductionGeneration } from "./pipeline";
+import { resumeLongVideoJobIfNeeded, startLongVideoEpisode } from "./longVideo";
 
 type EpisodeVideoInput = {
   episodeId: string;
   sheetId?: string;
-  mode: "firstFrame" | "continuity";
+  mode: "firstFrame" | "continuity" | "longVideo";
   providerId: string;
   modelId: string;
   resolution?: string;
   workflowId?: string;
   instanceId?: string;
   contextFrames: 5 | 22 | 39 | 56;
+  quality?: "quality8" | "turbo4";
+  targetDurationSeconds?: number;
   segmentLimit?: number;
 };
 
@@ -306,6 +309,20 @@ async function runEpisodeJob(cwd: string, jobId: string, owner?: AuthIdentity | 
 export async function startEpisodeVideoGeneration(cwd: string, expectedRevision: number, input: EpisodeVideoInput, owner?: AuthIdentity | null) {
   const document = await loadProduction(cwd);
   if (document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后生成", 409);
+  if (input.mode === "longVideo") {
+    return startLongVideoEpisode(cwd, expectedRevision, {
+      episodeId: input.episodeId,
+      ...(input.sheetId ? { sheetId: input.sheetId } : {}),
+      mode: "longVideo",
+      providerId: input.providerId,
+      modelId: input.modelId,
+      ...(input.resolution ? { resolution: input.resolution } : {}),
+      ...(input.quality ? { quality: input.quality } : {}),
+      contextFrames: input.contextFrames,
+      ...(input.targetDurationSeconds ? { targetDurationSeconds: input.targetDurationSeconds } : {}),
+      ...(input.segmentLimit ? { segmentLimit: input.segmentLimit } : {}),
+    }, owner);
+  }
   if (!["solodramaComfyHub", "solodramaTela"].includes(input.providerId)) invalid("整集视频当前仅支持 MiniMax H3 工作流（ComfyUI 或 Tela）", 409);
   const allShots = orderedShots(document, input.episodeId);
   const shots = input.segmentLimit ? allShots.slice(0, input.segmentLimit) : allShots;
@@ -334,6 +351,10 @@ export async function getEpisodeVideoStatus(cwd: string, jobId?: string, owner?:
   const document = await loadProduction(cwd);
   const job = jobId ? document.episodeVideoJobs.find(item => item.id === jobId) : document.episodeVideoJobs.slice().sort((left, right) => right.createdAt - left.createdAt)[0];
   if (!job) invalid("整集生成任务不存在", 404);
-  if (["queued", "running"].includes(job.status) && !activeJobs.has(job.id)) void runEpisodeJob(cwd, job.id, owner);
+  if (job.mode === "longVideo") {
+    await resumeLongVideoJobIfNeeded(cwd, job.id, owner);
+  } else if (["queued", "running"].includes(job.status) && !activeJobs.has(job.id)) {
+    void runEpisodeJob(cwd, job.id, owner);
+  }
   return { document, job };
 }

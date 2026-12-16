@@ -12,6 +12,7 @@ import * as providerDiagnostics from "@/utils/media/diagnostics";
 import * as mediaPreview from "@/utils/media/preview";
 import * as comfyHub from "@/utils/comfyHub";
 import * as production from "@/utils/production";
+import * as longVideo from "@/utils/longVideo";
 import * as dreamina from "@/utils/dreamina";
 import * as studio from "@/utils/studio";
 import * as ffmpeg from "@/utils/ffmpeg";
@@ -58,6 +59,7 @@ export default {
   mediaPreview,
   comfyHub,
   production,
+  longVideo,
   dreamina,
   studio,
   ffmpeg,

@@ -59,7 +59,8 @@ def normalize(value: Any) -> str:
 
 def find_pack(source: Path, explicit: Path | None) -> Path | None:
     if explicit:
-        return explicit.resolve()
+        resolved = explicit.resolve()
+        return resolved.parent if resolved.is_file() else resolved
     direct = source / "pack"
     if (direct / "pack.json").is_file():
         return direct
@@ -441,6 +442,11 @@ def run(source: Path, output: Path, layout_path: Path | None, pack_path: Path | 
                 "notes": str(shot.get("notes") or ""),
                 "boardPath": "",
                 "videoPath": "",
+                "description": str(shot.get("description") or ""),
+                "action": str(shot.get("action") or ""),
+                "shotSize": str(shot.get("shotSize") or shot.get("shot_size") or ""),
+                "cameraAngle": str(shot.get("cameraAngle") or shot.get("camera_angle") or ""),
+                "cameraMovement": str(shot.get("cameraMovement") or shot.get("camera_movement") or ""),
             }
             manifest_shots.append(manifest_shot)
 
@@ -486,10 +492,13 @@ def run(source: Path, output: Path, layout_path: Path | None, pack_path: Path | 
                 state.nodes.append(video_node(video_id, f"{ep_key} · {shot_id} · 成片", video_relative, {"x": 1640, "y": y}))
                 state.report["videos"] += 1
                 manifest_shot["videoPath"] = video_relative
+                manifest_shot["videoSource"] = final_video.relative_to(source).as_posix() if not dry_run else final_video.name
         manifest_episodes.append({
             "episode": int(episode.get("episode", ep_index + 1)),
             "title": str(episode.get("title") or f"第{ep_index + 1:02d}集"),
             "durationTotal": episode.get("duration_total"),
+            "synopsis": str(episode.get("synopsis") or ""),
+            "script": str(episode.get("script") or ""),
             "shots": manifest_shots,
         })
 

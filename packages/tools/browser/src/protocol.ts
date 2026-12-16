@@ -30,6 +30,8 @@ export const browserActionSchema = z.discriminatedUnion("action", [
     waitForSelector: z.string().trim().min(1).max(2000).optional().describe("截图前等待可见的 CSS 选择器"),
     waitForText: z.string().min(1).max(4000).optional().describe("截图前等待页面正文包含的文本"),
     settleMs: z.number().int().min(0).max(10000).default(300).describe("内容就绪后额外等待的毫秒数"),
+    viewportWidth: z.number().int().min(320).max(4096).optional().describe("截图前临时设置的视口宽度"),
+    viewportHeight: z.number().int().min(240).max(4096).optional().describe("截图前临时设置的视口高度"),
     fullPage: z.boolean().default(false).describe("未指定 selector 时是否截取整页"),
     outputPath: z.string().trim().min(1).max(4096).refine(value => !value.replaceAll("\\", "/").startsWith("/") && !/^[a-z][a-z\d+.-]*:/i.test(value) && !value.replaceAll("\\", "/").split("/").includes(".."), "截图输出必须是工作区内相对路径").optional().describe("将 PNG 截图写入工作区内的相对路径"),
     rejectBlank: z.boolean().default(true).describe("是否拒绝接近纯色的空白截图"),
