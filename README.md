@@ -2,7 +2,7 @@
   <img src="./packages/assets/logo.svg" width="116" height="116" alt="SoloDrama" />
   <h1>SoloDrama</h1>
   <p><strong>本地优先的 AI 短剧创作与制作工作台</strong></p>
-  <p>剧本 · 资产 · 分镜 · 首帧 · 长视频接缝 · Take · 声音 · 时间轴 · 成片</p>
+  <p>剧本 · 资产 · 分镜 · Tela 工作流视频 · 首帧 · 长视频接缝 · Take · 声音 · 时间轴 · 成片</p>
   <p><a href="./README.en.md">English</a> | <strong>简体中文</strong></p>
 </div>
 
@@ -10,25 +10,24 @@ SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 
 
 你可以从一个创意开始做单集短片，也可以按剧集维护稳定资产和制作记录。项目文件、参考素材、生成结果、模型参数、任务状态和人工确认都会保留下来，不依赖某一次模型调用。
 
-> 当前重点：本地一键启动、可视化制作工作台、单集与长篇两套制作技能、ComfyUI 本地/云端工作流、角色变体、首帧生视频、长视频接缝和项目成本台账。
+> 当前版本 2.2.0：新增 Tela 加速视频工作流，重构短剧制作工作台，恢复画布放大、裁剪与宫格分割工具，并统一浅色界面和画风预览。完整更新说明见 [SoloDrama 2.2.0 更新文章](./docs/updates/solodramaV220Update.md)。
 
 ## 这一版重点
 
-- **Windows 一键启动**：双击 `solodramaLauncher.exe` 启动，不要求用户打开终端；源码更新后会重新构建，避免继续运行旧页面。
-- **统一工作台**：在“画布 / 工作台 / 文档 / 设置”之间切换，制作流程和自由画布共用同一批项目文件。
-- **两套制作技能**：`单集短片制作技能`面向单集、短片和局部片段；`长篇短剧制作技能`面向多集连续生产。
-- **角色资产矩阵**：角色、场景、道具以资产图矩阵展示；角色支持主图、变体、四视图、服装与声音设计。
-- **分镜子模块**：分镜工作区包含“首帧生视频”和“长视频接缝”两个独立试验模块。
-- **ComfyUI 工作流中心**：同一套工作流可选择本地、局域网或云端实例，支持图片、视频、音频和多参考图映射。
-- **成本台账**：按项目和任务记录预估、实际核验成本、预算与异常差额，费用未知时不会按 0 计算。
-- **任务可恢复**：已提交的云端任务保存 taskId 和 ProviderTaskData，重启后可以继续核实或恢复。
+- **Tela 工作流视频**：新增 `MiniMax H3 均衡加速（Tela）`，默认 768P，可切换 480P / 768P / 1088P；复用 ONEDRAMA 云端镜像验证过的 8 步加速配置和均衡版 Hybrid INT8 底模，避免镜像重复存放多套 H3 底模。
+- **完整短剧工作台**：按“故事剧本 → 角色 → 道具 → 场景 → 分镜 → 合成视频”组织制作阶段，左下“本集配置”可直接调整画幅、分段时长、分镜数量、生成方式和全局画风。
+- **画布工具恢复**：高清放大同时支持图片和视频，补齐图片裁剪、宫格图分割；节点工具条改为紧凑胶囊，不再出现横贯节点的空白白条。
+- **画风预览统一**：首页、短剧全局画风、漫画风格库与画布画风库共用 12 张预览图和配色。
+- **统一浅色主题**：短剧、漫画、首页、任务中心、技能面板、时间线和资产弹窗统一使用 Studio 浅色 token，保留漫画纸张与视频播放器自身区域。
+- **持续短剧流水线**：插件只负责监督生成与断点恢复，创作由 Agent 调用 `v118workflow` 完成；审核清单和节奏建议保留为控制提示，不作为阻断生产的门禁。
+- **REST 占位模型默认隐藏**：`solodramaRest` 仅在显式启用并填写服务地址后出现在模型选择器中。
 
 ## 产品入口
 
 | 入口 | 用途 |
 | --- | --- |
 | 画布 | 自由组合文本、图片、视频、音频、生成节点和 3D 导演台 |
-| 工作台 | 按剧本、资产、分镜、短片、成本台账组织正式制作 |
+| 工作台 | 完整短剧生产控制台：剧本、角色、道具、场景、分镜、视频提示词、合成视频与成本台账 |
 | 文档 | 编辑项目文本、剧本、说明和创作记录 |
 | 设置 | 配置模型、Provider、ComfyUI、插件、技能、画风和界面 |
 
@@ -51,6 +50,13 @@ SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 
 所有正式实体使用稳定 ID。AI 生成新增版本或 Take，不自动覆盖已经确认的剧本、资产和镜头。
 
 ## 核心模块
+
+### 短剧工作台
+
+- 短剧项目进入后固定在左侧显示“1 故事剧本、2 角色、3 道具、4 场景、5 分镜、6 合成视频”完整流程，右侧只显示当前阶段的主工作区。
+- 顶部保留任务、Agent、AI 工具、画布、保存和更多操作；阶段切换会同步 URL，刷新后仍停留在当前阶段。
+- 左下“本集配置”可操作画面比例、每段时长、分镜数量、分镜生成方式和全局画风，并提供“一键生成（资产 / 分镜）”。
+- 漫画工作室保留独立入口和独立的章节、画格、动态漫画工作台，不与短剧流程混用。
 
 ### 剧本与结构化理解
 
@@ -109,6 +115,13 @@ SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 
 - 供应商未返回报价时显示未知，不按 0 或虚假金额入账。
 - 成本记录只新增，不自动删除或静默回滚。
 
+### 画布工具
+
+- `高清放大（图片 / 视频）`：同一个节点接收图片或视频，分别输出放大后的图片或视频。
+- `图片裁剪`：支持保持原比例、9:16、16:9、1:1、3:4、4:3，以及裁剪范围和锚点选择。
+- `宫格图分割`：支持 2×2、3×3、4×4、5×5 和自定义行列，逐行生成图片节点并保留原图透传。
+- 节点顶部工具条改为紧凑胶囊布局，按内容自适应宽度，溢出时显示细滚动条。
+
 ## 短剧技能
 
 SoloDrama 内置两套主要制作技能，减少重复技能对模型注意力的干扰：
@@ -119,6 +132,13 @@ SoloDrama 内置两套主要制作技能，减少重复技能对模型注意力�
 | 长篇短剧制作技能 | 小说改编、多集连续剧、续作和分集生产 |
 
 两套技能都要求先读取已有项目内容，再把阶段成果写回画布或 Production，不能只用聊天摘要代替真实成果。
+
+## 持续短剧生产流水线
+
+- 流水线入口先接收用户提供的剧本正文、剧本文件或目录，再调用 `v118workflow` 完成创作；插件不替代 Agent 创作，也不会在计划未落盘时直接开工。
+- Agent 按长篇短剧制作技能完成剧本、分集、资产、分镜和视频提示词后，由流水线负责任务调度、Tela / ComfyUI 媒体执行、失败重试、断点恢复、工作台同步和交付。
+- 审核清单与节奏建议只作为审核和修改提示，不构成否定项门禁：每集一般 65 秒左右、单镜建议不超过 6 秒、单集平均 2–3 秒、视频任务一般按 8–12 秒相邻镜头分组。
+- 流水线持续返回下一步动作，单个任务失败后继续执行其他可执行任务，只有配置、权限或用户停止等阻塞条件才停止。
 
 ## ComfyUI 工作流中心
 
@@ -135,17 +155,33 @@ SoloDrama 的 ComfyUI 中心统一管理实例、工作流、节点能力、模�
 
 实例健康检查会读取节点与模型能力。排队任务可以精确取消；运行中任务没有可靠定向取消能力时，只停止本地等待，不发送无目标 ID 的全局中断。
 
+
+## Tela 工作流视频
+
+Tela 作为可选的“工作流视频”能力接入画布视频节点、短剧工作台逐镜分镜、整集首帧和连续视频流程，默认使用 768P。
+
+- 模型显示：`MiniMax H3 均衡加速（Tela）`，分类为“工作流视频”。
+- 分辨率：默认 `768P`，支持 `480P / 768P / 1088P`。
+- 配套设置：复用 ONEDRAMA 云端镜像验证过的 8 步 turbo、Spark、24fps、`sampler=euler`、`cfg=1.0`、`shift=6/3`、`dit=int8`、`vae-video-dec=int8`。
+- 底模策略：优先使用均衡版 `minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors`，避免仙宫云镜像额外保存一套 H3 底模。
+- 输入能力：支持文本、首帧、多参考图（模型声明上限 9 张）、视频参考（3 个）和音色参考（3 个）；当前主流程重点使用分镜图、角色、场景、道具和音色参考。
+- 部署配置：支持通过 `TELA_HOME`、`TELA_MODELS`、`TELA_CACHE`、`TELA_QUANT_TEXT` 指定安装、模型、缓存和文本编码器量化路径。
+- 后续扩展：视频参考输入已保留，视频编辑、二创和复刻将在此基础上继续开发独立工作流。
+
 ## Provider 与模型
 
 | 类型 | 当前支持 |
 | --- | --- |
 | 文本模型 | OpenCode Go、Command Code、DeepSeek、OpenAI Chat Completions 兼容服务、Ollama 和本地模型 |
 | ComfyUI | 本地、局域网、云端实例；UI/API 工作流；多实例调度；图片、视频和音频任务 |
+| Tela | 本地 MiniMax H3 均衡加速工作流；480P / 768P / 1088P；图片、视频和音色参考 |
 | RunningHub | AI App、闭源模型、国内站、国际站、任务恢复和余额查询 |
 | 真真 AI | 图片、Muse Video、MiniMax H3 ComfyUI Max、费用探测与预算上限 |
 | 优云智算 | 图片、视频、多模态模型和多通道配置 |
 | TTS | OpenAI TTS 兼容接口、本地/自建 IndexTTS、第三方语音 API |
 | 后期 | FFmpeg、NVIDIA RTX VSR、剪映草稿、封面设计和流水线出片 |
+
+`REST 视频模型 / REST 图片模型` 是内置的 `solodramaRest` 声明式 REST 适配器占位，不是具体模型。默认关闭，未显式启用并填写 `baseUrl` 时不会出现在模型选择器中。
 
 Provider 注册入口：
 
@@ -160,33 +196,45 @@ Provider 注册入口：
 
 ![SoloDrama 项目首页](./docs/images/solodrama/home.png)
 
-### 无限画布
+### 短剧工作台：故事剧本与本集配置
 
-![SoloDrama 无限画布](./docs/images/solodrama/canvas.png)
+![SoloDrama 短剧工作台](./docs/images/solodrama/scriptStudio.png)
 
-### 工作区文档与剧本
+### 分镜与视频提示词
 
-![SoloDrama 工作区文档与剧本](./docs/images/solodrama/scriptStudio.png)
+![SoloDrama 分镜与视频提示词](./docs/images/solodrama/workbench.png)
 
-### 工作台
+### Tela 工作流视频与分辨率选择
 
-![SoloDrama 工作台](./docs/images/solodrama/workbench.png)
+![SoloDrama Tela 工作流视频](./docs/images/solodrama/shotStudio.png)
+
+### 角色与资产设计
+
+![SoloDrama 角色与资产设计](./docs/images/solodrama/assetStudio.png)
 
 ### 资产创作记录
 
-![SoloDrama 资产创作记录](./docs/images/solodrama/assetStudio.png)
+![SoloDrama 资产创作记录](./docs/images/solodrama/assetRecords.png)
 
-### 分镜、首帧与长视频接缝
+### 合成视频与成片导出
 
-![SoloDrama 分镜、首帧与长视频接缝](./docs/images/solodrama/shotStudio.png)
-
-### 时间轴与成片导出
-
-![SoloDrama 时间轴与成片导出](./docs/images/solodrama/timelineStudio.png)
+![SoloDrama 合成视频与成片导出](./docs/images/solodrama/timelineStudio.png)
 
 ### 项目成本台账
 
 ![SoloDrama 项目成本台账](./docs/images/solodrama/costLedger.png)
+
+### 无限画布与新增工具
+
+![SoloDrama 无限画布与新增工具](./docs/images/solodrama/canvas.png)
+
+### 画风库预览
+
+![SoloDrama 画风库预览](./docs/images/solodrama/styleLibrary.png)
+
+### 漫画工作室
+
+![SoloDrama 漫画工作室](./docs/images/solodrama/comicStudio.png)
 
 ## 快速开始
 
@@ -246,6 +294,7 @@ bun run start:server
 
 ## 文档
 
+- [SoloDrama 2.2.0 更新文章](./docs/updates/solodramaV220Update.md)
 - [短剧制作指南](./docs/guides/SOLODRAMA-PRODUCTION-GUIDE.md)
 - [ComfyUI 连接指南](./docs/guides/CLOUD-COMFYUI-CONNECTION-GUIDE.md)
 - [工作流导入与同步指南](./docs/guides/WORKFLOW-IMPORT-AND-SYNC-GUIDE.md)

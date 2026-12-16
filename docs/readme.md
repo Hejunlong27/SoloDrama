@@ -10,6 +10,10 @@
 - [开发与扩展指南](./development.md)：源码运行、插件扩展、桌面打包和发布流程。
 - [旧项目导入工具](../migration/import-solodrama-project.py)：将旧 SoloDrama 创作包单向导入为原生画布工作区。
 
+## 版本更新
+
+- [SoloDrama 2.2.0 更新：Tela 加速视频接入、短剧工作台重构与画布工具回归](./updates/solodramaV220Update.md)
+- [SoloDrama H3 视频工作流更新：Int8 VAE 加速、自适应 1080p 与云端协作增强](./updates/h3BalancedInt8VaeUpdate.md)
 ## 项目协作
 
 - [开发规范](../AGENTS.md)

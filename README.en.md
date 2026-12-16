@@ -2,7 +2,7 @@
   <img src="./packages/assets/logo.svg" width="116" height="116" alt="SoloDrama" />
   <h1>SoloDrama</h1>
   <p><strong>A local-first AI workspace for short-drama creation and production</strong></p>
-  <p>Script · Assets · Storyboard · First Frame · Long-Video Continuity · Takes · Sound · Timeline · Final Cut</p>
+  <p>Script · Assets · Storyboard · Tela Workflow Video · First Frame · Long-Video Continuity · Takes · Sound · Timeline · Final Cut</p>
   <p><strong>English</strong> | <a href="./README.md">简体中文</a></p>
 </div>
 
@@ -10,25 +10,24 @@ SoloDrama is a desktop AI production platform for vertical short dramas, comic d
 
 You can create a single short episode or maintain stable assets and production records across a full series. Project files, references, generated outputs, model parameters, task state, and human confirmations all remain in the workspace instead of depending on any single model call.
 
-> Current focus: one-click Windows startup, a visual production workbench, separate single-episode and long-form drama skills, local/cloud ComfyUI workflows, character variants, first-frame video generation, long-video continuity, and project cost tracking.
+> Current version 2.2.0: adds the Tela accelerated video workflow, rebuilds the short-drama workbench, restores canvas upscale, crop, and grid-split tools, and unifies the light theme and style previews. Read the [SoloDrama 2.2.0 release article](./docs/updates/solodramaV220Update.md) for the full update notes.
 
 ## Release Focus
 
-- **One-click Windows launcher**: start `solodramaLauncher.exe` without opening a terminal; rebuild stale source automatically.
-- **Unified workspace**: switch between Canvas, Workbench, Documents, and Settings while sharing the same project files.
-- **Two production skills**: the Single-Episode Short Film Skill covers one episode or a focused sequence; the Long-Form Drama Skill covers serialized episode production.
-- **Asset matrix**: characters, locations, and props use visual asset grids. Characters support master images, variants, four-view sheets, outfits, and voice design.
-- **Storyboard submodules**: First-Frame Video and Long-Video Continuity are separate experimental modules inside the storyboard area.
-- **ComfyUI workflow center**: one workflow library can run on local, LAN, or cloud instances with image, video, audio, and multi-reference mappings.
-- **Project cost ledger**: track estimated cost, verified actual cost, budget, task totals, and discrepancies. Unknown prices are never treated as zero.
-- **Recoverable tasks**: submitted cloud tasks retain task IDs and ProviderTaskData so they can be verified or resumed after a restart.
+- **Tela workflow video**: adds `MiniMax H3 Balanced Accelerated (Tela)` with a default 768P profile and 480P / 768P / 1088P options. It reuses the 8-step configuration validated on ONEDRAMA cloud images and the balanced Hybrid INT8 base model, avoiding a second H3 base model in the image.
+- **Full short-drama workbench**: structures production as Script → Characters → Props → Locations → Storyboard → Compose Video, with an interactive episode settings panel for aspect ratio, segment duration, shot count, generation mode, and global visual style.
+- **Restored canvas tools**: a single upscale node handles both images and videos, plus new image crop and grid-split nodes. Node toolbars now use compact capsules instead of a full-width blank strip.
+- **Shared style previews**: the home page, short-drama global style dialog, comic style library, and canvas style picker share 12 preview images and palettes.
+- **Unified light theme**: short-drama, comic, home, task center, skill panel, timeline, and asset dialogs now share Studio light tokens while keeping the paper surface and video player areas distinct.
+- **Continuous short-drama pipeline**: plugins supervise production and recovery while the Agent performs creation through `v118workflow`. Review checklists and pacing guidance remain advisory instead of blocking gates.
+- **REST placeholder hidden by default**: `solodramaRest` only appears in model selectors after it is explicitly enabled with a service URL.
 
 ## Workspace Areas
 
 | Area | Purpose |
 | --- | --- |
 | Canvas | Freely combine text, image, video, audio, generation nodes, and the 3D director stage |
-| Workbench | Organize formal production by script, assets, storyboard, short video, and cost ledger |
+| Workbench | Full short-drama production console for script, characters, props, locations, storyboard, video prompts, final assembly, and cost ledger |
 | Documents | Edit project text, scripts, notes, and production records |
 | Settings | Configure models, providers, ComfyUI, plugins, skills, visual styles, and UI |
 
@@ -51,6 +50,13 @@ Idea / novel / script
 Every production entity has a stable ID. AI generation adds versions or Takes and does not automatically overwrite confirmed scripts, assets, or shots.
 
 ## Core Modules
+
+### Short-Drama Workbench
+
+- Short-drama projects open with the complete left-side sequence: 1 Script, 2 Characters, 3 Props, 4 Locations, 5 Storyboard, and 6 Compose Video. The main workspace only shows the active stage.
+- The top bar keeps Tasks, Agent, AI Tools, Canvas, Save, and More actions. Stage changes update the URL so a refresh stays on the same stage.
+- Episode Settings controls aspect ratio, segment duration, shot count, storyboard generation mode, and global visual style, and provides one-click completion for missing assets and storyboards.
+- Comic Studio remains a separate workspace with its own chapters, panels, and motion-comic workflow.
 
 ### Script and Structured Understanding
 
@@ -109,6 +115,13 @@ Every production entity has a stable ID. AI generation adds versions or Takes an
 - Unknown provider prices remain unknown rather than becoming zero or a fabricated amount.
 - Cost entries are additive and are not automatically deleted or silently rolled back.
 
+### Canvas Tools
+
+- `Upscale (Image / Video)` accepts either an image or a video and exposes the corresponding upscaled output.
+- `Image Crop` supports original ratio, 9:16, 16:9, 1:1, 3:4, 4:3, crop coverage, and anchor position.
+- `Grid Split` supports 2×2, 3×3, 4×4, 5×5, and custom rows/columns, creating image nodes row by row while preserving the original image passthrough.
+- Node toolbars use compact capsules that fit their content and show a thin scrollbar when actions overflow.
+
 ## Drama Skills
 
 SoloDrama includes two primary production skills to reduce overlap and keep model attention focused:
@@ -119,6 +132,13 @@ SoloDrama includes two primary production skills to reduce overlap and keep mode
 | Long-Form Drama Skill | Novel adaptation, serialized episodes, sequels, and multi-episode production |
 
 Both skills read existing project content first and write each stage back to the canvas or Production. A chat summary cannot replace real project output.
+
+## Continuous Short-Drama Pipeline
+
+- The pipeline starts from the user-provided script text, file, or directory, then the Agent reads `v118workflow` to create the plan. The plugin does not replace Agent creation or start production before the plan is saved.
+- After the Agent completes scripts, episodes, assets, storyboards, and video prompts, the pipeline manages scheduling, Tela / ComfyUI media execution, retries, checkpoint recovery, workbench synchronization, and delivery.
+- Review checklists and pacing guidance are advisory rather than blocking gates: roughly 65 seconds per episode, no more than 6 seconds per shot, a 2–3 second average, and 8–12 second video task groups.
+- Each tool response returns the next action. A single failed task does not stop other executable tasks; only configuration, permission, or user-stop conditions block the loop.
 
 ## ComfyUI Workflow Center
 
@@ -135,17 +155,33 @@ The ComfyUI center manages instances, workflows, node capabilities, model depend
 
 Instance health checks inspect available nodes and models. Queued tasks can be cancelled precisely; when a running task has no reliable targeted cancellation capability, SoloDrama only stops local waiting and does not issue a global interrupt without a target ID.
 
+
+## Tela Workflow Video
+
+Tela is available as an optional Workflow Video engine in canvas video nodes, storyboard shot groups, episode first-frame generation, and continuous video flows. Its default resolution is 768P.
+
+- Display name: `MiniMax H3 Balanced Accelerated (Tela)`, category `Workflow Video`.
+- Resolutions: default `768P`, with `480P / 768P / 1088P`.
+- Preset: reuses the ONEDRAMA cloud-image configuration with 8-step turbo, Spark, 24fps, `sampler=euler`, `cfg=1.0`, `shift=6/3`, `dit=int8`, and `vae-video-dec=int8`.
+- Base model: prefers the balanced `minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors`, avoiding an additional H3 base model in the Xiangong Cloud image.
+- Inputs: text, first frame, up to 9 reference images, 3 video references, and 3 audio references as declared by the model. The primary workflow currently uses storyboard images, characters, locations, props, and voice references.
+- Deployment: `TELA_HOME`, `TELA_MODELS`, `TELA_CACHE`, and `TELA_QUANT_TEXT` configure installation, model, cache, and text-encoder quantization paths.
+- Next step: video-reference input is reserved; video editing, re-creation, and reproduction workflows will build on this foundation.
+
 ## Providers and Models
 
 | Type | Current support |
 | --- | --- |
 | Language models | OpenCode Go, Command Code, DeepSeek, OpenAI Chat Completions-compatible services, Ollama, and local models |
 | ComfyUI | Local, LAN, and cloud instances; UI/API workflows; multi-instance scheduling; image, video, and audio tasks |
+| Tela | Local MiniMax H3 balanced accelerated workflow; 480P / 768P / 1088P; image, video, and voice references |
 | RunningHub | AI Apps, closed-source models, China/international sites, task recovery, and balance queries |
 | Zhenzhen AI | Image, Muse Video, MiniMax H3 ComfyUI Max, capability probing, and cost limits |
 | CompShare | Image, video, multimodal models, and multiple provider channels |
 | TTS | OpenAI TTS-compatible endpoints, local/self-hosted IndexTTS, and third-party speech APIs |
 | Post-production | FFmpeg, NVIDIA RTX VSR, Jianying drafts, cover design, and pipeline rendering |
+
+`REST Video Model` / `REST Image Model` is the built-in `solodramaRest` declarative REST adapter placeholder, not a specific model. It is disabled by default and stays out of model selectors until explicitly enabled with a `baseUrl`.
 
 Provider registration links:
 
@@ -160,33 +196,45 @@ Provider registration links:
 
 ![SoloDrama project home](./docs/images/solodrama/home.png)
 
-### Infinite Canvas
+### Short-Drama Workbench: Script and Episode Settings
 
-![SoloDrama infinite canvas](./docs/images/solodrama/canvas.png)
+![SoloDrama short-drama workbench](./docs/images/solodrama/scriptStudio.png)
 
-### Workspace Documents and Scripts
+### Storyboard and Video Prompts
 
-![SoloDrama workspace documents and scripts](./docs/images/solodrama/scriptStudio.png)
+![SoloDrama storyboard and video prompts](./docs/images/solodrama/workbench.png)
 
-### Workbench
+### Tela Workflow Video and Resolution Selection
 
-![SoloDrama workbench](./docs/images/solodrama/workbench.png)
+![SoloDrama Tela workflow video](./docs/images/solodrama/shotStudio.png)
+
+### Characters and Asset Design
+
+![SoloDrama characters and asset design](./docs/images/solodrama/assetStudio.png)
 
 ### Asset Creation Records
 
-![SoloDrama asset creation records](./docs/images/solodrama/assetStudio.png)
+![SoloDrama asset creation records](./docs/images/solodrama/assetRecords.png)
 
-### Storyboard, First Frame, and Long-Video Continuity
+### Video Assembly and Final Export
 
-![SoloDrama storyboard and continuity modules](./docs/images/solodrama/shotStudio.png)
-
-### Timeline and Final Export
-
-![SoloDrama timeline and final export](./docs/images/solodrama/timelineStudio.png)
+![SoloDrama video assembly and final export](./docs/images/solodrama/timelineStudio.png)
 
 ### Project Cost Ledger
 
 ![SoloDrama project cost ledger](./docs/images/solodrama/costLedger.png)
+
+### Infinite Canvas and Restored Tools
+
+![SoloDrama infinite canvas and restored tools](./docs/images/solodrama/canvas.png)
+
+### Style Library Previews
+
+![SoloDrama style library previews](./docs/images/solodrama/styleLibrary.png)
+
+### Comic Studio
+
+![SoloDrama Comic Studio](./docs/images/solodrama/comicStudio.png)
 
 ## Quick Start
 
@@ -246,6 +294,7 @@ Upgrades, repairs, and restarts do not remove projects, workflows, provider conf
 
 ## Documentation
 
+- [SoloDrama 2.2.0 Release Article (Chinese)](./docs/updates/solodramaV220Update.md)
 - [Short-Drama Production Guide](./docs/guides/SOLODRAMA-PRODUCTION-GUIDE.md)
 - [ComfyUI Connection Guide](./docs/guides/CLOUD-COMFYUI-CONNECTION-GUIDE.md)
 - [Workflow Import and Sync Guide](./docs/guides/WORKFLOW-IMPORT-AND-SYNC-GUIDE.md)
