@@ -64,51 +64,106 @@ body,
   background-color: transparent;
 }
 
-// ACT: 工作室沿用即梦式深色壳层；变量挂在 body 上，使 appendToBody 的设置与 Provider 弹窗继承同一主题。
+// ACT: Studio 统一使用浅色创作台 token；变量挂在 body 上，让 appendToBody 的弹窗、下拉和抽屉继承同一套主题。
 body.studioTheme {
-  --el-bg-color: #0b0b0d;
-  --el-bg-color-page: #0b0b0d;
-  --el-bg-color-overlay: #17171b;
-  --el-text-color-primary: #f3f3f5;
-  --el-text-color-regular: #c9c9ce;
-  --el-text-color-secondary: #85858b;
-  --el-text-color-placeholder: #6d6d73;
-  --el-text-color-disabled: #55555b;
-  --el-border-color: #303037;
-  --el-border-color-light: #29292f;
-  --el-border-color-lighter: #242429;
-  --el-border-color-extra-light: #202024;
-  --el-border-color-dark: #3a3a42;
-  --el-fill-color: #202025;
-  --el-fill-color-light: #1b1b1f;
-  --el-fill-color-lighter: #17171b;
-  --el-fill-color-extra-light: #141417;
-  --el-fill-color-dark: #27272d;
-  --el-fill-color-darker: #303037;
-  --el-fill-color-blank: #111114;
-  --el-mask-color: #0009;
-  --el-mask-color-extra-light: #0006;
-  --el-box-shadow: 0 12px 32px #0006;
-  --el-box-shadow-light: 0 8px 24px #0004;
-  --el-box-shadow-lighter: 0 4px 14px #0003;
-  --el-box-shadow-dark: 0 16px 48px #0009;
-  --el-color-primary: #e8e8eb;
-  --el-color-primary-light-3: #bfbfc3;
-  --el-color-primary-light-5: #8d8d92;
-  --el-color-primary-light-7: #4d4d52;
-  --el-color-primary-light-8: #37373b;
-  --el-color-primary-light-9: #242428;
-  --el-color-primary-dark-2: #f5f5f7;
-  color-scheme: dark;
+  --studio-bg: #f4f6f9;
+  --studio-surface: #ffffff;
+  --studio-surface-soft: #f7f9fc;
+  --studio-surface-muted: #eef2f6;
+  --studio-border: #dfe4ec;
+  --studio-border-soft: #e8ebf0;
+  --studio-text: #20242a;
+  --studio-text-soft: #515862;
+  --studio-text-muted: #7d858f;
+  --studio-primary: var(--el-color-primary);
+  --studio-primary-soft: var(--el-color-primary-light-9);
+  --studio-success: #1f9d68;
+  --studio-warning: #d68816;
+  --studio-danger: #d8504a;
+  --studio-radius: 12px;
+  --studio-shadow: 0 8px 24px rgb(31 43 64 / 8%);
+
+  --el-bg-color: var(--studio-surface);
+  --el-bg-color-page: var(--studio-bg);
+  --el-bg-color-overlay: var(--studio-surface);
+  --el-text-color-primary: var(--studio-text);
+  --el-text-color-regular: var(--studio-text-soft);
+  --el-text-color-secondary: var(--studio-text-muted);
+  --el-text-color-placeholder: #a2a9b3;
+  --el-text-color-disabled: #b9bfc8;
+  --el-border-color: var(--studio-border);
+  --el-border-color-light: var(--studio-border-soft);
+  --el-border-color-lighter: #eef1f5;
+  --el-border-color-extra-light: #f3f5f8;
+  --el-border-color-dark: #cfd6e0;
+  --el-border-color-darker: #c2cad5;
+  --el-fill-color: #edf1f5;
+  --el-fill-color-light: #f2f5f8;
+  --el-fill-color-lighter: var(--studio-surface-soft);
+  --el-fill-color-extra-light: #fafbfd;
+  --el-fill-color-dark: #e3e8ef;
+  --el-fill-color-darker: #d9e0e9;
+  --el-fill-color-blank: var(--studio-surface);
+  --el-mask-color: rgb(255 255 255 / 76%);
+  --el-mask-color-extra-light: rgb(255 255 255 / 38%);
+  --el-box-shadow: 0 12px 32px rgb(31 43 64 / 14%);
+  --el-box-shadow-light: 0 8px 24px rgb(31 43 64 / 10%);
+  --el-box-shadow-lighter: 0 4px 14px rgb(31 43 64 / 8%);
+  --el-box-shadow-dark: 0 16px 48px rgb(31 43 64 / 18%);
+
+  --el-color-primary-light-3: color-mix(in srgb, var(--el-color-primary) 70%, #fff);
+  --el-color-primary-light-5: color-mix(in srgb, var(--el-color-primary) 50%, #fff);
+  --el-color-primary-light-7: color-mix(in srgb, var(--el-color-primary) 30%, #fff);
+  --el-color-primary-light-8: color-mix(in srgb, var(--el-color-primary) 20%, #fff);
+  --el-color-primary-light-9: color-mix(in srgb, var(--el-color-primary) 10%, #fff);
+  --el-color-primary-dark-2: color-mix(in srgb, var(--el-color-primary) 80%, #000);
+
+  --el-color-success: #1f9d68;
+  --el-color-success-light-3: #62b892;
+  --el-color-success-light-5: #8fceb3;
+  --el-color-success-light-7: #bce3d2;
+  --el-color-success-light-8: #d2ede1;
+  --el-color-success-light-9: #e9f6f0;
+  --el-color-success-dark-2: #197e53;
+  --el-color-warning: #d68816;
+  --el-color-warning-light-3: #daa45a;
+  --el-color-warning-light-5: #e7c08b;
+  --el-color-warning-light-7: #f3dcba;
+  --el-color-warning-light-8: #f9ead4;
+  --el-color-warning-light-9: #fbf4e8;
+  --el-color-warning-dark-2: #ab6d12;
+  --el-color-danger: #d8504a;
+  --el-color-danger-light-3: #e0827d;
+  --el-color-danger-light-5: #eba9a5;
+  --el-color-danger-light-7: #f4cecc;
+  --el-color-danger-light-8: #f8dfde;
+  --el-color-danger-light-9: #fbefed;
+  --el-color-danger-dark-2: #ad403b;
+  --el-color-error: var(--el-color-danger);
+  --el-color-error-light-3: var(--el-color-danger-light-3);
+  --el-color-error-light-5: var(--el-color-danger-light-5);
+  --el-color-error-light-7: var(--el-color-danger-light-7);
+  --el-color-error-light-8: var(--el-color-danger-light-8);
+  --el-color-error-light-9: var(--el-color-danger-light-9);
+  --el-color-error-dark-2: var(--el-color-danger-dark-2);
+  --el-color-info: #6b7380;
+  --el-color-info-light-3: #a0a5ae;
+  --el-color-info-light-5: #b8bcc3;
+  --el-color-info-light-7: #d3d6da;
+  --el-color-info-light-8: #e1e3e6;
+  --el-color-info-light-9: #f0f1f3;
+  --el-color-info-dark-2: #565c66;
+
+  color-scheme: light;
   color: var(--el-text-color-primary);
-  background: var(--el-bg-color);
+  background: var(--studio-bg);
   font-family: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 
   .el-dialog {
     overflow: hidden;
-    border: 1px solid var(--el-border-color-light);
-    background: #111114;
-    box-shadow: 0 24px 80px #000b;
+    border: 1px solid var(--studio-border-soft);
+    background: var(--studio-surface);
+    box-shadow: var(--el-box-shadow-dark);
   }
 
   .el-dialog__header {
@@ -135,9 +190,9 @@ body.studioTheme {
   }
 
   .el-card {
-    --el-card-bg-color: #17171b;
-    border-color: var(--el-border-color-light);
-    background: var(--el-card-bg-color);
+    --el-card-bg-color: var(--studio-surface);
+    border-color: var(--studio-border-soft);
+    background: var(--studio-surface);
   }
 
   .el-input__wrapper,
@@ -145,7 +200,7 @@ body.studioTheme {
   .el-textarea__inner,
   .el-input-number,
   .el-segmented {
-    background: #111114;
+    background: var(--studio-surface);
   }
 
   .el-input__wrapper,
@@ -157,18 +212,19 @@ body.studioTheme {
   .el-input__wrapper.is-focus,
   .el-select__wrapper.is-focused,
   .el-textarea__inner:focus {
-    box-shadow: 0 0 0 1px #8d8d92 inset, 0 0 0 3px #ffffff12;
+    box-shadow: 0 0 0 1px var(--el-color-primary) inset, 0 0 0 3px color-mix(in srgb, var(--el-color-primary) 14%, transparent);
   }
 
   .el-popper.is-light,
   .el-dropdown__popper,
   .el-select__popper,
   .el-popover.el-popper {
-    border-color: var(--el-border-color-light);
-    background: #17171b;
+    border-color: var(--studio-border-soft);
+    background: var(--studio-surface);
+    box-shadow: var(--studio-shadow);
   }
 
   .el-drawer {
-    background: #111114;
+    background: var(--studio-surface);
   }
 }

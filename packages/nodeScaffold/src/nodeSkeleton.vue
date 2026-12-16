@@ -226,7 +226,7 @@ const props = withDefaults(
     previewReady: true,
     readOnly: false,
     fullscreenVisible: true,
-    topWidth: "20vw",
+    topWidth: "max-content",
     bottomWidth: "20vw",
   }
 );
@@ -661,7 +661,7 @@ watch(
 );
 </script>
 
-<style scoped>
+<style scoped lang="scss">
 .nodeSkeleton {
   position: relative;
   width: 220px;
@@ -700,10 +700,17 @@ watch(
     .floatingSlot {
       position: static;
       width: 100% !important;
+      max-width: 100%;
       transform: none;
 
       &.topSlot { order: 0; }
       &.bottomSlot { order: 2; }
+
+      .mediaToolbar {
+        width: max-content;
+        max-width: 100%;
+        margin-left: auto;
+      }
     }
 
     .cardContainer {
@@ -731,21 +738,63 @@ watch(
     z-index: 2;
     transform: translateX(-50%);
 
+    max-width: min(720px, calc(100vw - 24px));
+
     &.topSlot {
-      bottom: calc(100% + 12px);
+      bottom: calc(100% + 8px);
     }
     &.bottomSlot {
-      top: calc(100% + 12px);
+      top: calc(100% + 10px);
     }
 
     .mediaToolbar {
-      &:deep(.el-button) {
+      overflow: hidden;
+      border: 1px solid var(--el-border-color);
+      border-radius: 11px;
+      background: color-mix(in srgb, var(--el-fill-color-light) 90%, transparent);
+      box-shadow: 0 8px 24px rgb(31 43 64 / 14%);
+      backdrop-filter: blur(12px);
+
+      :deep(.el-card__body) {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        max-width: min(720px, calc(100vw - 32px));
+        overflow-x: auto;
+        padding: 4px 6px !important;
+        scrollbar-width: thin;
+      }
+
+      :deep(.el-card__body::-webkit-scrollbar) {
+        height: 4px;
+      }
+
+      :deep(.el-card__body::-webkit-scrollbar-thumb) {
+        border-radius: 4px;
+        background: var(--el-border-color-darker);
+      }
+
+      :deep(.el-button) {
         width: auto;
-        min-width: 32px;
-        height: 32px;
+        min-width: 28px;
+        height: 28px;
         margin: 0;
-        padding: 0 8px;
+        padding: 0 7px;
+        border-radius: 7px;
+        color: var(--el-text-color-regular);
+        font-size: 12px;
         text-decoration: none;
+        white-space: nowrap;
+
+        &:hover {
+          color: var(--el-color-primary);
+          background: var(--el-fill-color-light);
+        }
+      }
+
+      :deep(.el-divider--vertical) {
+        height: 16px;
+        margin: 0 3px;
       }
     }
   }

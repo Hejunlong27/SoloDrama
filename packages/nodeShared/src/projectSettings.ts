@@ -29,6 +29,7 @@ export type ComicStudioSettings = {
 
 export type ShortDramaStudioSettings = {
   creationMode: "scriptCreation" | "uploadScript" | "localization" | "ecommerce" | "canvas";
+  segmentDuration?: number;
   localizationMode?: "redraw" | "translate";
   sourceLanguage?: string;
   targetLanguage?: string;

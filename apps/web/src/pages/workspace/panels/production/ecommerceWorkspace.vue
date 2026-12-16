@@ -224,13 +224,27 @@ async function saveTask() {
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 980px) { .resultGrid, .toolGrid { grid-template-columns: 1fr; }.workspaceHeader { flex-direction: column; }.headerActions { width: 100%; justify-content: space-between; } }
 @media (max-width: 620px) { .entryCards { flex-wrap: wrap; }.resultGrid { grid-template-columns: 1fr; }.promptTools button { padding-inline: 6px; } }
-/* 嵌入 Studio 深色画布时保持同一色彩体系。 */
-.ecommerceWorkspace { color: #f3f3f5; }
-.workspaceHeader { padding: 14px 2px 4px; }.workspaceHeader h2 { color: #f5f5f7; }.workspaceHeader p, .saveState { color: #8d919b; }.eyebrow { color: #67b9ef; }
-.creationCard, .previewCard, .planCard { border-color: #292930; background: #151518; box-shadow: none; }
-.entryCards button { border-color: #292930; color: #d9d9de; background: #19191d; }.entryCards button:hover, .entryCards button.active { border-color: #4b6c88; color: #fff; background: #1b2630; box-shadow: inset 0 0 0 1px #29465e; }.entryBadge { background: #303037; }
-.promptBox { border-color: #2c2c33; background: #0f0f12; }.promptBox:focus-within { border-color: #4e7899; box-shadow: 0 0 0 3px #213547; }.promptBox textarea { color: #eeeeF1; }.promptTools button { color: #979ba4; }.promptTools button:hover { color: #fff; background: #25252b; }.sendButton { color: #111; background: #f0f0f2; }.sendButton:hover { background: #fff; }
-.toolPanel { border-color: #2b2b32; background: #18181c; }.fieldLabel { color: #a6a9b1; }
-.previewCard > header strong, .planCard > header strong { color: #f1f1f4; }.previewCard > header span, .planCard > header span { color: #777c86; }.previewFlow > div { background: #1b1b20; }.previewFlow > div > span { color: #6fb6e4; }.previewFlow p { color: #9599a2; }
-.planCard pre { color: #c7cad1; background: #101013; }.planEmpty { color: #777c86; }.planCard footer { color: #777c86; }.planCard code { color: #a8adb6; }
-</style>
+/* Studio 统一浅色主题：电商短剧与短剧工作台使用同一套颜色 token。 */
+.ecommerceWorkspace { color: var(--studio-text); }
+.workspaceHeader h2 { color: var(--studio-text); }
+.workspaceHeader p, .saveState { color: var(--studio-text-muted); }
+.eyebrow { color: var(--el-color-primary); }
+.creationCard, .previewCard, .planCard { border-color: var(--studio-border); background: var(--studio-surface); box-shadow: 0 4px 16px rgb(31 43 64 / 4%); }
+.entryCards button { border-color: var(--studio-border); color: var(--studio-text-soft); background: var(--studio-surface-soft); }
+.entryCards button:hover, .entryCards button.active { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--el-color-primary-light-9); box-shadow: inset 0 0 0 1px var(--el-color-primary-light-7); }
+.entryBadge { color: #fff; background: var(--el-color-primary); }
+.promptBox { border-color: var(--studio-border); background: var(--studio-surface); }
+.promptBox:focus-within { border-color: var(--el-color-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--el-color-primary) 14%, transparent); }
+.promptBox textarea { color: var(--studio-text); }
+.promptTools button { color: var(--studio-text-soft); }
+.promptTools button:hover { color: var(--studio-text); background: var(--studio-surface-muted); }
+.toolPanel { border-color: var(--studio-border-soft); background: var(--studio-surface-soft); }
+.fieldLabel { color: var(--studio-text-soft); }
+.previewCard > header strong, .planCard > header strong { color: var(--studio-text); }
+.previewCard > header span, .planCard > header span { color: var(--studio-text-muted); }
+.previewFlow > div { background: var(--studio-surface-soft); }
+.previewFlow > div > span { color: var(--el-color-primary); }
+.previewFlow p { color: var(--studio-text-soft); }
+.planCard pre { color: var(--studio-text-soft); background: var(--studio-surface-soft); }
+.planEmpty, .planCard footer { color: var(--studio-text-muted); }
+.planCard code { color: var(--studio-text-soft); }</style>

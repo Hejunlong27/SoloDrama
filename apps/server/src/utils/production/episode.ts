@@ -15,6 +15,7 @@ type EpisodeVideoInput = {
   mode: "firstFrame" | "continuity";
   providerId: string;
   modelId: string;
+  resolution?: string;
   workflowId?: string;
   instanceId?: string;
   contextFrames: 5 | 22 | 39 | 56;
@@ -230,7 +231,7 @@ async function runEpisodeJob(cwd: string, jobId: string, owner?: AuthIdentity | 
       const latest = await loadProduction(cwd);
       const generation = await startProductionGeneration(cwd, latest.revision, {
         targetType: "shot", targetId: shot.id, mediaType: "video", providerId: job.providerId, modelId: job.modelId,
-        workflowId: job.workflowId, instanceId: job.instanceId, prompt,
+        workflowId: job.workflowId, instanceId: job.instanceId, resolution: job.resolution, prompt,
         firstFrameAssetId, referenceAssetIds, duration: shot.duration,
       }, owner);
       await updateJob(cwd, jobId, current => {
@@ -317,7 +318,7 @@ export async function startEpisodeVideoGeneration(cwd: string, expectedRevision:
   const job: ProductionEpisodeVideoJob = {
     id: randomUUID(), episodeId: input.episodeId, ...(input.sheetId ? { sheetId: input.sheetId } : {}),
     mode: input.mode, status: "queued", providerId: input.providerId, modelId: input.modelId,
-    ...(input.workflowId ? { workflowId: input.workflowId } : {}), ...(input.instanceId ? { instanceId: input.instanceId } : {}),
+    ...(input.resolution ? { resolution: input.resolution } : {}), ...(input.workflowId ? { workflowId: input.workflowId } : {}), ...(input.instanceId ? { instanceId: input.instanceId } : {}),
     contextFrames: input.contextFrames, currentIndex: 0, totalSegments: shots.length,
     segments: shots.map((shot, index) => ({ shotId: shot.id, index, status: "queued" as const })),
     createdAt: now, updatedAt: now,

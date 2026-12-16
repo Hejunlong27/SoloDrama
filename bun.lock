@@ -65,6 +65,7 @@
         "@solodrama/tool-canvas": "workspace:*",
         "@solodrama/tool-jianying-draft": "workspace:*",
         "@solodrama/tool-sandbox": "workspace:*",
+        "@solodrama/tool-short-drama-review-package": "workspace:*",
         "@solodrama/tools-scaffold": "workspace:*",
         "conf": "^15.1.0",
         "cors": "^2.8.6",
@@ -548,6 +549,25 @@
         "vue": "^3.5.42",
       },
     },
+    "packages/nodes/cropNode": {
+      "name": "@solodrama/node-crop",
+      "version": "1.0.0",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "@solodrama/node-shared": "workspace:*",
+        "@solodrama/nodes-scaffold": "workspace:*",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.2",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
     "packages/nodes/director3dNode": {
       "name": "@solodrama/node-director3d",
       "version": "2.0.0",
@@ -584,6 +604,25 @@
         "@solodrama/node-video": "workspace:*",
         "@solodrama/nodes-scaffold": "workspace:*",
         "sass": "1.104.0",
+        "typescript": "~6.0.3",
+        "vite": "^8.2.2",
+        "vue-tsc": "^3.3.11",
+      },
+      "peerDependencies": {
+        "@vue-flow/core": "^1.48.2",
+        "element-plus": "^2.14.5",
+        "vue": "^3.5.42",
+      },
+    },
+    "packages/nodes/gridSplitNode": {
+      "name": "@solodrama/node-grid-split",
+      "version": "1.0.0",
+      "dependencies": {
+        "@tabler/icons-vue": "^3.46.0",
+      },
+      "devDependencies": {
+        "@solodrama/node-shared": "workspace:*",
+        "@solodrama/nodes-scaffold": "workspace:*",
         "typescript": "~6.0.3",
         "vite": "^8.2.2",
         "vue-tsc": "^3.3.11",
@@ -1612,9 +1651,13 @@
 
     "@solodrama/node-audio-generation": ["@solodrama/node-audio-generation@workspace:packages/nodes/audioGenerationNode"],
 
+    "@solodrama/node-crop": ["@solodrama/node-crop@workspace:packages/nodes/cropNode"],
+
     "@solodrama/node-director3d": ["@solodrama/node-director3d@workspace:packages/nodes/director3dNode"],
 
     "@solodrama/node-frame-analysis": ["@solodrama/node-frame-analysis@workspace:packages/nodes/frameAnalysisNode"],
+
+    "@solodrama/node-grid-split": ["@solodrama/node-grid-split@workspace:packages/nodes/gridSplitNode"],
 
     "@solodrama/node-image": ["@solodrama/node-image@workspace:packages/nodes/imageNode"],
 
@@ -3262,9 +3305,13 @@
 
     "@solodrama/node-audio-generation/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
+    "@solodrama/node-crop/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
+
     "@solodrama/node-director3d/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
     "@solodrama/node-frame-analysis/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
+
+    "@solodrama/node-grid-split/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
     "@solodrama/node-image/typescript": ["typescript@6.0.3", "https://registry.npmmirror.com/typescript/-/typescript-6.0.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 

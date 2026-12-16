@@ -6,7 +6,7 @@
         <div class="headActions"><el-button @click="emit('addSubtitle')">从镜头对白加字幕</el-button><el-button @click="emit('sync')">同步任务</el-button></div>
       </div>
       <div class="previewArea" :class="document.output.aspectRatio === '16:9' ? 'horizontal' : 'vertical'">
-        <div class="previewFrame" :style="{ aspectRatio: `${document.output.width} / ${document.output.height}` }">
+        <div class="previewFrame" :class="{ hasVideo: !!previewUrl }" :style="{ aspectRatio: `${document.output.width} / ${document.output.height}` }">
           <video v-if="previewUrl" ref="videoRef" :key="selectedItem?.id" :src="previewUrl" controls preload="metadata" @play="playing = true" @pause="playing = false" />
           <div v-else class="previewEmpty"><icon-video :size="42" /><strong>选择时间轴片段预览</strong><span>画面、字幕和音频共用这条时间线</span></div>
           <div v-if="document.output.subtitle.enabled && previewSubtitle" class="subtitleOverlay" :style="subtitleStyle">{{ previewSubtitle.text }}</div>
@@ -103,4 +103,45 @@ function setAspect(value: "9:16" | "16:9") { props.document.output.aspectRatio =
 .editor { position: relative; min-height: 260px; margin-top: 12px; padding: 24px 0 0; overflow-x: auto; border-radius: 12px; background: #101114; }.ruler { position: relative; height: 22px; margin: 0 12px; border-bottom: 1px solid #2b2d33; }.ruler span { position: absolute; top: 0; color: #777; font: 9px/1 ui-monospace, monospace; transform: translateX(-50%); }.lane { display: grid; grid-template-columns: 56px minmax(760px, 1fr); min-height: 58px; border-bottom: 1px solid #24262b; }.laneLabel { display: grid; place-items: center; color: #888; background: #15161a; font-size: 11px; }.laneContent { position: relative; margin: 6px 10px; border-radius: 7px; background: #17191e; }.clip { position: absolute; top: 4px; bottom: 4px; display: grid; min-width: 28px; align-content: center; gap: 2px; overflow: hidden; padding: 5px 7px; border: 1px solid #3c4655; border-radius: 7px; color: #dce5ef; background: #253141; text-align: left; cursor: pointer; }.clip.active { border-color: var(--el-color-primary); box-shadow: 0 0 0 1px var(--el-color-primary) inset; }.clip strong, .clip small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.clip strong { font-size: 11px; }.clip small { color: #aab5c2; font-size: 9px; }.subtitleClip { border-color: #6d5523; background: #3a301c; color: #f5d98f; }.audioClip { border-color: #24533d; background: #173326; color: #9de1bd; }.wave { position: absolute; inset: 6px; opacity: .22; background: repeating-linear-gradient(90deg, #9de1bd 0 2px, transparent 2px 7px); }
 .inspector { display: grid; gap: 12px; }.inspector section { display: grid; gap: 9px; padding-bottom: 12px; border-bottom: 1px solid var(--el-border-color-lighter); }.sectionTitle h3, .sectionTitle span { margin: 0; }.sectionTitle h3 { font-size: 14px; }.sectionTitle span { color: var(--el-text-color-secondary); font-size: 10px; }.presetButtons button, .formatButtons button { display: grid; flex: 1; gap: 3px; padding: 9px; border: 1px solid var(--el-border-color-light); border-radius: 9px; color: inherit; background: var(--el-fill-color-lighter); text-align: left; cursor: pointer; }.presetButtons button.active, .formatButtons button.active { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }.presetButtons strong { font-size: 12px; }.presetButtons span { color: var(--el-text-color-secondary); font-size: 9px; }.subtitleForm { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }.inlineFields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }.soundCreate { display: grid; gap: 7px; }.wideButton { width: 100%; margin: 0; }.exportSection p { margin: 0; color: var(--el-text-color-secondary); font-size: 11px; overflow-wrap: anywhere; }.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }.stats div { display: grid; place-items: center; gap: 2px; padding: 7px 3px; border-radius: 8px; background: var(--el-fill-color-lighter); }.stats strong { font-size: 14px; }.stats span { color: var(--el-text-color-secondary); font-size: 9px; }
 @media (max-width: 1180px) { .timelineWorkspace { grid-template-columns: 1fr; }.inspector { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.timelineWorkspace .previewArea { border: 1px solid var(--studio-border); background: var(--studio-surface-muted); }
+.timelineWorkspace .previewFrame { background: #111319; box-shadow: 0 10px 26px rgb(31 43 64 / 14%); }
+.timelineWorkspace .previewEmpty { color: var(--studio-text-muted); }
+.timelineWorkspace .previewEmpty strong { color: var(--studio-text); }
+.timelineWorkspace .editor { border: 1px solid var(--studio-border); background: var(--studio-surface-soft); }
+.timelineWorkspace .ruler { border-bottom-color: var(--studio-border); }
+.timelineWorkspace .ruler span { color: var(--studio-text-muted); }
+.timelineWorkspace .lane { border-bottom-color: var(--studio-border-soft); }
+.timelineWorkspace .laneLabel { color: var(--studio-text-muted); background: var(--studio-surface-muted); }
+.timelineWorkspace .laneContent { border: 1px solid var(--studio-border-soft); background: var(--studio-surface); }
+.timelineWorkspace .clip { border-color: color-mix(in srgb, var(--el-color-primary) 28%, var(--studio-border)); color: var(--studio-text); background: var(--el-color-primary-light-9); }
+.timelineWorkspace .clip small { color: var(--studio-text-muted); }
+.timelineWorkspace .clip.active { border-color: var(--el-color-primary); box-shadow: 0 0 0 1px var(--el-color-primary) inset; }
+.timelineWorkspace .subtitleClip { border-color: #dfc386; color: #73541a; background: #fbf3e2; }
+.timelineWorkspace .audioClip { border-color: #a6d5be; color: #28684d; background: #ebf7f1; }
+.timelineWorkspace .wave { background: repeating-linear-gradient(90deg, #4a9c77 0 2px, transparent 2px 7px); opacity: .3; }
+.timelineWorkspace .workspaceCard { border-color: var(--studio-border); background: var(--studio-surface); box-shadow: 0 4px 16px rgb(31 43 64 / 4%); }
+
+/* 第二轮验收：压缩预览高度，720px 首屏内直接露出时间轴编辑器。 */
+.timelineWorkspace .previewArea { min-height: 300px; padding: 12px; }
+.timelineWorkspace .previewEmpty { min-height: 270px; }
+.timelineWorkspace .previewArea.vertical .previewFrame,
+.timelineWorkspace .previewArea.horizontal .previewFrame { width: auto; height: 330px; max-height: 330px; max-width: 100%; }
+.timelineWorkspace .transport { margin-top: 8px; }
+.timelineWorkspace .editor { margin-top: 10px; }
+
+/* 修复窄工作区下播放控制与素材选择器互相挤压导致文字竖排。 */
+.timelineWorkspace .transport { flex-wrap: wrap; gap: 7px 10px; }
+.timelineWorkspace .transport > strong,
+.timelineWorkspace .transport > span { white-space: nowrap; }
+.timelineWorkspace .transport .composer { flex: 1 1 340px; justify-content: flex-end; min-width: 0; }
+.timelineWorkspace .transport .composer :deep(.el-select:first-child) { width: 104px; }
+.timelineWorkspace .transport .composer :deep(.el-select:nth-child(2)) { width: min(180px, 100%); }
+
+/* 第三轮审核修复：空态不显示纯黑大块，预览随视口收缩，让时间线轨道更早进入首屏。 */
+.timelineWorkspace .previewArea { min-height: 260px; }
+.timelineWorkspace .previewFrame:not(.hasVideo) { border: 1px dashed var(--studio-border); background: var(--studio-surface-soft); }
+.timelineWorkspace .previewArea.vertical .previewFrame,
+.timelineWorkspace .previewArea.horizontal .previewFrame { height: clamp(220px, 34dvh, 320px); max-height: clamp(220px, 34dvh, 320px); }
+.timelineWorkspace .previewEmpty { min-height: 220px; }
 </style>

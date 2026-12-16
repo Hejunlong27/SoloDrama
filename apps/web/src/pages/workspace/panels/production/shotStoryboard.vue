@@ -13,6 +13,7 @@
         <small>{{ currentVideoTask ? `对应镜 ${currentVideoTask.start}-${currentVideoTask.end} · ${groupShots.length} 个分镜` : scene.title }}</small>
       </div>
       <div class="headerActions">
+        <el-button class="generationToggleButton" size="small" :title="generationSettingsSummary" :aria-label="`生成参数：${generationSettingsSummary}`" @click="generationSettingsExpanded = !generationSettingsExpanded">{{ generationSettingsExpanded ? "收起生成参数" : `生成参数 · ${generationSettingsButtonLabel}` }}</el-button>
         <el-button size="small" @click="emit('move', -1)">上移</el-button>
         <el-button size="small" @click="emit('move', 1)">下移</el-button>
         <el-button size="small" @click="emit('split')">拆分</el-button>
@@ -22,7 +23,7 @@
     </header>
 
     <div class="shotNavigator">
-      <div class="capabilityBar">
+      <div v-show="generationSettingsExpanded" class="capabilityBar">
         <section class="capabilitySection">
           <div class="capabilitySectionHead"><strong>视频生成</strong><span>当前视频任务组共用</span></div>
           <label class="capabilityField capabilityModelField">
@@ -40,7 +41,7 @@
           <div class="capabilityFoot">
             <el-tag size="small" effect="plain">单段上限 {{ maxSegmentDuration }} 秒</el-tag>
             <el-tag size="small" type="success" effect="plain">{{ referenceModeLabel }}</el-tag>
-            <small>{{ usesWholeGridReference ? "长段模型优先使用整张分镜宫格；没有总图时回退组内首帧" : "H3 依次使用组内每个镜头的首帧，图片参考总数不超过 9 张" }}</small>
+            <small>{{ usesWholeGridReference ? "整张宫格参考；无总图时回退组内首帧" : "使用组内逐镜首帧，参考图上限 9 张" }}</small>
           </div>
         </section>
         <section class="capabilitySection">
@@ -57,14 +58,14 @@
             <span>图片分辨率</span>
             <el-select v-model="imageSize" size="small" aria-label="图片分辨率"><el-option v-for="size in imageSizeOptions" :key="size" :label="size" :value="size" /></el-select>
           </label>
-          <div class="capabilityFoot"><small>图片参数只作用于当前镜头的站位、首帧和参考图生成，不改变视频任务组参数。</small></div>
+          <div class="capabilityFoot"><small>仅作用于当前镜头的首帧、站位和参考图。</small></div>
         </section>
       </div>
       <div class="navigatorHead">
         <strong>{{ currentEpisodeGroup?.label || `第${episode.number}集` }} · 视频任务 {{ currentVideoTaskIndex + 1 }} / {{ videoTaskGroups.length }}</strong>
         <span>{{ currentVideoTask?.label }} · 镜 {{ currentVideoTask?.start }}-{{ currentVideoTask?.end }} · {{ formatDuration(currentVideoTask?.duration || 0) }}</span>
       </div>
-      <el-slider :modelValue="currentVideoTaskIndex" :min="0" :max="Math.max(0, videoTaskGroups.length - 1)" :showTooltip="false" @update:modelValue="selectTaskSlider" />
+      <el-slider class="taskSlider" :modelValue="currentVideoTaskIndex" :min="0" :max="Math.max(0, videoTaskGroups.length - 1)" :showTooltip="false" @update:modelValue="selectTaskSlider" />
       <div class="shotFilmstrip">
         <button v-for="group in videoTaskGroups" :key="group.key" type="button" :class="{ active: group.key === currentVideoTask?.key }" :title="`${group.label} · 镜${group.start}-${group.end}`" @click="group.shots[0] && emit('selectShot', group.shots[0].id)">
           <span>{{ group.label }}</span>
@@ -173,7 +174,7 @@ type GroupTake = { take: ShotTake; ownerShotId: string };
 const props = defineProps<{
   directory: string; document: ProductionDocument; shot: ProductionShot; scene: ProductionScene; episode: ProductionEpisode;
   languageModels: Model[]; mediaModels: (Model & { type: "image" | "video" | "audio" })[]; shotOptions: ShotOption[];
-  defaultImageModelKey?: string; defaultVideoModelKey?: string; generating: boolean;
+  defaultImageModelKey?: string; defaultVideoModelKey?: string; segmentDuration?: number; generating: boolean;
 }>();
 const emit = defineEmits<{
   dirty: []; changed: [document: ProductionDocument]; refresh: []; confirm: [confirmed: boolean]; move: [direction: -1 | 1]; split: []; merge: []; sync: [];
@@ -191,6 +192,7 @@ const imageModelKey = ref("");
 const optimizing = ref<"general" | "h3" | "">("");
 const sheetDialogVisible = ref(false);
 const continuityDialogVisible = ref(false);
+const generationSettingsExpanded = ref(false);
 const imageModels = computed(() => filterGenerationModels(props.mediaModels.filter(model => model.type === "image")));
 const videoModels = computed(() => filterGenerationModels(props.mediaModels.filter(model => model.type === "video")));
 const shotOptionLabel = computed(() => `${props.scene.number}-${props.shot.number}`);
@@ -234,6 +236,7 @@ const imageSizeOptions = computed(() => uniqueValues(selectedImageModel.value?.i
 const imageRatioOptions = computed(() => uniqueValues(selectedImageModel.value?.imageRatios ?? []));
 const preferredVideoResolution = computed(() => {
   const label = selectedVideoModel.value?.label || "";
+  if (selectedVideoModel.value?.providerId === "solodramaTela" && videoResolutionOptions.value.includes("768P")) return "768P";
   if (/happy\s*wan|happywan/i.test(label) && videoResolutionOptions.value.includes("480p")) return "480p";
   if (/h3|minimax/i.test(label) && /均衡版/.test(label) && videoResolutionOptions.value.includes("0.5MP")) return "0.5MP";
   if (/h3|minimax/i.test(label) && videoResolutionOptions.value.includes("0.8MP")) return "0.8MP";
@@ -279,10 +282,11 @@ const imageRatio = computed({
 const isH3VideoModel = computed(() => /h3|minimax/i.test(selectedVideoModel.value?.label || ""));
 const maxSegmentDuration = computed(() => {
   const durations = (selectedVideoModel.value?.durationResolutionMap ?? []).flatMap(item => item.duration).filter(value => Number.isFinite(value) && value > 0);
-  if (durations.length) return Math.max(...durations);
-  if (/happy\s*wan|happywan|wan2\.?[25]/i.test(selectedVideoModel.value?.label || "")) return 45;
-  if (isH3VideoModel.value) return 15;
-  return 15;
+  let modelMax = 15;
+  if (durations.length) modelMax = Math.max(...durations);
+  else if (/happy\s*wan|happywan|wan2\.?[25]/i.test(selectedVideoModel.value?.label || "")) modelMax = 45;
+  const preferred = Number(props.segmentDuration);
+  return Number.isFinite(preferred) && preferred > 0 ? Math.min(modelMax, preferred) : modelMax;
 });
 const usesWholeGridReference = computed(() => !isH3VideoModel.value && /happy\s*wan|happywan|wan2\.?[25]/i.test(selectedVideoModel.value?.label || ""));
 const videoTaskGroups = computed<VideoTaskGroup[]>(() => {
@@ -366,6 +370,17 @@ function formatDuration(value: number) {
 }
 const currentVideoTask = computed(() => videoTaskGroups.value.find(group => group.shots.some(shot => shot.id === props.shot.id)) ?? videoTaskGroups.value[0]);
 const currentVideoTaskIndex = computed(() => Math.max(0, videoTaskGroups.value.findIndex(group => group.key === currentVideoTask.value?.key)));
+const generationSettingsSummary = computed(() => {
+  const label = selectedVideoModel.value?.label || "未选择模型";
+  return `${videoResolution.value || "默认分辨率"} · ${label}`;
+});
+const generationSettingsButtonLabel = computed(() => {
+  const resolution = videoResolution.value || "默认";
+  const model = selectedVideoModel.value;
+  if (model?.providerId === "solodramaTela") return `${resolution} · Tela H3`;
+  const label = model?.label || "未选模型";
+  return `${resolution} · ${label.length > 12 ? `${label.slice(0, 12)}…` : label}`;
+});
 const groupShots = computed(() => currentVideoTask.value?.shots ?? [props.shot]);
 const groupTakeEntries = computed<GroupTake[]>(() => groupShots.value.flatMap(shot => shot.takes.map(take => ({ take, ownerShotId: shot.id }))));
 const selectedTakeEntry = computed(() => groupTakeEntries.value.find(entry => entry.take.id === groupShots.value.find(shot => shot.selectedTakeId)?.selectedTakeId)
@@ -509,4 +524,46 @@ function optimizeForModel() {
 .storyboardDialog :deep(.el-dialog__body) { max-height: 94vh; overflow: auto; padding: 10px; }
 @media (max-width: 1500px) { .studioGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }.shotSelect { width: min(340px, 36vw); } }
 @media (max-width: 1180px) { .capabilityBar { grid-template-columns: 1fr; }.studioGrid { grid-template-columns: 1fr; }.assetColumn, .promptColumn, .outputColumn { height: auto; max-height: none; }.assetColumn { grid-template-rows: repeat(3, minmax(260px, auto)); }.infoSplit { grid-template-columns: 1fr; } }
+
+/* 第二轮验收：默认收起参数区，首屏直接看到参考资产、提示词和视频三栏。 */
+.shotStudio { gap: 10px; }
+.shotStudio .studioHeader { padding: 10px 14px; }
+.generationToggleButton { max-width: 290px; }
+.generationToggleButton :deep(> span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shotStudio .shotNavigator { gap: 5px; padding: 8px 12px; }
+.shotStudio .capabilityBar { gap: 8px; padding-bottom: 6px; }
+.shotStudio .capabilitySection { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr) minmax(0, .85fr); gap: 6px 8px; padding: 8px 10px; }
+.shotStudio .capabilityField { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; }
+.shotStudio .capabilityField > span { color: var(--el-text-color-secondary); font-size: 10px; font-weight: 500; white-space: nowrap; }
+.shotStudio .capabilityFoot { gap: 4px 6px; }
+.shotStudio .capabilityFoot small { font-size: 10px; }
+.shotStudio .taskSlider { display: none; }
+.shotStudio .shotFilmstrip button { flex-basis: 88px; min-width: 88px; height: 46px; grid-template-rows: 18px 14px; gap: 1px; padding: 5px 8px; }
+.shotStudio .shotFilmstrip span { font-size: 12px; }
+.shotStudio .shotFilmstrip small { font-size: 10px; }
+.shotStudio .groupShotStrip { padding-top: 0; }
+.shotStudio .groupShotStrip button { padding: 4px 7px; font-size: 10px; }
+.shotStudio .studioGrid { gap: 12px; }
+
+/* 第二轮复核：修复任务栏挤压与提示词列标题竖排问题。 */
+.shotStudio .studioHeader { flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.shotStudio .shotSelector { flex: 1 1 420px; gap: 8px; }
+.shotStudio .shotSelect { flex: 1 1 180px; width: auto; min-width: 150px; max-width: 260px; }
+.shotStudio .shotSelector > small { display: none; }
+.shotStudio .headerActions { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.shotStudio .generationToggleButton { max-width: 190px; }
+.shotStudio .promptColumnHeader { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
+.shotStudio .promptColumnHeader > div:first-child { min-width: 0; }
+.shotStudio .promptActions { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+
+/* 1024 宽度仍保留参考资产、提示词、视频片段三栏并列，避免关键控制点上下拆散。 */
+@media (min-width: 960px) and (max-width: 1180px) {
+  .shotStudio .studioGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .shotStudio .assetColumn, .shotStudio .promptColumn, .shotStudio .outputColumn { height: auto; max-height: none; }
+}
+
+/* 第三轮审核修复：三栏高度随视口收敛，避免固定 840px 导致首屏看不到视频结果。 */
+.shotStudio .assetColumn, .shotStudio .promptColumn, .shotStudio .outputColumn { height: clamp(520px, calc(100dvh - 360px), 840px); }
+.shotStudio .assetColumn, .shotStudio .outputColumn { overflow: auto; }
+.shotStudio .outputColumn .videoPreview { min-height: 260px; }
 </style>

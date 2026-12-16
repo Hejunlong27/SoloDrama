@@ -83,7 +83,7 @@
 <script setup lang="ts">
 import { translate } from "@solodrama/i18n/vue";
 import { computed, defineAsyncComponent, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef, watch, type ComponentPublicInstance } from "vue";
-import { useRouter, onBeforeRouteLeave } from "vue-router";
+import { useRoute, useRouter, onBeforeRouteLeave } from "vue-router";
 import axios from "axios";
 import { IconVector, IconFileText, IconPointer, IconHandStop, IconPlus, IconSearch, IconLayoutDashboard } from "@tabler/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -99,10 +99,14 @@ import floatingAgent from "./components/floatingAgent.vue";
 import agentPet from "./components/agentPet.vue";
 import productionPanel from "./panels/production/productionPanel.vue";
 
+const route = useRoute();
 const router = useRouter();
 const documentPanel = defineAsyncComponent(() => import("./panels/document/index.vue"));
 
-const activePanel = ref<"canvas" | "workbench" | "document">("canvas");
+const requestedPanel = String(route.query.panel || "");
+const activePanel = ref<"canvas" | "workbench" | "document">(
+  requestedPanel === "workbench" || requestedPanel === "document" ? requestedPanel : "canvas",
+);
 const productionPanelRef = ref<InstanceType<typeof productionPanel>>();
 const selectedTool = ref<"move" | "hand">("move");
 const sideButtonEvents = ["mousedown", "mouseup", "auxclick"] as const;

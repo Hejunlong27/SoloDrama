@@ -230,7 +230,7 @@ function generateVariantSource() {
 .masterLockInfo strong, .masterLockInfo small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .masterLockInfo strong { font-size: 13px; }
 .masterLockInfo small { color: var(--el-text-color-secondary); font-size: 10px; }
-.mainVisual { position: relative; display: grid; min-height: 360px; place-items: center; overflow: hidden; border-radius: 12px; background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 24px 24px; }
+.mainVisual { position: relative; display: grid; min-height: 360px; place-items: center; overflow: hidden; border-radius: 12px; background: linear-gradient(135deg, var(--el-fill-color-extra-light), var(--el-fill-color-light)); }
 .mainVisual img { width: 100%; height: 100%; max-height: 480px; object-fit: contain; }
 .emptyVisual { display: grid; place-items: center; gap: 9px; color: var(--el-text-color-placeholder); font-size: 11px; }
 .masterPreviewHint { position: absolute; right: 10px; bottom: 10px; padding: 5px 8px; border-radius: 7px; color: var(--el-text-color-primary); background: color-mix(in srgb, var(--el-bg-color) 82%, transparent); font-size: 10px; }

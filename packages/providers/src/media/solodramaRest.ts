@@ -34,6 +34,7 @@ type ProviderTaskData = Record<string, unknown>;
 type Context = { config: { baseUrl?: string; apiKey?: string; headers?: string }; models: ProviderModel[]; signal?: AbortSignal; saveTaskData?: (data: ProviderTaskData) => Promise<void>; tool: { fetch: typeof fetch; errorMessage(value: unknown): string } };
 const defaultRest: RestModel = { endpoint: "/v1/images/generations", method: "POST", request: { model: "{{model}}", prompt: "{{prompt}}", images: "{{images}}", size: "{{size}}", ratio: "{{ratio}}" }, response: { mode: "sync", itemsPath: "data", urlPath: "url" } };
 const rules: readonly ProviderFormRule[] = [
+  { type: "switch", field: "enabled", title: "启用自定义 REST 模型", value: false },
   { type: "input", field: "baseUrl", title: "REST API 基础地址", value: "http://127.0.0.1:8000", props: { placeholder: "https://api.example.com" } },
   { type: "input", field: "apiKey", title: "API Key", value: "", props: { type: "password", placeholder: "可选；默认使用 Authorization: Bearer" } },
   { type: "textarea", field: "headers", title: "默认请求头（JSON）", value: "{}", props: { rows: 4, placeholder: "{\"X-Client\":\"SoloDrama\"}" } },
@@ -59,7 +60,7 @@ export default {
   label: "自定义 REST 模型 API",
   apiKeyOptional: true,
   version: "1.0.0",
-  readme: "在模型列表中添加模型，并在模型的“更多配置（JSON）”中填写 rest 映射。支持同步响应与异步任务轮询；图片、视频和音频结果均可返回 URL 或 base64。",
+  readme: "先在连接配置中打开“启用自定义 REST 模型”并填写服务地址，普通模型选择器才会显示 REST 模型。可在模型列表中调整模型，并在模型的“更多配置（JSON）”中填写 rest 映射。支持同步响应与异步任务轮询；图片、视频和音频结果均可返回 URL 或 base64。",
   rules,
   models: [
     { id: "rest-image", label: "REST 图片模型", type: "image" as const, mode: ["text", "singleImage", "multiReference"], imageSizes: ["1024x1024"], imageRatios: ["1:1", "16:9", "9:16"], rest: { endpoint: "/v1/images/generations", method: "POST", request: { model: "{{model}}", prompt: "{{prompt}}", images: "{{images}}", size: "{{size}}", ratio: "{{ratio}}" }, response: { mode: "sync", itemsPath: "data", urlPath: "url" } } },

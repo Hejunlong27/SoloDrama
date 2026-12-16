@@ -1043,4 +1043,62 @@ function escapeHtml(value: string) { return value.replace(/[&<>"']/g, char => ({
 @media (max-width: 620px) { .comicSectionHeader { align-items: flex-start; flex-direction: column; }.comicHeaderActions { justify-content: flex-start; }.pageToolbar { align-items: flex-start; flex-direction: column; }.pagePreview { padding: 10px; }.readerOverlay { padding: 0; }.readerDialog { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }.readerStage { padding: 12px; } }
 
 .panelCandidates { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid #29292f; }.panelCandidates > header { display: flex; align-items: center; justify-content: space-between; }.panelCandidates > header strong { font-size: 10px; }.panelCandidates > header span { color: #77777e; font-size: 8px; }.panelCandidateGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }.panelCandidateGrid button { display: grid; gap: 3px; padding: 3px; border: 1px solid #2d2d34; border-radius: 6px; color: #aaa; background: #111114; text-align: left; cursor: pointer; }.panelCandidateGrid button.active { border-color: #579ed0; background: #1d2b36; }.panelCandidateGrid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; }.panelCandidateGrid span, .panelCandidateGrid small { overflow: hidden; padding: 0 2px; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }.panelCandidateGrid small { color: #77777e; }.thumbnailButton { min-height: 26px; border: 1px solid #3e5970; border-radius: 6px; color: #cfe7f6; background: #1d2b36; font: inherit; font-size: 9px; cursor: pointer; }.thumbnailButton:disabled { opacity: .4; cursor: default; }
+
+.comicStudioEditor { color: var(--studio-text); }
+.chapterRail, .comicWorkspace, .panelInspector, .motionInspector { border-color: var(--studio-border); background: var(--studio-surface); }
+.chapterRail > header span, .comicSectionHeader > div > span, .panelInspector > header span, .motionInspector header span, .historyDialog > header span, .historyItem span, .readerHeader span { color: var(--el-color-primary); }
+.chapterRail > header button, .comicHeaderActions button, .pageToolbar button, .bubbleSection button, .addPanelButton, .motionInspector button { border-color: var(--studio-border); color: var(--studio-text-soft); background: var(--studio-surface); }
+.chapterRail > header button:hover, .comicHeaderActions button:hover, .pageToolbar button:hover, .bubbleSection button:hover, .addPanelButton:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--studio-primary-soft); }
+.chapterItem { color: var(--studio-text-soft); }
+.chapterItem:hover, .chapterItem.active { color: var(--studio-text); background: var(--studio-surface-soft); }
+.chapterItem.active { box-shadow: inset 2px 0 var(--el-color-primary); }
+.chapterItem span { color: var(--el-color-primary); }
+.chapterItem small, .emptyRail, .comicStudioEditor label, .largeComicEmpty span, .motionToolbar small, .motionEmpty, .audioEditor > header small, .audioEditor > header > span, .subtitleEditor > header small, .subtitleEditor > header > span, .waveformPanel small, .readerHeader small, .readerFooter small, .panelCandidates > header span, .panelCandidateGrid small, .historyDialog > header small { color: var(--studio-text-muted); }
+.comicHeaderActions button.primary { border-color: var(--el-color-primary); color: #fff; background: var(--el-color-primary); }
+.comicStudioEditor input, .comicStudioEditor textarea, .comicStudioEditor select, .audioComposer select, .audioComposer input, .subtitleComposer textarea, .subtitleComposer select, .subtitleComposer input, .readerHeaderActions select, .readerHeaderActions button, .readerNav button { border-color: var(--studio-border); color: var(--studio-text); background: var(--studio-surface); }
+.comicStudioEditor input:focus, .comicStudioEditor textarea:focus, .comicStudioEditor select:focus { border-color: var(--el-color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--el-color-primary) 14%, transparent); }
+.comicEmptyHint, .emptyBubble, .audioEmpty, .subtitleEmpty { border-color: var(--studio-border); color: var(--studio-text-muted); background: var(--studio-surface-soft); }
+.pageTabs button.active, .layoutTools button.active { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--studio-primary-soft); }
+.layoutTools > span, .panelImagePlaceholder, .emptyPage, .motionInspectorEmpty, .historyEmpty, .readerEmpty { color: var(--studio-text-muted); }
+.pagePreview { border-color: var(--studio-border); background: var(--studio-surface-soft); }
+.comicPageCanvas { border-color: var(--studio-border); background: #f3f3f5; box-shadow: 0 12px 34px rgb(31 43 64 / 16%); }
+.emptyPage strong, .largeComicEmpty strong, .motionEmpty strong { color: var(--studio-text); }
+.emptyPage button { color: var(--studio-text-soft); background: var(--studio-surface-muted); }
+.panelInspector > header button, .bubbleItem > button:last-child, .dangerButton { color: var(--studio-danger) !important; }
+.panelImagePanel > img, .panelImagePlaceholder { border-color: var(--studio-border); background: var(--studio-surface-soft); }
+.generationControls button, .audioComposer button, .subtitleComposer button, .thumbnailButton { border-color: color-mix(in srgb, var(--el-color-primary) 36%, var(--studio-border)); color: var(--el-color-primary); background: var(--studio-primary-soft); }
+.generationStatus { color: #356f9e; background: #e8f2fa; }
+.generationStatus.completed { color: var(--studio-success); background: var(--el-color-success-light-9); }
+.generationStatus.failed, .generationStatus.rejected { color: var(--studio-danger); background: var(--el-color-danger-light-9); }
+.generationStatus button { border-color: var(--el-color-danger-light-5); color: var(--studio-danger); background: transparent; }
+.voiceControls, .waveformPanel { border-color: var(--studio-border); background: var(--studio-surface-soft); }
+.voiceButton { border-color: var(--el-color-primary-light-5) !important; color: var(--el-color-primary) !important; background: var(--studio-primary-soft) !important; }
+.panelCandidates { border-color: var(--studio-border); }
+.panelCandidateGrid button { border-color: var(--studio-border); color: var(--studio-text-soft); background: var(--studio-surface-soft); }
+.panelCandidateGrid button.active { border-color: var(--el-color-primary); background: var(--studio-primary-soft); }
+
+.motionStage { border-color: var(--studio-border); background: var(--studio-surface-soft); }
+.motionToolbar { color: var(--studio-text-soft); }
+.motionTrack, .audioLaneTrack, .subtitleTrack { border-color: var(--studio-border); background: repeating-linear-gradient(90deg, var(--studio-surface-soft) 0 79px, var(--studio-surface-muted) 79px 80px); }
+.motionClip, .audioClip, .subtitleClip { border-color: var(--el-color-primary-light-5); color: var(--studio-text); background: var(--studio-primary-soft); }
+.motionClip.active, .audioClip.active, .subtitleClip.active { border-color: var(--el-color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--el-color-primary) 28%, transparent); }
+.audioClip.music { border-color: #c2bdeb; color: #494078; background: #f0eeff; }
+.audioClip.sfx { border-color: #dfc48e; color: #70521c; background: #fbf2df; }
+.subtitleClip.narration { border-color: #dfc48e; color: #70521c; background: #fbf2df; }
+.subtitleClip.sfx { border-color: #e1a8ad; color: #7e3037; background: #fcecec; }
+.audioLane > span { color: var(--studio-text-muted); background: var(--studio-surface-soft); }
+.historyOverlay, .readerOverlay { background: rgb(22 28 39 / 42%); }
+.historyDialog, .readerDialog { border-color: var(--studio-border); color: var(--studio-text); background: var(--studio-surface); box-shadow: 0 30px 90px rgb(31 43 64 / 22%); }
+.historyDialog > header button { color: var(--studio-text-soft); }
+.historyItem { border-color: var(--studio-border); background: var(--studio-surface-soft); }
+.historyItem button { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); background: var(--studio-primary-soft); }
+.readerHeader, .readerFooter { border-color: var(--studio-border-soft); background: var(--studio-surface); }
+.readerHeaderActions button.active { color: #fff; background: var(--el-color-primary); }
+.readerStage { background: var(--studio-bg); }
+.readerFooter span { color: var(--studio-text-soft); }
+.readerPage { background: #f5f2e9; box-shadow: 0 18px 48px rgb(31 43 64 / 18%); }
+.readerPanel { border-color: #111; background: #fff; }
+
+/* 第三轮审核修复：删除类危险按钮保持浅色背景，不出现深色块。 */
+.dangerButton { border-color: color-mix(in srgb, var(--studio-danger) 35%, var(--studio-border)) !important; background: var(--el-color-danger-light-9) !important; }
 </style>

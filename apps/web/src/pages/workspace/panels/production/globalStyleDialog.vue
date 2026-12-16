@@ -1,34 +1,54 @@
 <template>
-  <el-dialog v-model="visible" title="全局画风" width="min(1120px, 94vw)" alignCenter appendToBody destroyOnClose>
+  <el-dialog v-model="visible" title="全局画风" width="min(1180px, 94vw)" alignCenter appendToBody destroyOnClose>
     <div class="styleToolbar">
-      <el-input v-model="search" clearable placeholder="搜索风格" />
-      <el-segmented v-model="group" :options="groupOptions" />
+      <el-input v-model="search" clearable placeholder="搜索风格" aria-label="搜索风格" />
+      <el-segmented v-model="group" :options="groupOptions" aria-label="画风分组" />
       <el-button type="primary" :loading="saving" @click="save">应用全局画风</el-button>
     </div>
     <p v-if="currentStyle" class="currentStyle">当前画风：{{ currentStyle.nameZh }}</p>
-    <el-scrollbar maxHeight="68vh">
-      <div class="styleGrid">
-        <button v-for="(style, index) in filteredStyles" :key="style.key" type="button" class="styleCard" :class="{ active: form.styleKey === style.key }" :style="cardStyle(style.groupKey, index)" @click="selectStyle(style.key)">
-          <span class="styleGroup">{{ style.groupLabel }}</span>
-          <strong>{{ style.nameZh }}</strong>
-          <small>{{ compact(style.promptZh, 88) }}</small>
-          <i>{{ form.styleKey === style.key ? '已选择' : '选择' }}</i>
+    <el-scrollbar maxHeight="44vh">
+      <div v-if="filteredStyles.length" class="styleGrid">
+        <button
+          v-for="(style, index) in filteredStyles"
+          :key="style.key"
+          type="button"
+          class="styleCard"
+          :class="{ active: form.styleKey === style.key }"
+          :aria-pressed="form.styleKey === style.key"
+          @click="selectStyle(style.key)">
+          <span class="stylePreview" :style="styleCardBackground(style.key, style.groupKey, index)">
+            <img v-if="stylePreviewImages[style.key]" :src="stylePreviewImages[style.key]" :alt="`${style.nameZh}展示样图`" loading="lazy" />
+            <span class="styleGroup">{{ style.groupLabel }}</span>
+            <span v-if="form.styleKey === style.key" class="selectedBadge">已选择</span>
+          </span>
+          <span class="styleBody">
+            <strong>{{ style.nameZh }}</strong>
+            <small>{{ compact(style.promptZh, 68) }}</small>
+            <i>{{ form.styleKey === style.key ? '当前项目画风' : '点击选择' }}</i>
+          </span>
         </button>
       </div>
-      <el-empty v-if="!filteredStyles.length" description="没有匹配的画风" />
+      <el-empty v-else description="没有匹配的画风" :imageSize="64" />
     </el-scrollbar>
     <el-form labelPosition="top" class="stylePrompt">
-      <el-form-item label="画风提示词"><el-input v-model="form.stylePrompt" type="textarea" :rows="4" /></el-form-item>
+      <el-form-item label="画风提示词">
+        <el-input v-model="form.stylePrompt" type="textarea" :rows="3" resize="vertical" />
+      </el-form-item>
     </el-form>
-    <template #footer><el-button @click="visible = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
+    <template #footer>
+      <el-button @click="visible = false">取消</el-button>
+      <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+    </template>
   </el-dialog>
-</template><script setup lang="ts">
+</template>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { enabledStyleGroups, getStylePrompt, readEnabledStyleKeys, styleByKey, stylePreferenceEvent, type StyleLibraryItem } from "@solodrama/node-shared/styleLibrary";
 import { projectSettingsPath, readSoloDramaProject, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { buildProjectSettings } from "@/lib/projectDefaults";
+import { stylePreviewImages, stylePreviewStyle } from "@/lib/stylePreviews";
 
 const visible = defineModel<boolean>({ default: false });
 const props = defineProps<{ directory: string }>();
@@ -70,12 +90,8 @@ function selectStyle(key: string) {
 function compact(value: string, max: number) {
   return value.length > max ? `${value.slice(0, max)}…` : value;
 }
-function cardStyle(groupKey: StyleLibraryItem["groupKey"], index: number) {
-  const palettes: Record<StyleLibraryItem["groupKey"], string[]> = {
-    realistic: ["#496479", "#786657"], "3d-special": ["#6f5c8f", "#456b77"], "2d": ["#8b5d67", "#4e7064"], custom: ["#666"],
-  };
-  const color = palettes[groupKey][index % 2] ?? "#555";
-  return { background: `linear-gradient(145deg, color-mix(in srgb, ${color} 34%, #111), #111 72%)` };
+function styleCardBackground(key: string, groupKey: StyleLibraryItem["groupKey"], index: number) {
+  return stylePreviewStyle(key, groupKey, index);
 }
 async function save() {
   if (!project.value || saving.value) return;
@@ -89,18 +105,27 @@ async function save() {
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "保存全局画风失败"); }
   finally { saving.value = false; }
 }
-</script><style scoped lang="scss">
+</script>
+<style scoped lang="scss">
 .styleToolbar { display: grid; grid-template-columns: minmax(180px, 1fr) auto auto; gap: 10px; margin-bottom: 12px; }
-.currentStyle { margin: 0 0 12px; color: var(--el-color-primary); font-size: 12px; }
-.styleGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding-right: 8px; }
-.styleCard { position: relative; display: flex; min-height: 150px; flex-direction: column; justify-content: flex-end; gap: 6px; overflow: hidden; padding: 14px; border: 1px solid rgb(255 255 255 / 10%); border-radius: 13px; color: #f5f5f2; text-align: left; cursor: pointer; }
-.styleCard::before { position: absolute; inset: 0; background: radial-gradient(circle at 75% 20%, rgb(255 255 255 / 18%), transparent 32%); content: ""; pointer-events: none; }
-.styleCard:hover, .styleCard.active { border-color: var(--el-color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--el-color-primary) 25%, transparent); }
-.styleCard strong, .styleCard small, .styleCard i, .styleGroup { position: relative; z-index: 1; }
-.styleCard strong { font-size: 16px; }.styleCard small { color: rgb(255 255 255 / 60%); font-size: 10px; line-height: 1.5; }
-.styleCard i { color: var(--el-color-primary-light-3); font-size: 10px; font-style: normal; }
-.styleGroup { align-self: flex-start; padding: 2px 6px; border-radius: 5px; background: rgb(0 0 0 / 28%); font-size: 9px; }
+.currentStyle { margin: 0 0 10px; color: var(--el-color-primary); font-size: 12px; font-weight: 600; }
+.styleGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 0 6px 4px 0; }
+.styleCard { display: flex; min-width: 0; flex-direction: column; padding: 0; overflow: hidden; border: 1px solid var(--studio-border); border-radius: 13px; color: var(--studio-text); background: var(--studio-surface); box-shadow: 0 2px 10px rgb(31 43 64 / 5%); text-align: left; cursor: pointer; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.styleCard:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--el-color-primary) 40%, var(--studio-border)); box-shadow: 0 8px 22px rgb(31 43 64 / 10%); }
+.styleCard:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+.styleCard.active { border-color: var(--el-color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--el-color-primary) 22%, transparent), 0 8px 22px rgb(31 43 64 / 10%); }
+.stylePreview { position: relative; display: block; overflow: hidden; aspect-ratio: 16 / 10; background: linear-gradient(150deg, var(--stylePreviewStart), var(--stylePreviewMid) 62%, var(--stylePreviewAccent)); }
+.stylePreview::before { position: absolute; inset: 0; background: radial-gradient(circle at 78% 22%, rgb(255 255 255 / 24%), transparent 36%); content: ""; pointer-events: none; }
+.stylePreview img { position: relative; display: block; width: 100%; height: 100%; object-fit: cover; }
+.styleGroup { position: absolute; left: 9px; top: 9px; padding: 3px 7px; border-radius: 6px; color: #fff; background: rgb(20 24 32 / 54%); font-size: 10px; backdrop-filter: blur(6px); }
+.selectedBadge { position: absolute; right: 9px; top: 9px; padding: 3px 7px; border-radius: 6px; color: #fff; background: var(--el-color-primary); font-size: 10px; font-weight: 650; }
+.styleBody { display: grid; min-width: 0; gap: 5px; padding: 11px 12px 12px; }
+.styleBody strong { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.styleBody small { display: -webkit-box; min-height: 32px; overflow: hidden; color: var(--studio-text-muted); font-size: 10px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.styleBody i { color: var(--studio-text-muted); font-size: 10px; font-style: normal; }
+.styleCard.active .styleBody i { color: var(--el-color-primary); font-weight: 650; }
 .stylePrompt { margin-top: 14px; }
-@media (max-width: 900px) { .styleGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }.styleToolbar { grid-template-columns: 1fr; } }
-@media (max-width: 620px) { .styleGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 980px) { .styleGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .styleToolbar { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .styleGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .styleCard { transition: none; } }
 </style>

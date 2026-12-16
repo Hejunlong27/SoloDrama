@@ -51,6 +51,7 @@
       <div class="sectionTitle"><div><h3>首帧生视频</h3><p>按顺序逐镜头生成，所有镜头完成后自动合成本集成片。</p></div><el-tag v-if="activeJob" :type="jobTagType(activeJob.status)">{{ jobStatusLabel(activeJob.status) }}</el-tag></div>
       <div class="generationGrid">
         <el-form-item label="H3 视频工作流"><el-select v-model="videoModelKey" filterable><el-option v-for="model in h3VideoModels" :key="modelKey(model)" :label="model.label" :value="modelKey(model)" /></el-select></el-form-item>
+        <el-form-item label="分辨率"><el-select v-model="videoResolution" :disabled="!videoResolutionOptions.length || episodeBusy" aria-label="视频分辨率"><el-option v-for="item in videoResolutionOptions" :key="item" :label="item" :value="item" /></el-select></el-form-item>
         <el-form-item label="测试范围"><el-select v-model="segmentLimit"><el-option label="整集全部镜头" value="all" /><el-option label="前 2 个镜头" :value="2" /><el-option label="前 5 个镜头" :value="5" /><el-option label="前 10 个镜头" :value="10" /></el-select></el-form-item>
         <div class="generateAction"><el-button type="primary" :loading="episodeBusy" :disabled="!canStartEpisode" @click="startEpisode">{{ segmentLimit === 'all' ? '生成整集（首帧生视频）' : `生成前 ${segmentLimit} 段首帧视频` }}</el-button></div>
       </div>
@@ -76,7 +77,7 @@ import { ElMessage } from "element-plus";
 import http from "@/lib/http";
 import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
-type MediaModel = { providerId: string; providerLabel?: string; modelId: string; label: string; type: "image" | "video" | "audio" };
+type MediaModel = { providerId: string; providerLabel?: string; modelId: string; label: string; type: "image" | "video" | "audio"; durationResolutionMap?: { duration: number[]; resolution: string[] }[] };
 type StartResult = { document: ProductionDocument; job: ProductionEpisodeVideoJob };
 const props = defineProps<{ directory: string; document: ProductionDocument; imageModels: MediaModel[]; videoModels: MediaModel[]; initialEpisodeId?: string }>();
 const emit = defineEmits<{ changed: [document: ProductionDocument]; refresh: []; dirty: [] }>();
@@ -85,6 +86,7 @@ const selectedSheetId = ref("");
 const sheetMode = ref<"9" | "25">("25");
 const imageModelKey = ref("");
 const videoModelKey = ref("");
+const videoResolution = ref("");
 const segmentLimit = ref<"all" | number>("all");
 const sheetBusy = ref(false);
 const episodeBusy = ref(false);
@@ -93,6 +95,14 @@ const localDirty = ref(false);
 const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets);
 const imageModelOptions = computed(() => props.imageModels);
 const h3VideoModels = computed(() => props.videoModels.filter(model => (model.providerId === "solodramaComfyHub" || model.providerId === "solodramaTela") && /h3|minimax/i.test(model.label)));
+
+const selectedVideoModel = computed(() => pickModel(h3VideoModels.value, videoModelKey.value));
+const videoResolutionOptions = computed(() => [...new Set((selectedVideoModel.value?.durationResolutionMap ?? []).flatMap(item => item.resolution))]);
+function preferredVideoResolution(model?: MediaModel) {
+  const options = [...new Set((model?.durationResolutionMap ?? []).flatMap(item => item.resolution))];
+  if (model?.providerId === "solodramaTela" && options.includes("768P")) return "768P";
+  return options[0] || "";
+}
 const selectedEpisode = computed(() => props.document.episodes.find(episode => episode.id === selectedEpisodeId.value));
 const episodeShots = computed(() => selectedEpisode.value?.scenes.slice().sort((left, right) => left.number - right.number).flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number)) ?? []);
 const imageAssets = computed(() => props.document.assets.filter(asset => asset.type === "image"));
@@ -178,6 +188,9 @@ watch(h3VideoModels, (models) => {
   const preferred = models.find(model => model.modelId === "f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081") ?? models.find(model => /h3/i.test(model.label)) ?? models[0];
   if (preferred) videoModelKey.value = modelKey(preferred);
 }, { immediate: true });
+watch(selectedVideoModel, model => {
+  if (!videoResolutionOptions.value.includes(videoResolution.value)) videoResolution.value = preferredVideoResolution(model);
+}, { immediate: true });
 watch(() => [props.initialEpisodeId, props.document.episodes.map(episode => episode.id).join("|")], () => {
   const preferred = props.initialEpisodeId && props.document.episodes.some(episode => episode.id === props.initialEpisodeId) ? props.initialEpisodeId : "";
   if (preferred) selectedEpisodeId.value = preferred;
@@ -235,6 +248,7 @@ async function startEpisode() {
     const result = await http<StartResult>({ method: "POST", url: "/api/production/episode/start", data: {
       directory: props.directory, expectedRevision: currentDocument.revision, episodeId: selectedEpisodeId.value, sheetId: sheet.value?.id,
       mode: "firstFrame", providerId: model.providerId, modelId: model.modelId,
+      ...(videoResolution.value ? { resolution: videoResolution.value } : {}),
       ...(segmentLimit.value === "all" ? {} : { segmentLimit: segmentLimit.value }),
     } });
     activeJobId.value = result.job.id;

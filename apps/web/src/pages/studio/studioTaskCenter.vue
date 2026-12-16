@@ -174,4 +174,20 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); document.removeEventLis
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 700px) { .taskSummary { grid-template-columns: repeat(2, minmax(0, 1fr)); }.taskItem { grid-template-columns: 30px minmax(0, 1fr); }.taskActions { grid-column: 2; }.taskToolbar { align-items: flex-start; flex-direction: column; }.taskFilters { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) { .taskItem.running .stateMark svg { animation: none; } }
+
+.taskOverlay { background: rgb(22 28 39 / 36%); }
+.taskDrawer { border-left-color: var(--studio-border); color: var(--studio-text); background: var(--studio-surface); }
+.taskHeader p, .taskSummary span, .taskSummary small, .taskFilters b, .taskBody > p, .taskMeta, .emptyTasks { color: var(--studio-text-muted); }
+.eyebrow { color: var(--el-color-primary) !important; }
+.closeButton { color: var(--studio-text-soft); }
+.closeButton:hover { color: var(--studio-text); background: var(--studio-surface-muted); }
+.taskSummary article, .taskItem { border-color: var(--studio-border); background: var(--studio-surface-soft); }
+.taskFilters button { color: var(--studio-text-muted); }
+.taskFilters button.active { color: var(--el-color-primary); background: var(--studio-primary-soft); }
+.taskActions button { border-color: var(--studio-border); color: var(--studio-text-soft); background: var(--studio-surface); }
+.taskActions button:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+.stateMark { color: var(--el-color-primary); background: var(--studio-primary-soft); }
+.taskItem.succeeded .stateMark { color: var(--studio-success); background: var(--el-color-success-light-9); }
+.taskItem.failed .stateMark, .taskItem.interrupted .stateMark { color: var(--studio-danger); background: var(--el-color-danger-light-9); }
+.emptyTasks strong { color: var(--studio-text); }
 </style>

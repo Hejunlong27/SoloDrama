@@ -77,9 +77,13 @@ export async function listMediaModels(): Promise<MediaModel[]> {
   const installedProviders = await listMediaProviders();
   const hiddenProviderIds = new Set(["solodramaComfy", "solodramaComfyCloud"]);
   const providerConfigs = record(conf.get("settings", {}).mediaProviderConfigs);
+  const restConfig = record(providerConfigs.solodramaRest);
+  const restConfigured = restConfig.enabled === true && typeof restConfig.baseUrl === "string" && !!restConfig.baseUrl.trim();
   const telaReady = installedProviders.some(provider => provider.id === "solodramaTela")
     && (await getTelaReadiness(record(providerConfigs.solodramaTela))).ready;
   const isConfigured = (provider: typeof installedProviders[number]) => {
+    // ACT: 内置 REST 适配器只是通用占位，必须显式启用并填写服务地址后才进入普通模型选择器。
+    if (provider.id === "solodramaRest") return restConfigured;
     const apiKeyRule = Array.isArray(provider.rules) && provider.rules.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "apiKey");
     if (!apiKeyRule || provider.apiKeyOptional === true) return true;
     const config = record(providerConfigs[provider.id]);

@@ -327,6 +327,7 @@ export const episodeVideoJobSchema = z.object({
   status: z.enum(["queued", "running", "completed", "failed", "cancelled"]).default("queued"),
   providerId: z.string().min(1).max(96),
   modelId: z.string().min(1).max(256),
+  resolution: z.string().max(64).optional(),
   workflowId: z.string().max(128).optional(),
   instanceId: z.string().max(128).optional(),
   contextFrames: z.union([z.literal(5), z.literal(22), z.literal(39), z.literal(56)]).default(22),

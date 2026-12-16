@@ -14,7 +14,7 @@
     <div class="videoActionPanel nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
       <template v-if="action === 'trim' || action === 'removeSubtitles'">
         <p v-if="preparingPreview || previewError" class="actionHint" role="status">{{ preparingPreview ? '正在生成兼容预览…' : previewError }}</p>
-        <video ref="preview" class="clipPreview" :src="playbackSrc" controls playsinline preload="auto" :aria-label="action === 'trim' ? '截取片段预览' : '去除字幕预览'" @loadeddata="readDuration" @timeupdate="readTime" @play="playSelection" @error="duration = 0; handleError($event)" />
+        <video ref="preview" class="clipPreview" :src="playbackSrc" controls playsinline preload="auto" :aria-label="action === 'trim' ? '裁剪片段预览' : '去除字幕预览'" @loadeddata="readDuration" @timeupdate="readTime" @play="playSelection" @error="duration = 0; handleError($event)" />
         <div v-if="action === 'trim'" class="clipTimeline" :class="{ unavailable: processing || !duration }">
           <div class="timelineHeader">
             <span>拖动左右边界，选择保留的片段</span>
@@ -104,7 +104,7 @@ const loadFfmpeg = useNodeFfmpeg();
 const nodeEvent = useNodeEvent();
 const getCanvas = inject<(() => { id: string } | undefined) | undefined>("canvas", undefined);
 const batchHistory = inject<(action: () => Promise<void>) => Promise<void>>("batchCanvasHistory", action => action());
-const actionLabels = { extractAudio: "提取音轨", separate: "分离音视频", trim: "截取片段", removeSubtitles: "去除字幕" };
+const actionLabels = { extractAudio: "提取音轨", separate: "分离音视频", trim: "裁剪片段", removeSubtitles: "去除字幕" };
 const action = ref<keyof typeof actionLabels>("trim");
 const visible = ref(false);
 const { src: playbackSrc, preparing: preparingPreview, error: previewError, handleError, handleLoaded } = useMediaPreview(() => visible.value && (action.value === "trim" || action.value === "removeSubtitles") ? props.src : "", "video");

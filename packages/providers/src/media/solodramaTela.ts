@@ -79,7 +79,7 @@ export default {
   ],
   models: [{
     id: "minimaxH3Balanced",
-    label: "MiniMax H3 均衡加速（Tela · 768P）",
+    label: "MiniMax H3 均衡加速（Tela）",
     type: "video",
     category: "工作流视频",
     mode: ["text", "singleImage", "endFrameOptional", ["imageReference:9", "videoReference:3", "audioReference:3"]],

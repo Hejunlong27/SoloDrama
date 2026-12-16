@@ -1,44 +1,54 @@
 <template>
-  <section class="productionPage">
+  <section class="productionPage" :class="{ standalone: props.standalone }">
     <header class="productionHeader">
       <div class="projectIdentity">
         <el-button class="projectBack" text circle :icon="IconArrowLeft" aria-label="返回项目" title="返回项目" @click="goHome" />
         <div class="projectMeta">
           <div class="projectTitleRow">
-            <span class="eyebrow">SOLO STUDIO</span>
             <h1>{{ document?.name || studioFallbackName }}</h1>
+            <span v-if="studioKind === 'shortDrama'" class="episodeBadge">{{ currentEpisodeLabel }}</span>
+            <span class="studioMode">
+              <strong>{{ studioTitle }}</strong>
+              <small v-if="studioKind === 'shortDrama'">{{ shortDramaModeLabel }}</small>
+            </span>
             <el-tag v-if="document" effect="plain" size="small">修订 {{ document.revision }}</el-tag>
           </div>
           <p class="summary">{{ document?.synopsis || studioFallbackSummary }}</p>
         </div>
       </div>
-      <div class="studioMode">
-        <span>{{ studioKind === "comic" ? "COMIC STUDIO" : "SHORT DRAMA" }}</span>
-        <strong>{{ studioTitle }}</strong>
-      </div>
       <div class="headerActions">
-        <el-button v-if="activeTab !== 'overview'" size="small" @click="activeTab = 'overview'">总览</el-button>
-        <el-button size="small" :loading="syncDocumentLoading" @click="syncProjectDocuments">同步项目文档</el-button>
-        <el-button size="small" :loading="canvasSyncLoading" @click="syncToCanvas">同步到画布</el-button>
-        <el-button size="small" :icon="IconCpu" @click="modelSettingsVisible = true">通用生成模型</el-button>
-        <el-button v-if="studioKind !== 'comic'" size="small" :icon="IconPalette" @click="globalStyleVisible = true">全局画风</el-button>
-        <el-button size="small" :loading="loading" @click="load">刷新</el-button>
+        <el-button v-if="props.openTasks" size="small" :icon="IconReceipt" @click="props.openTasks?.()">任务</el-button>
+        <el-button v-if="props.openAgent" size="small" :icon="IconMessageChatbot" @click="props.openAgent?.()">Agent</el-button>
+        <el-dropdown v-if="studioKind === 'shortDrama'" trigger="click" @command="handleAiCommand">
+          <el-button size="small" :icon="IconSparkles">AI 工具</el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="workbenchAnalysis">AI 解析当前集</el-dropdown-item>
+              <el-dropdown-item command="extractAssets">提取角色 / 场景 / 道具</el-dropdown-item>
+              <el-dropdown-item command="storyboardAnalysis">解析当前集分镜</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button size="small" :icon="IconVector" @click="emit('openCanvas')">画布</el-button>
         <el-button size="small" type="primary" :loading="saving" :disabled="!dirty || !document" @click="save()">保存修改</el-button>
+        <el-dropdown trigger="click" @command="handleMoreCommand">
+          <el-button size="small" :icon="IconDots" aria-label="更多工作台操作" title="更多操作" />
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="syncDocuments" :icon="IconRefresh" :disabled="syncDocumentLoading">同步项目文档</el-dropdown-item>
+              <el-dropdown-item v-if="props.syncToCanvas" command="syncCanvas" :icon="IconVector" :disabled="canvasSyncLoading">同步到画布</el-dropdown-item>
+              <el-dropdown-item command="models" :icon="IconCpu">通用生成模型</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind !== 'comic'" command="style" :icon="IconPalette">全局画风</el-dropdown-item>
+              <el-dropdown-item command="overview" :icon="IconLayoutDashboard" divided>项目总览</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind === 'shortDrama'" command="canvas" :icon="IconVector">画布来源</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind === 'shortDrama'" command="cost" :icon="IconReceipt">成本台账</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind === 'shortDrama'" command="review" :icon="IconCheck">提审包</el-dropdown-item>
+              <el-dropdown-item command="refresh" :icon="IconRefresh" divided>刷新</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </div>
     </header>
-    <section v-if="document" class="executionBar">
-      <div class="executionIdentity">
-        <span>{{ studioKind === "comic" ? "漫画执行" : "创作执行" }}</span>
-        <strong>{{ missingAssetCount }} 个资产待图 · {{ missingPromptCount }} 个{{ studioKind === "comic" ? "画格" : "镜头" }}待视觉提示词</strong>
-      </div>
-      <div class="executionActions">
-        <el-button size="small" @click="openWorkbenchAnalysis">AI 解析当前{{ studioKind === "comic" ? "章" : "集" }}</el-button>
-        <el-button size="small" @click="openAssetExtraction">提取{{ studioKind === "comic" ? "角色与场景" : "资产" }}</el-button>
-        <el-button size="small" @click="openStoryboardAnalysis()">解析{{ studioKind === "comic" ? "画格" : "分镜" }}</el-button>
-        <el-button size="small" type="primary" plain :loading="executionBusy === 'assets'" @click="generateMissingAssets">生成缺失资产图</el-button>
-        <el-button size="small" type="primary" :loading="executionBusy === 'prompts'" @click="generateMissingVideoPrompts">生成缺失视觉提示词</el-button>
-      </div>
-    </section>
 
     <div v-if="loading && !document" class="emptyState" v-loading="true">正在加载制作数据</div>
     <div v-else-if="error" class="emptyState">
@@ -47,170 +57,247 @@
     </div>
     <div v-else-if="document" class="studioShell">
       <aside class="studioRail" aria-label="短剧工作室导航">
-        <header class="studioRailHeader">
-          <span>{{ studioKind === "comic" ? "COMIC STUDIO" : "SHORT DRAMA STUDIO" }}</span>
-          <strong>{{ studioTitle }}</strong>
-          <small>{{ studioKind === "comic" ? "从剧本、角色、画格到动态漫画与成片" : `${shortDramaModeLabel} · 从剧本、资产、分镜到配音与成片` }}</small>
-        </header>
-        <nav class="studioStageNav" aria-label="创作阶段">
-          <section v-for="group in stageGroups" :key="group.label" class="studioStageGroup">
-            <span class="studioGroupLabel">{{ group.label }}</span>
-            <button v-for="item in group.items" :key="item.value" type="button" :class="{ active: activeTab === item.value }" @click="activeTab = item.value">
-              <span class="studioStageIndex">{{ item.index }}</span>
-              <span>{{ item.label }}</span>
+        <template v-if="studioKind === 'shortDrama'">
+          <div class="railHeading">导航</div>
+          <nav class="studioStageNav directStages" aria-label="制作阶段">
+            <button v-for="stage in shortDramaStages" :key="stage.value" type="button" class="studioStageButton" :class="{ active: isStageActive(stage), done: stage.done }" @click="selectStage(stage)">
+              <span class="studioStageIndex">
+                <icon-check v-if="stage.done" :size="14" />
+                <template v-else>{{ stage.step }}</template>
+              </span>
+              <span class="studioStageLabel">{{ stage.label }}</span>
+              <span class="studioStageMeta">
+                <span class="studioStageCount">{{ stage.count }}</span>
+                <i v-if="stage.warning" class="studioStageWarning" :title="stage.warning" />
+              </span>
             </button>
-          </section>
-        </nav>
-        <section class="studioSnapshot" aria-label="即梦连接状态">
-          <div class="studioSnapshotHead">
-            <span class="studioStatusDot" :class="{ active: dreaminaStatus?.available && dreaminaStatus?.authenticated }" />
-            <div>
-              <strong>{{ dreaminaStatusLabel }}</strong>
-              <small>{{ dreaminaAccountHint }}</small>
+          </nav>
+          <section class="studioToolsNav" aria-label="交付与工具">
+            <span class="studioGroupLabel">交付与工具</span>
+            <div class="studioToolLinks">
+              <button v-for="tool in shortDramaTools" :key="tool.value" type="button" :class="{ active: activeTab === tool.value }" @click="activeTab = tool.value">{{ tool.label }}</button>
             </div>
-            <button type="button" :disabled="dreaminaStatusLoading" @click="loadDreaminaStatus">刷新</button>
-          </div>
-          <p>{{ dreaminaCanvasHint }}</p>
-        </section>
-        <div class="studioLaunchActions">
-          <button type="button" :disabled="!props.openAgent" @click="props.openAgent?.()">打开{{ studioKind === "comic" ? "漫画" : "短剧" }} Agent</button>
-          <button type="button" @click="emit('openCanvas')">打开{{ studioKind === "comic" ? "漫画" : "剧集" }}画布</button>
-          <button v-if="studioKind === 'shortDrama'" type="button" :disabled="directorCreating" @click="openDirectorStage">{{ directorCreating ? "正在创建" : "新建 3D 导演台" }}</button>
-        </div>
-      </aside>
-      <div class="studioWorkspace">
-        <el-tabs v-model="activeTab" class="productionTabs">
-      <el-tab-pane label="总览" name="overview">
-        <productionOverview
-          :document="document"
-          :canvasTotal="canvasSourceCount"
-          :canvasBound="canvasBoundCount"
-          :canvasPending="canvasPendingCount"
-          @navigate="activeTab = $event" />
-      </el-tab-pane>
-      <el-tab-pane :label="studioKind === 'comic' ? '漫画剧本' : shortDramaModeLabel" name="script">
-        <localizationWorkspace v-if="studioKind === 'shortDrama' && shortDramaMode === 'localization' && projectSettings" :directory="directory" :settings="projectSettings" @dirty="markDirty" />
-        <ecommerceWorkspace v-else-if="studioKind === 'shortDrama' && shortDramaMode === 'ecommerce' && projectSettings" :directory="directory" :settings="projectSettings" :languageModels="languageModels" @dirty="markDirty" />
-        <scriptReader v-else :directory="directory" :document="document" @analyze="openScriptAnalysis" />
-      </el-tab-pane>
-      <el-tab-pane label="角色与场景" name="assets">
-        <nav class="assetModuleBar" aria-label="资产视图">
-          <button type="button" :class="{ active: assetView === 'design' }" @click="assetView = 'design'">资产设计</button>
-          <button type="button" :class="{ active: assetView === 'creation' }" @click="assetView = 'creation'">创作记录</button>
-        </nav>
-        <div v-if="assetView === 'design'" class="assetGridLayout"><assetOverview :document="document" :directory="directory" :selectedId="designerId" @design="openAssetDesigner" @add="addAssetEntity" @globalStyle="globalStyleVisible = true" @extract="openAssetExtraction" @generateSelected="generateSelectedAssets" /></div>
-        <creationProcess v-else :directory="directory" :document="document" section="assets" />
-        <el-dialog v-model="assetDesignerDialog" class="assetDesignerDialog" width="min(1500px, 96vw)" top="3vh" alignCenter appendToBody destroyOnClose>
-          <assetDesigner
-            v-if="designerId"
-            :directory="directory"
-            :kind="designerKind"
-            :document="document"
-            :character="designerCharacter"
-            :variantOwner="designerVariantOwner"
-            :location="designerLocation"
-            :prop="designerProp"
-            :generating="generating"
-            :imageModels="imageModels"
-            :defaultImageModelKey="defaultModelKey('image')"
-            @dirty="markDirty"
-            @confirm="confirmEntity"
-            @voiceDesign="openVoiceDesigner"
-            @generateReference="generateDesignerReference"
-            @generateVariant="generateDesignerVariant"
-            @generateVariantSource="generateDesignerVariantSource"
-            @openOwner="openAssetDesigner('character', $event)"
-            @attachReference="attachDesignerReference"
-            @sendToCanvas="sendAssetToCanvas"
-            @queryImpact="showImpact" />
-        </el-dialog>
-      </el-tab-pane>
-      <el-tab-pane :label="studioKind === 'comic' ? '画格与分镜' : '分镜与 Take'" name="storyboard">
-        <comicWorkspace
-          v-if="studioKind === 'comic'"
-          :directory="directory"
-          :document="document"
-          :styleName="projectSettings?.comic?.styleName"
-          :genres="projectSettings?.comic?.genreIds"
-          :audience="projectSettings?.comic?.audience"
-          @dirty="markDirty" />
-        <template v-else>
-        <nav class="storyboardModuleBar" aria-label="分镜子模块">
-          <button type="button" :class="{ active: storyboardModule === 'shot' }" @click="storyboardModule = 'shot'">逐镜分镜</button>
-          <button type="button" :class="{ active: storyboardModule === 'creation' }" @click="storyboardModule = 'creation'">创作记录</button>
-        </nav>
-        <div v-if="storyboardModule === 'shot'" class="storyboardLayout">
-          <shotStoryboard
-            v-if="selectedShot && selectedShotContext?.scene && selectedShotContext?.episode"
-            :directory="directory"
-            :document="document"
-            :shot="selectedShot"
-            :scene="selectedShotContext.scene"
-            :episode="selectedShotContext.episode"
-            :languageModels="languageModels"
-            :mediaModels="mediaModels"
-            :shotOptions="shotOptions"
-            :defaultImageModelKey="defaultModelKey('image')"
-            :defaultVideoModelKey="defaultModelKey('video')"
-            :generating="generating"
-            @dirty="markDirty"
-            @changed="reloadAfterMutation"
-            @refresh="load"
-            @confirm="confirmEntity('shot', selectedShot.id, $event)"
-            @move="moveShot"
-            @split="splitShot"
-            @merge="mergeNextShot"
-            @sync="syncGeneration(true)"
-            @selectShot="selectShot"
-            @selectTake="selectTake"
-            @selectGroupTake="selectShotTake"
-            @cancelTask="cancelTask"
-            @generateShot="handleStudioGenerate"
-            @generateArtifact="handleStudioGenerate"
-            @analyzeEpisode="openStoryboardAnalysis" />
-          <el-empty v-else class="workspaceCard" description="选择一个镜头" />
-        </div>
-        <creationProcess v-else :directory="directory" :document="document" section="storyboard" />
+          </section>
+          <section class="studioConfigCard" aria-label="本集配置">
+            <header>
+              <span>本集配置</span>
+              <small>项目级参数</small>
+            </header>
+            <el-button class="oneClickButton" type="primary" :icon="IconSparkles" :loading="oneClickGenerating" :disabled="oneClickDisabled" title="补齐角色、场景、道具参考图、分镜图和视频提示词" @click="runOneClickGeneration">
+              一键生成（资产/分镜）
+            </el-button>
+            <el-button class="modelButton" plain :icon="IconCpu" @click="modelSettingsVisible = true">AI 大模型</el-button>
+            <dl>
+              <div><dt>画面比例</dt><dd><el-select v-model="projectAspectRatio" size="small" class="configSelect" aria-label="画面比例"><el-option v-for="item in aspectRatioOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select></dd></div>
+              <div><dt>每段时长</dt><dd><el-select v-model="segmentDuration" size="small" class="configSelect" aria-label="每段时长（分镜任务组）" title="仅作用于分镜页的视频任务分组；单镜批量生成仍按镜头原始时长"><el-option v-for="item in segmentDurationOptions" :key="item" :label="`${item} 秒/段`" :value="item" /></el-select></dd></div>
+              <div><dt>分镜数量</dt><dd class="clickableValue" @click="activeTab = 'storyboard'">{{ allShots.length }} 个分镜<small>查看</small></dd></div>
+              <div><dt>分镜生成方式</dt><dd class="clickableValue" @click="activeTab = 'storyboard'">{{ storyboardGenerationModeLabel }}<small>项目模式</small></dd></div>
+              <div><dt>视频风格</dt><dd class="clickableValue" :title="projectStyleLabel" @click="globalStyleVisible = true">{{ projectStyleLabel }}<small>调整</small></dd></div>
+            </dl>
+          </section>
         </template>
-      </el-tab-pane>
-      <el-tab-pane label="成片时间轴" name="timeline">
-        <productionTimeline
-          :document="document"
-          :directory="directory"
-          :generating="generating"
-          :exporting="exporting"
-          :exportingDraft="exportingDraft"
-          :exportResult="exportResult"
-          :jianyingResult="jianyingResult"
-          @dirty="markDirty"
-          @addSubtitle="addSubtitle"
-          @sync="syncGeneration(true)"
-          @generateSound="generateTimelineSound"
-          @exportMovie="exportTimelineMovie"
-          @exportDraft="exportTimelineDraft" />
-      </el-tab-pane>
-      <el-tab-pane label="成本台账" name="cost">
-        <costLedger :directory="directory" />
-      </el-tab-pane>
-      <el-tab-pane label="提审包" name="review">
-        <reviewPackagePanel :directory="directory" :documentName="document.name" />
-      </el-tab-pane>
-      <el-tab-pane label="画布来源" name="canvas">
-        <canvasSources
-          :document="document"
-          :sources="canvasSourceItems"
-          :loading="canvasLoading"
-          :importingId="importingSourceId"
-          :focusNode="props.focusNode"
-          @refresh="loadCanvasSources"
-          @import="importCanvasSource"
-          @focus="focusCanvasSource"
-          @create="createCanvasNode"
-          @openCanvas="emit('openCanvas')" />
-      </el-tab-pane>
-        </el-tabs>
-      </div>
+        <template v-else>
+          <header class="studioRailHeader">
+            <span>COMIC STUDIO</span>
+            <strong>{{ studioTitle }}</strong>
+            <small>从剧本、角色、画格到动态漫画与成片</small>
+          </header>
+          <nav class="studioStageNav" aria-label="创作阶段">
+            <section v-for="group in stageGroups" :key="group.label" class="studioStageGroup">
+              <span class="studioGroupLabel">{{ group.label }}</span>
+              <button v-for="item in group.items" :key="item.value" type="button" :class="{ active: activeTab === item.value }" @click="activeTab = item.value">
+                <span class="studioStageIndex">{{ item.index }}</span>
+                <span>{{ item.label }}</span>
+              </button>
+            </section>
+          </nav>
+          <section class="studioSnapshot" aria-label="即梦连接状态">
+            <div class="studioSnapshotHead">
+              <span class="studioStatusDot" :class="{ active: dreaminaStatus?.available && dreaminaStatus?.authenticated }" />
+              <div>
+                <strong>{{ dreaminaStatusLabel }}</strong>
+                <small>{{ dreaminaAccountHint }}</small>
+              </div>
+              <button type="button" :disabled="dreaminaStatusLoading" @click="loadDreaminaStatus">刷新</button>
+            </div>
+            <p>{{ dreaminaCanvasHint }}</p>
+          </section>
+          <div class="studioLaunchActions">
+            <button type="button" :disabled="!props.openAgent" @click="props.openAgent?.()">打开漫画 Agent</button>
+            <button type="button" @click="emit('openCanvas')">打开漫画画布</button>
+          </div>
+        </template>
+      </aside>
+
+      <main class="studioWorkspace">
+        <div class="stagePane" :class="{ scriptPane: activeTab === 'script', assetsPane: activeTab === 'assets', storyboardPane: activeTab === 'storyboard' }">
+          <productionOverview
+            v-if="activeTab === 'overview'"
+            :document="document"
+            :canvasTotal="canvasSourceCount"
+            :canvasBound="canvasBoundCount"
+            :canvasPending="canvasPendingCount"
+            @navigate="activeTab = $event" />
+
+          <template v-else-if="activeTab === 'script'">
+            <localizationWorkspace v-if="studioKind === 'shortDrama' && shortDramaMode === 'localization' && projectSettings" :directory="directory" :settings="projectSettings" @dirty="markDirty" />
+            <ecommerceWorkspace v-else-if="studioKind === 'shortDrama' && shortDramaMode === 'ecommerce' && projectSettings" :directory="directory" :settings="projectSettings" :languageModels="languageModels" @dirty="markDirty" />
+            <scriptReader
+              v-else
+              :directory="directory"
+              :document="document"
+              :saving="saving"
+              :title="studioKind === 'comic' ? '漫画剧本' : '故事剧本'"
+              @analyze="openScriptAnalysis"
+              @change="applyEpisodeScript"
+              @save="save()" />
+          </template>
+
+          <template v-else-if="activeTab === 'assets'">
+            <nav v-if="studioKind === 'comic'" class="assetModuleBar" aria-label="资产视图">
+              <button type="button" :class="{ active: assetView === 'design' }" @click="assetView = 'design'">资产设计</button>
+              <button type="button" :class="{ active: assetView === 'creation' }" @click="assetView = 'creation'">创作记录</button>
+            </nav>
+            <nav v-else class="assetModuleBar compactAssetBar" aria-label="资产视图">
+              <div>
+                <button type="button" :class="{ active: assetView === 'design' }" @click="assetView = 'design'">资产设计</button>
+                <button type="button" :class="{ active: assetView === 'creation' }" @click="assetView = 'creation'">创作记录</button>
+              </div>
+              <span>当前分类：{{ assetKindLabel() }}</span>
+            </nav>
+            <div v-if="assetView === 'design'" class="assetGridLayout">
+              <assetOverview
+                :document="document"
+                :directory="directory"
+                :selectedId="designerId"
+                :kind="assetKind"
+                :showToolbar="studioKind === 'comic'"
+                @update:kind="assetKind = $event"
+                @design="openAssetDesigner"
+                @add="addAssetEntity"
+                @globalStyle="globalStyleVisible = true"
+                @extract="openAssetExtraction"
+                @generateSelected="generateSelectedAssets" />
+            </div>
+            <creationProcess v-else :directory="directory" :document="document" section="assets" />
+          </template>
+
+          <template v-else-if="activeTab === 'storyboard'">
+            <comicWorkspace
+              v-if="studioKind === 'comic'"
+              :directory="directory"
+              :document="document"
+              :styleName="projectSettings?.comic?.styleName"
+              :genres="projectSettings?.comic?.genreIds"
+              :audience="projectSettings?.comic?.audience"
+              @dirty="markDirty" />
+            <template v-else>
+              <header class="stageHeader">
+                <div>
+                  <p class="eyebrow">STORYBOARD & VIDEO</p>
+                  <h2>分镜与视频提示词</h2>
+                  <p>{{ currentEpisodeLabel }} · {{ allShots.length }} 个镜头 · 角色、场景、道具与音色参考随镜头一起提交</p>
+                </div>
+                <div class="stageActions">
+                  <el-button size="small" :loading="generating" @click="batchStoryboards">重新生成分镜</el-button>
+                  <el-button size="small" type="primary" :loading="generating" @click="batchShotVideos">批量生成分镜视频</el-button>
+                  <el-button size="small" @click="storyboardModule = storyboardModule === 'shot' ? 'creation' : 'shot'">{{ storyboardModule === 'shot' ? '全流程记录' : '返回分镜' }}</el-button>
+                </div>
+              </header>
+              <div v-if="storyboardModule === 'shot'" class="storyboardLayout">
+                <shotStoryboard
+                  v-if="selectedShot && selectedShotContext?.scene && selectedShotContext?.episode"
+                  :directory="directory"
+                  :document="document"
+                  :shot="selectedShot"
+                  :scene="selectedShotContext.scene"
+                  :episode="selectedShotContext.episode"
+                  :languageModels="languageModels"
+                  :mediaModels="mediaModels"
+                  :shotOptions="shotOptions"
+                  :defaultImageModelKey="defaultModelKey('image')"
+                  :defaultVideoModelKey="defaultModelKey('video')"
+                  :segmentDuration="segmentDuration"
+                  :generating="generating"
+                  @dirty="markDirty"
+                  @changed="reloadAfterMutation"
+                  @refresh="load"
+                  @confirm="confirmEntity('shot', selectedShot.id, $event)"
+                  @move="moveShot"
+                  @split="splitShot"
+                  @merge="mergeNextShot"
+                  @sync="syncGeneration(true)"
+                  @selectShot="selectShot"
+                  @selectTake="selectTake"
+                  @selectGroupTake="selectShotTake"
+                  @cancelTask="cancelTask"
+                  @generateShot="handleStudioGenerate"
+                  @generateArtifact="handleStudioGenerate"
+                  @analyzeEpisode="openStoryboardAnalysis" />
+                <el-empty v-else class="workspaceCard" description="选择一个镜头" />
+              </div>
+              <creationProcess v-else :directory="directory" :document="document" section="storyboard" />
+            </template>
+          </template>
+
+          <productionTimeline
+            v-else-if="activeTab === 'timeline'"
+            :document="document"
+            :directory="directory"
+            :generating="generating"
+            :exporting="exporting"
+            :exportingDraft="exportingDraft"
+            :exportResult="exportResult"
+            :jianyingResult="jianyingResult"
+            @dirty="markDirty"
+            @addSubtitle="addSubtitle"
+            @sync="syncGeneration(true)"
+            @generateSound="generateTimelineSound"
+            @exportMovie="exportTimelineMovie"
+            @exportDraft="exportTimelineDraft" />
+
+          <costLedger v-else-if="activeTab === 'cost'" :directory="directory" />
+          <reviewPackagePanel v-else-if="activeTab === 'review'" :directory="directory" :documentName="document.name" />
+          <canvasSources
+            v-else-if="activeTab === 'canvas'"
+            :document="document"
+            :sources="canvasSourceItems"
+            :loading="canvasLoading"
+            :importingId="importingSourceId"
+            :focusNode="props.focusNode"
+            @refresh="loadCanvasSources"
+            @import="importCanvasSource"
+            @focus="focusCanvasSource"
+            @create="createCanvasNode"
+            @openCanvas="emit('openCanvas')" />
+        </div>
+      </main>
     </div>
+
+    <el-dialog v-if="document" v-model="assetDesignerDialog" class="assetDesignerDialog" width="min(1500px, 96vw)" top="3vh" alignCenter appendToBody destroyOnClose>
+      <assetDesigner
+        v-if="designerId"
+        :directory="directory"
+        :kind="designerKind"
+        :document="document"
+        :character="designerCharacter"
+        :variantOwner="designerVariantOwner"
+        :location="designerLocation"
+        :prop="designerProp"
+        :generating="generating"
+        :imageModels="imageModels"
+        :defaultImageModelKey="defaultModelKey('image')"
+        @dirty="markDirty"
+        @confirm="confirmEntity"
+        @voiceDesign="openVoiceDesigner"
+        @generateReference="generateDesignerReference"
+        @generateVariant="generateDesignerVariant"
+        @generateVariantSource="generateDesignerVariantSource"
+        @openOwner="openAssetDesigner('character', $event)"
+        @attachReference="attachDesignerReference"
+        @sendToCanvas="sendAssetToCanvas"
+        @queryImpact="showImpact" />
+    </el-dialog>
     <globalStyleDialog v-model="globalStyleVisible" :directory="directory" @saved="onGlobalStyleSaved" />
     <generationModelDialog v-model="modelSettingsVisible" :directory="directory" :mediaModels="mediaModels" :languageModels="languageModels" @saved="onGenerationModelsSaved" />
     <el-dialog v-model="scriptAnalysisVisible" title="AI 解析剧本" width="min(820px, 94vw)" alignCenter appendToBody>
@@ -225,15 +312,15 @@
     </el-dialog>
     <voiceDesignDialog v-if="document" v-model="voiceDesignerVisible" :directory="directory" :document="document" :characterId="voiceDesignerCharacterId" :audioModels="audioModels" @dirty="markDirty" @generate="generateVoiceDesign" />
   </section>
-</template>
-<script setup lang="ts">
+</template><script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
-import { ElMessage } from "element-plus";
-import { IconArrowLeft, IconCpu, IconPalette } from "@tabler/icons-vue";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { IconArrowLeft, IconCheck, IconCpu, IconDots, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconReceipt, IconRefresh, IconSparkles, IconVector } from "@tabler/icons-vue";
 import { episodeScriptPath, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type ScriptUnderstanding } from "@solodrama/production";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
-import { projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
+import { dimensionsFor, projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
+import { styleByKey } from "@solodrama/node-shared/styleLibrary";
 import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
 import http from "@/lib/http";
 import productionOverview from "./productionOverview.vue";
@@ -255,8 +342,10 @@ import reviewPackagePanel from "./reviewPackagePanel.vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import type { CanvasImportRequest, CanvasSource, CanvasSourcePreview } from "./canvasSourceTypes";
 
+type AssetKind = "character" | "location" | "prop";
+type ShortDramaStage = { value: string; tab: string; label: string; step: string; count: number; done: boolean; warning: string; assetKind?: AssetKind };
 type LanguageModel = { providerId: string; providerLabel: string; modelId: string; label: string };
-type MediaModel = { providerId: string; providerLabel: string; modelId: string; label: string; type: "image" | "video" | "audio"; category?: string };
+type MediaModel = { providerId: string; providerLabel: string; modelId: string; label: string; type: "image" | "video" | "audio"; category?: string; durationResolutionMap?: { duration: number[]; resolution: string[] }[] };
 type GenerationResult = { itemId: string; taskId: string };
 type ExportResult = { outputPath: string; bytes: number; assetId: string };
 type JianyingResult = { draftPath: string; metaPath: string; readmePath: string; durationSeconds: number; clips: number; subtitles: number; hasNarration: boolean; hasBgm: boolean };
@@ -274,12 +363,16 @@ const props = defineProps<{
   focusNode?: (canvasPath: string, nodeId: string) => Promise<void>;
   createNode?: (type: string, label: string) => Promise<void>;
   openAgent?: () => void;
+  openTasks?: () => void;
   publishAssetToCanvas?: (asset: ProductionAsset) => Promise<void>;
   syncToCanvas?: (document: ProductionDocument) => Promise<{ created: number; remaining: number; groups: number }>;
+  standalone?: boolean;
+  initialSection?: string;
 }>();
-const emit = defineEmits<{ openCanvas: [] }>();
+const emit = defineEmits<{ openCanvas: []; sectionChange: [section: string] }>();
 const router = useRouter();
-const activeTab = ref("overview");
+const activeTab = ref(props.standalone ? "script" : "overview");
+const assetKind = ref<AssetKind>("character");
 const studioKind = computed<"shortDrama" | "comic">(() => projectSettings.value?.studioKind === "comic" ? "comic" : "shortDrama");
 const studioTitle = computed(() => studioKind.value === "comic" ? "漫画工作室" : "短剧工作室");
 const shortDramaMode = computed(() => projectSettings.value?.shortDrama?.creationMode ?? "scriptCreation");
@@ -290,23 +383,18 @@ const shortDramaModeLabel = computed(() => ({
   ecommerce: "电商短剧",
   canvas: "短剧画布",
 })[shortDramaMode.value]);
+const storyboardGenerationModeLabel = computed(() => shortDramaMode.value === "scriptCreation" ? "标准生成（1 次 LLM）" : shortDramaModeLabel.value);
 const studioFallbackName = computed(() => studioKind.value === "comic" ? "AI 漫画制作引擎" : "AI 短剧制作引擎");
 const studioFallbackSummary = computed(() => studioKind.value === "comic"
   ? "从故事创意、角色设定、画格分镜到动态漫画与成片的可追踪生产线。"
   : "从故事创意、角色场景、分镜到配音和成片的可追踪生产线。");
-const stageGroups = computed(() => studioKind.value === "comic" ? [
+const stageGroups = [
   { label: "项目", items: [{ label: "项目总览", value: "overview", index: "01" }] },
   { label: "创作", items: [{ label: "漫画剧本", value: "script", index: "02" }, { label: "角色与场景", value: "assets", index: "03" }] },
   { label: "制作", items: [{ label: "画格与分镜", value: "storyboard", index: "04" }, { label: "画布来源", value: "canvas", index: "05" }] },
   { label: "后期", items: [{ label: "动态漫画", value: "timeline", index: "06" }] },
   { label: "交付", items: [{ label: "成本台账", value: "cost", index: "07" }, { label: "提审包", value: "review", index: "08" }] },
-] : [
-  { label: "项目", items: [{ label: "项目总览", value: "overview", index: "01" }] },
-  { label: "创作", items: [{ label: shortDramaModeLabel.value, value: "script", index: "02" }, { label: "角色与场景", value: "assets", index: "03" }] },
-  { label: "制作", items: [{ label: "分镜与预演", value: "storyboard", index: "04" }, { label: "画布来源", value: "canvas", index: "05" }] },
-  { label: "后期", items: [{ label: "剪辑与成片", value: "timeline", index: "06" }] },
-  { label: "交付", items: [{ label: "成本台账", value: "cost", index: "07" }, { label: "提审包", value: "review", index: "08" }] },
-]);
+];
 const dreaminaStatus = ref<DreaminaStatus>();
 const dreaminaStatusLoading = ref(false);
 const directorCreating = ref(false);
@@ -358,6 +446,7 @@ const understanding = ref(false);
 const applyingAi = ref(false);
 const generating = ref(false);
 const executionBusy = ref<"" | "assets" | "prompts">("");
+const oneClickGenerating = ref(false);
 const exporting = ref(false);
 const exportingDraft = ref(false);
 const jianyingResult = ref<JianyingResult>();
@@ -406,9 +495,69 @@ const allShots = computed(() => document.value?.episodes.flatMap(episode => epis
 const shotRows = computed(() => allShots.value);
 const missingAssetCount = computed(() => document.value ? [...document.value.characters, ...document.value.locations, ...document.value.props].filter(item => item.referenceImages.length === 0).length : 0);
 const missingPromptCount = computed(() => allShots.value.filter(item => !item.shot.h3VideoPrompt?.trim() && !item.shot.videoPrompt?.trim()).length);
+const missingStoryboardCount = computed(() => allShots.value.filter(item => !item.shot.storyboardAssetId && !item.shot.confirmed).length);
+
+const shortDramaTools = [
+  { value: "canvas", label: "画布来源" },
+  { value: "cost", label: "成本台账" },
+  { value: "review", label: "提审包" },
+];
+const projectStyleLabel = computed(() => {
+  const key = projectSettings.value?.styleKey?.trim();
+  if (!key) return "默认画风";
+  return styleByKey.get(key)?.nameZh || key;
+});
+const oneClickDisabled = computed(() => oneClickGenerating.value || !!executionBusy.value || (!missingAssetCount.value && !missingPromptCount.value && !missingStoryboardCount.value));
+const aspectRatioOptions = [
+  { label: "9:16 竖屏", value: "9:16" },
+  { label: "16:9 横屏", value: "16:9" },
+  { label: "1:1 方形", value: "1:1" },
+];
+const videoModelDurations = computed(() => [...new Set((defaultMediaModel("video")?.durationResolutionMap ?? []).flatMap(item => item.duration).filter(value => Number.isFinite(value) && value > 0))].sort((left, right) => left - right));
+const defaultVideoDuration = computed(() => videoModelDurations.value.at(-1) ?? 15);
+const segmentDurationOptions = computed(() => {
+  const durations = videoModelDurations.value;
+  if (!durations.length) return [defaultVideoDuration.value];
+  const preferred = [5, 8, 10, 12, 15].filter(value => durations.includes(value));
+  return preferred.length ? preferred : durations.slice(-5);
+});
+const segmentDuration = computed({
+  get: () => {
+    const stored = Number(projectSettings.value?.shortDrama?.segmentDuration);
+    if (Number.isFinite(stored) && segmentDurationOptions.value.includes(stored)) return stored;
+    return segmentDurationOptions.value.includes(defaultVideoDuration.value) ? defaultVideoDuration.value : segmentDurationOptions.value.at(-1) ?? defaultVideoDuration.value;
+  },
+  set: (value: number) => {
+    if (!projectSettings.value) return;
+    projectSettings.value.shortDrama = { creationMode: projectSettings.value.shortDrama?.creationMode ?? "scriptCreation", ...projectSettings.value.shortDrama, segmentDuration: value };
+    markDirty();
+  },
+});
+const projectAspectRatio = computed({
+  get: () => projectSettings.value?.aspectRatio || document.value?.output.aspectRatio || "9:16",
+  set: (value: string) => applyAspectRatio(value),
+});
+const shortDramaStages = computed<ShortDramaStage[]>(() => {
+  const characters = document.value?.characters ?? [];
+  const propsList = document.value?.props ?? [];
+  const locations = document.value?.locations ?? [];
+  const episodes = document.value?.episodes ?? [];
+  const shots = allShots.value;
+  const timeline = document.value?.timeline ?? [];
+  return [
+    { value: "script", tab: "script", label: "故事剧本", step: "1", count: episodes.length, done: episodes.some(episode => !!episode.script?.trim()), warning: "" },
+    { value: "assets:character", tab: "assets", assetKind: "character", label: "角色", step: "2", count: characters.length, done: characters.length > 0 && characters.every(item => item.confirmed), warning: characters.some(item => item.referenceImages.length === 0) ? "有角色缺少参考图" : "" },
+    { value: "assets:prop", tab: "assets", assetKind: "prop", label: "道具", step: "3", count: propsList.length, done: propsList.length > 0 && propsList.every(item => item.confirmed), warning: propsList.some(item => item.referenceImages.length === 0) ? "有道具缺少参考图" : "" },
+    { value: "assets:location", tab: "assets", assetKind: "location", label: "场景", step: "4", count: locations.length, done: locations.length > 0 && locations.every(item => item.confirmed), warning: locations.some(item => item.referenceImages.length === 0) ? "有场景缺少参考图" : "" },
+    { value: "storyboard", tab: "storyboard", label: "分镜", step: "5", count: shots.length, done: shots.length > 0 && shots.every(item => !!item.shot.h3VideoPrompt?.trim() || !!item.shot.videoPrompt?.trim() || item.shot.takes.length > 0), warning: missingPromptCount.value > 0 ? `${missingPromptCount.value} 个镜头缺少提示词` : "" },
+    { value: "timeline", tab: "timeline", label: "合成视频", step: "6", count: timeline.length, done: timeline.length > 0, warning: "" },
+  ];
+});
 const shotOptions = computed(() => allShots.value.map(item => ({ id: item.shot.id, label: `第${item.episode.number}集 · 场${item.scene.number} · 镜头${item.shot.number} · ${item.shot.title || item.shot.description.slice(0, 18)}`, sceneTitle: item.scene.title, episodeId: item.episode.id, episodeNumber: item.episode.number, episodeTitle: item.episode.title, shotNumber: item.shot.number })));
 const selectedShotContext = computed(() => allShots.value.find(item => item.shot.id === selectedShotId.value));
 const selectedShot = computed(() => selectedShotContext.value?.shot);
+const currentEpisode = computed(() => selectedShotContext.value?.episode ?? [...(document.value?.episodes ?? [])].sort((left, right) => left.number - right.number)[0]);
+const currentEpisodeLabel = computed(() => currentEpisode.value ? `第${currentEpisode.value.number}集` : "未分集");
 const selectedScene = computed(() => selectedShotContext.value?.scene);
 const imageAssets = computed(() => document.value?.assets.filter(asset => asset.type === "image") ?? []);
 const generationMediaModels = computed(() => filterGenerationModels(mediaModels.value.filter(model => model.type === generationForm.value.mediaType)));
@@ -452,6 +601,63 @@ const designerVariantOwner = computed(() => designerKind.value === "character" ?
 const designerLocation = computed(() => designerKind.value === "location" ? document.value?.locations.find(item => item.id === designerId.value) : undefined);
 const designerProp = computed(() => designerKind.value === "prop" ? document.value?.props.find(item => item.id === designerId.value) : undefined);
 
+function assetKindLabel(kind: AssetKind = assetKind.value) {
+  return ({ character: "角色", prop: "道具", location: "场景" } as Record<AssetKind, string>)[kind];
+}
+function isStageActive(stage: ShortDramaStage) {
+  return stage.assetKind ? activeTab.value === "assets" && assetKind.value === stage.assetKind : activeTab.value === stage.tab;
+}
+function selectStage(stage: ShortDramaStage) {
+  if (stage.assetKind) {
+    assetKind.value = stage.assetKind;
+    assetView.value = "design";
+  }
+  if (stage.tab === "storyboard") storyboardModule.value = "shot";
+  activeTab.value = stage.tab;
+}
+function handleAiCommand(command: string) {
+  if (command === "workbenchAnalysis") openWorkbenchAnalysis();
+  else if (command === "extractAssets") openAssetExtraction();
+  else if (command === "storyboardAnalysis") openStoryboardAnalysis();
+}
+function handleMoreCommand(command: string) {
+  if (command === "syncDocuments") void syncProjectDocuments();
+  else if (command === "syncCanvas") void syncToCanvas();
+  else if (command === "models") modelSettingsVisible.value = true;
+  else if (command === "style") globalStyleVisible.value = true;
+  else if (command === "overview" || command === "canvas" || command === "cost" || command === "review") activeTab.value = command;
+  else if (command === "refresh") void load();
+}
+function applySection(section?: string) {
+  if (!section) return;
+  if (section === "assets" || section === "characters" || section === "character") {
+    assetKind.value = "character";
+    assetView.value = "design";
+    activeTab.value = "assets";
+    return;
+  }
+  if (section === "props" || section === "prop") {
+    assetKind.value = "prop";
+    assetView.value = "design";
+    activeTab.value = "assets";
+    return;
+  }
+  if (section === "locations" || section === "location") {
+    assetKind.value = "location";
+    assetView.value = "design";
+    activeTab.value = "assets";
+    return;
+  }
+  if (section === "storyboard") storyboardModule.value = "shot";
+  if (["overview", "script", "storyboard", "timeline", "cost", "review", "canvas"].includes(section)) activeTab.value = section;
+}
+
+function applyEpisodeScript(payload: { episodeId: string; text: string }) {
+  const episode = document.value?.episodes.find(item => item.id === payload.episodeId);
+  if (!episode) return;
+  episode.script = payload.text;
+  markDirty();
+}
 function goHome() {
   void router.push("/home");
 }
@@ -493,6 +699,28 @@ async function generateSelectedAssets(items: Array<{ kind: "character" | "locati
   for (const item of items) {
     const targetType = item.kind === "character" ? "characterReference" : item.kind === "location" ? "locationReference" : "propReference";
     await startGeneration(targetType, item.id, "image", model);
+  }
+}
+async function runOneClickGeneration() {
+  if (!document.value || oneClickGenerating.value) return;
+  const assetCount = missingAssetCount.value;
+  const promptCount = missingPromptCount.value;
+  const storyboardCount = missingStoryboardCount.value;
+  if (!assetCount && !promptCount && !storyboardCount) return void ElMessage.info("当前没有待补齐的资产参考图、视频提示词或分镜图");
+  try {
+    await ElMessageBox.confirm(`将提交 ${assetCount} 个资产参考图、${promptCount} 个镜头视频提示词和 ${storyboardCount} 个分镜图任务，完成后可在任务中心查看进度。`, "一键生成确认", {
+      confirmButtonText: "开始生成",
+      cancelButtonText: "取消",
+      type: "info",
+    });
+  } catch { return; }
+  oneClickGenerating.value = true;
+  try {
+    if (assetCount) await generateMissingAssets();
+    if (promptCount) await generateMissingVideoPrompts();
+    if (storyboardCount) await batchStoryboards();
+  } finally {
+    oneClickGenerating.value = false;
   }
 }
 async function generateMissingAssets() {
@@ -1213,9 +1441,17 @@ function removeTimelineItem(id: string) {
 
 function applyAspectRatio(value: string) {
   if (!document.value) return;
-  const sizes: Record<string, [number, number]> = { "9:16": [1080, 1920], "16:9": [1920, 1080], "1:1": [1080, 1080] };
-  const size = sizes[value];
-  if (size) [document.value.output.width, document.value.output.height] = size;
+  const ratio = value === "16:9" ? "16:9" : value === "1:1" ? "1:1" : "9:16";
+  const resolution = projectSettings.value?.resolution || "1080P";
+  const { width, height } = dimensionsFor(ratio, resolution);
+  document.value.output.aspectRatio = ratio;
+  document.value.output.width = width;
+  document.value.output.height = height;
+  if (projectSettings.value) {
+    projectSettings.value.aspectRatio = ratio;
+    projectSettings.value.width = width;
+    projectSettings.value.height = height;
+  }
   markDirty();
 }
 
@@ -1305,7 +1541,12 @@ onMounted(() => {
   void loadDreaminaStatus();
 });
 watch(() => props.directory, load);
-defineExpose({ flushSave: () => save(true) });
+watch(() => props.initialSection, applySection, { immediate: true });
+watch([activeTab, assetKind], ([tab, kind]) => {
+  const section = tab === "assets" ? (kind === "prop" ? "props" : kind === "location" ? "locations" : "characters") : tab;
+  emit("sectionChange", section);
+});
+defineExpose({ flushSave: () => save(true), reload: load });
 </script>
 <style scoped lang="scss">
 .productionPage {
@@ -1537,4 +1778,159 @@ defineExpose({ flushSave: () => save(true) });
 }
 :global(.assetDesignerDialog .el-dialog__body) { max-height: 88vh; overflow: auto; padding: 12px; }
 :global(.assetDesignerDialog .el-dialog__header) { margin-right: 0; padding: 16px 20px 8px; }
+
+.productionPage {
+  .studioMode { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--studio-border-soft); border-radius: 999px; background: var(--studio-surface-muted); }
+  .studioMode strong { color: var(--studio-text-soft); font-size: 11px; font-weight: 650; }
+  .studioMode small { padding-left: 6px; border-left: 1px solid var(--studio-border); color: var(--studio-text-muted); font-size: 10px; }
+  .railHeading { padding: 2px 10px 6px; color: var(--studio-text-muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+  .railOverview { display: flex; min-height: 42px; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid transparent; border-radius: 10px; color: var(--studio-text-soft); background: transparent; font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease, color .16s ease; }
+  .railOverview:hover { color: var(--studio-text); background: var(--studio-surface-soft); }
+  .railOverview.active { border-color: color-mix(in srgb, var(--el-color-primary) 18%, transparent); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+  .studioStageNav.directStages { gap: 4px; }
+  .studioStageButton { display: grid; width: 100%; min-height: 44px; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 0 10px; border: 1px solid transparent; border-radius: 10px; color: var(--studio-text-soft); background: transparent; font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease, color .16s ease; }
+  .studioStageButton:hover { color: var(--studio-text); background: var(--studio-surface-soft); }
+  .studioStageButton.active { border-color: color-mix(in srgb, var(--el-color-primary) 18%, transparent); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+  .studioStageIndex { display: grid; width: 26px; height: 26px; place-items: center; border: 1px solid var(--studio-border); border-radius: 50%; color: var(--studio-text-muted); background: var(--studio-surface); font-size: 11px; font-weight: 700; }
+  .studioStageButton.done .studioStageIndex { border-color: var(--studio-success); color: #fff; background: var(--studio-success); }
+  .studioStageButton.active .studioStageIndex { border-color: var(--el-color-primary); color: #fff; background: var(--el-color-primary); }
+  .studioStageLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .studioStageMeta { display: inline-flex; align-items: center; gap: 6px; }
+  .studioStageCount { min-width: 22px; padding: 1px 6px; border-radius: 999px; color: var(--studio-text-muted); background: var(--studio-surface-muted); font-size: 11px; text-align: center; }
+  .studioStageWarning { width: 7px; height: 7px; border-radius: 50%; background: var(--studio-warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--studio-warning) 16%, transparent); }
+  .studioToolsNav { display: grid; gap: 7px; padding-top: 14px; border-top: 1px solid var(--studio-border-soft); }
+  .studioToolLinks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .studioToolLinks button { min-height: 32px; padding: 0 8px; border: 1px solid var(--studio-border-soft); border-radius: 8px; color: var(--studio-text-soft); background: var(--studio-surface); font: inherit; font-size: 11px; cursor: pointer; }
+  .studioToolLinks button:hover, .studioToolLinks button.active { border-color: color-mix(in srgb, var(--el-color-primary) 24%, var(--studio-border-soft)); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+  .studioConfigCard { display: grid; gap: 11px; margin-top: auto; padding: 14px; border: 1px solid var(--studio-border); border-radius: 12px; background: var(--studio-surface-soft); }
+  .studioConfigCard > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--studio-text-soft); font-size: 12px; font-weight: 700; }
+  .studioConfigCard > header button { padding: 0; border: 0; color: var(--el-color-primary); background: transparent; font: inherit; font-size: 11px; font-weight: 500; cursor: pointer; }
+  .studioConfigCard dl { display: grid; gap: 8px; margin: 0; }
+  .studioConfigCard dl div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .studioConfigCard dt { color: var(--studio-text-muted); font-size: 11px; }
+  .studioConfigCard dd { max-width: 136px; overflow: hidden; margin: 0; color: var(--studio-text-soft); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .studioConfigActions { display: grid; gap: 6px; }
+  .studioConfigActions .el-button { width: 100%; margin: 0 !important; justify-content: center; }
+}
+
+.productionPage.standalone {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  height: 100dvh;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--studio-bg);
+
+  .productionHeader { min-height: 64px; margin: 0; padding: 12px 22px; border-bottom: 1px solid var(--studio-border); background: var(--studio-surface); }
+  .projectIdentity { gap: 12px; }
+  .projectTitleRow h1 { font-size: 18px; font-weight: 700; }
+  .summary { max-width: min(56vw, 720px); color: var(--studio-text-muted); }
+  .headerActions { gap: 7px; }
+  .headerActions .el-button { border-radius: 8px; }
+  .studioShell { flex: 1 1 auto; min-height: 0; grid-template-columns: 240px minmax(0, 1fr); gap: 0; padding: 0; }
+  .studioRail { border: 0; border-right: 1px solid var(--studio-border); border-radius: 0; padding: 18px 14px 16px; background: var(--studio-surface); box-shadow: none; }
+  .studioWorkspace { min-height: 0; margin: 16px 18px 18px 16px; padding: 16px 18px 0; overflow: hidden; border: 1px solid var(--studio-border); border-radius: 14px; background: var(--studio-surface); box-shadow: 0 4px 16px rgb(31 43 64 / 4%); }
+  .productionTabs { height: 100%; }
+  .productionTabs :deep(.el-tabs__content) { padding: 0 2px 16px; }
+}
+@media (max-width: 1100px) {
+  .productionPage.standalone {
+    .summary { display: none; }
+    .studioShell { grid-template-columns: 214px minmax(0, 1fr); }
+  }
+}
+@media (max-width: 900px) {
+  .productionPage.standalone {
+    .productionHeader { flex-wrap: wrap; gap: 10px; padding: 10px 14px; }
+    .headerActions { flex-wrap: wrap; }
+    .studioShell { overflow: auto; grid-template-columns: 1fr; }
+    .studioRail { border-right: 0; border-bottom: 1px solid var(--studio-border); }
+    .studioWorkspace { margin: 12px; padding: 12px 12px 0; }
+    .studioConfigCard { margin-top: 0; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .productionPage .railOverview, .productionPage .studioStageButton { transition: none; }
+}
+
+/* 工作台结构：按客户视频框架固定为顶部项目栏 + 左侧 1-6 阶段与底部本集配置 + 单工作区。 */
+.productionPage {
+  .episodeBadge { flex: 0 0 auto; padding: 2px 8px; border-radius: 6px; color: var(--el-color-primary); background: var(--el-color-primary-light-9); font-size: 11px; font-weight: 700; }
+  .stagePane { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; flex-direction: column; gap: 12px; overflow: auto; padding: 0 2px 16px; }
+  .stagePane.scriptPane { overflow: hidden; }
+  .stageHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .stageHeader h2 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.02em; }
+  .stageHeader p { margin: 5px 0 0; color: var(--studio-text-muted); font-size: 12px; line-height: 1.55; }
+  .stageHeader .eyebrow { margin: 0; color: var(--el-color-primary); font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+  .stageActions { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+  .assetModuleBar.compactAssetBar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 0; padding: 4px 6px; border: 1px solid var(--studio-border-soft); border-radius: 10px; background: var(--studio-surface-soft); }
+  .assetModuleBar.compactAssetBar > div { display: inline-flex; gap: 4px; }
+  .assetModuleBar.compactAssetBar button { min-height: 28px; padding: 0 11px; border: 0; border-radius: 7px; color: var(--studio-text-muted); background: transparent; font: inherit; font-size: 12px; cursor: pointer; }
+  .assetModuleBar.compactAssetBar button:hover, .assetModuleBar.compactAssetBar button.active { color: var(--el-color-primary); background: var(--studio-surface); box-shadow: 0 1px 4px rgb(31 43 64 / 8%); }
+  .assetModuleBar.compactAssetBar > span { color: var(--studio-text-muted); font-size: 11px; }
+  .studioConfigCard .oneClickButton, .studioConfigCard .modelButton { width: 100%; margin: 0 !important; justify-content: center; }
+  .studioConfigCard .oneClickButton { min-height: 38px; font-weight: 650; }
+  .studioConfigCard .modelButton { min-height: 34px; }
+  .studioConfigCard dl div { align-items: baseline; }
+  .studioConfigCard dd { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 5px; max-width: 150px; }
+  .studioConfigCard dd small { flex: 0 0 auto; color: var(--studio-text-muted); font-size: 9px; font-weight: 400; }
+  .studioConfigCard dd.clickableValue { cursor: pointer; }
+  .studioConfigCard dd.clickableValue:hover { color: var(--el-color-primary); }
+  .studioToolsNav { margin-top: auto; }
+  .studioConfigCard { margin-top: 0; }
+}
+
+.productionPage.standalone {
+  .productionHeader { min-height: 62px; padding: 12px 22px; }
+  .studioRail { padding: 16px 13px 14px; gap: 12px; }
+  .studioWorkspace { margin: 16px 18px 18px 16px; padding: 16px 18px 0; }
+  .stagePane { padding-bottom: 16px; }
+}
+
+@media (max-width: 1180px) {
+  .productionPage.standalone {
+    .studioShell { grid-template-columns: 222px minmax(0, 1fr); }
+    .stageHeader { flex-direction: column; }
+    .stageActions { justify-content: flex-start; }
+  }
+}
+
+@media (max-width: 900px) {
+  .productionPage.standalone {
+    .studioShell { grid-template-columns: 1fr; }
+    .studioRail { border-right: 0; border-bottom: 1px solid var(--studio-border); }
+    .studioConfigCard { margin-top: 0; }
+    .stageHeader { flex-direction: column; }
+    .assetModuleBar.compactAssetBar { align-items: flex-start; flex-direction: column; }
+  }
+}
+
+/* 第二轮验收：压缩左侧流程与本集配置，保证 720px 高度下核心配置可见。 */
+.productionPage.standalone {
+  .studioRail { gap: 9px; padding: 13px 12px 12px; }
+  .railHeading { padding: 0 8px 4px; }
+  .studioStageNav.directStages { gap: 2px; }
+  .studioStageButton { min-height: 37px; gap: 8px; padding: 0 8px; font-size: 12px; border-radius: 9px; }
+  .studioStageIndex { width: 23px; height: 23px; font-size: 10px; }
+  .studioToolsNav { gap: 5px; padding-top: 9px; }
+  .studioToolLinks { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .studioToolLinks button { min-height: 28px; padding: 0 4px; font-size: 9px; white-space: nowrap; }
+  .studioConfigCard { gap: 7px; padding: 11px; border-radius: 11px; }
+  .studioConfigCard > header { font-size: 11px; }
+  .studioConfigCard .oneClickButton { min-height: 34px; padding: 3px 6px; font-size: 11px; line-height: 1.25; white-space: nowrap; }
+  .studioConfigCard .modelButton { min-height: 29px; padding: 0 6px; font-size: 11px; }
+  .studioConfigCard dl { gap: 5px; }
+  .studioConfigCard dl div { align-items: start; gap: 6px; }
+  .studioConfigCard dt { flex: 0 0 auto; font-size: 10.5px; line-height: 1.35; }
+  .studioConfigCard dd { display: grid; max-width: 124px; justify-items: end; gap: 1px; font-size: 10.5px; line-height: 1.3; text-align: right; white-space: normal; }
+  .studioConfigCard dd small { font-size: 8px; }
+}
+
+/* 第三轮审核修复：本集配置字段改为可操作控件。 */
+.studioConfigCard > header small { color: var(--studio-text-muted); font-size: 9px; font-weight: 400; }
+.studioConfigCard dd .configSelect { width: 118px; }
+.studioConfigCard dd .configSelect :deep(.el-select__wrapper) { width: 100%; min-height: 26px; padding: 0 7px; border-radius: 7px; font-size: 10px; }
+.studioConfigCard dd .configSelect :deep(.el-select__selected-item) { max-width: 100%; }
 </style>

@@ -158,18 +158,7 @@ import settings from "@/components/settings/index.vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { actualPlatform } from "@/lib/platform";
 import { comicAudienceOptions, comicStudioGenres, shortDramaEcommerceTemplates, shortDramaTopicCategories, studioTopicFramework, type StudioKind } from "@solodrama/node-shared/studioCatalog";
-import jrpgFantasyCg from "@/assets/stylePreviews/jrpgFantasyCg.webp";
-import guoman3dSemiRealistic from "@/assets/stylePreviews/guoman3dSemiRealistic.webp";
-import ghibli from "@/assets/stylePreviews/ghibli.webp";
-import costumeIdolSoftLight from "@/assets/stylePreviews/costumeIdolSoftLight.webp";
-import americanStreetActionCartoon from "@/assets/stylePreviews/americanStreetActionCartoon.webp";
-import experimentalJapaneseAnime from "@/assets/stylePreviews/experimentalJapaneseAnime.webp";
-import soulslikeGameArt from "@/assets/stylePreviews/soulslikeGameArt.webp";
-import xianxiaFantasy from "@/assets/stylePreviews/xianxiaFantasy.webp";
-import surrealCinema from "@/assets/stylePreviews/surrealCinema.webp";
-import americanSatiricalFamilyCartoon from "@/assets/stylePreviews/americanSatiricalFamilyCartoon.webp";
-import latinAmericanMagicRealism from "@/assets/stylePreviews/latinAmericanMagicRealism.webp";
-import americanRetroCinema from "@/assets/stylePreviews/americanRetroCinema.webp";
+import { stylePreviewImages, stylePreviewStyle } from "@/lib/stylePreviews";
 const route = useRoute();
 const router = useRouter();
 const workspaceStore = useWorkspaceStore();
@@ -249,34 +238,7 @@ const homeTopicGroups = computed(() => activeModule.value === "comic"
   : activeModule.value === "ecommerce"
     ? [{ label: "商品短剧选题", items: shortDramaEcommerceTemplates.map(item => ({ id: item, label: item })) }]
     : shortDramaTopicCategories.map(group => ({ label: group.label, items: group.items.map(item => ({ id: item, label: item })) })));
-const stylePreviewPalettes: Record<string, [string, string, string]> = {
-  "jrpg-fantasy-cg": ["#27344b", "#8fc6e8", "#f3d6a2"],
-  "3d-semi-realistic-guoman": ["#3a2a32", "#b17f70", "#f0c9ab"],
-  "ghibli": ["#7fb8cf", "#d5e7bc", "#f2d38b"],
-  "costume-idol-soft-light": ["#d9b7c5", "#f2dfd5", "#9e6b72"],
-  "american-street-action-cartoon": ["#1d2a42", "#e85d48", "#f6c84c"],
-  "experimental-japanese-anime": ["#20252f", "#d94f70", "#4ca7b8"],
-  "soulslike-game-art": ["#1d211f", "#6c695d", "#c59a58"],
-  "xianxia-fantasy": ["#dfeaf0", "#7ea6ad", "#d4b06a"],
-  "surreal-cinema": ["#1f2430", "#7e6ca8", "#e1b56a"],
-  "american-satirical-family-cartoon": ["#f2ca62", "#e98d52", "#6e9d9b"],
-  "latin-american-magic-realism": ["#4b7f58", "#e6a33e", "#b74f52"],
-  "american-retro-cinema": ["#523f34", "#c59c66", "#e8d7b3"],
-};
-const homeStylePreviewImages: Record<string, string> = {
-  "jrpg-fantasy-cg": jrpgFantasyCg,
-  "3d-semi-realistic-guoman": guoman3dSemiRealistic,
-  "ghibli": ghibli,
-  "costume-idol-soft-light": costumeIdolSoftLight,
-  "american-street-action-cartoon": americanStreetActionCartoon,
-  "experimental-japanese-anime": experimentalJapaneseAnime,
-  "soulslike-game-art": soulslikeGameArt,
-  "xianxia-fantasy": xianxiaFantasy,
-  "surreal-cinema": surrealCinema,
-  "american-satirical-family-cartoon": americanSatiricalFamilyCartoon,
-  "latin-american-magic-realism": latinAmericanMagicRealism,
-  "american-retro-cinema": americanRetroCinema,
-};
+const homeStylePreviewImages = stylePreviewImages;
 const homeDraftContext = computed(() => [
   selectedHomeSkill.value ? `技能：${selectedHomeSkill.value.displayName}` : "",
   selectedHomeStyle.value ? `画风：${selectedHomeStyle.value.nameZh}` : "",
@@ -355,8 +317,7 @@ function homeRatioStyle(value: string) {
   return { width: `${Math.max(10, 20 * Math.min(width / height, 1))}px`, height: `${Math.max(10, 20 * Math.min(height / width, 1))}px` };
 }
 function homeStylePreviewStyle(key: string) {
-  const [start, mid, accent] = stylePreviewPalettes[key] ?? ["#27344b", "#8fc6e8", "#f3d6a2"];
-  return { "--stylePreviewStart": start, "--stylePreviewMid": mid, "--stylePreviewAccent": accent };
+  return stylePreviewStyle(key, styleByKey.get(key)?.groupKey);
 }
 async function chooseSaveLocation() {
   const path = await picker.value?.chooseDirectory();
@@ -423,7 +384,7 @@ async function loadProjects() {
   catch (error) { ElMessage.error(error instanceof Error ? error.message : "读取项目失败"); }
   finally { loadingProjects.value = false; }
 }
-async function enterStudio(project: Project, targetSection = "assets") {
+async function enterStudio(project: Project, targetSection = project.studioKind === "comic" ? "assets" : "script") {
   if (project.id) { await router.push(`/studio/project/${project.id}/${targetSection}`); return; }
   await router.push("/legacy/workspace");
 }
@@ -702,4 +663,15 @@ onMounted(async () => {
 .projectInfo small { font-size: 11px; }
 .emptyState p { font-size: 13px; }
 @media (max-width: 760px) { .homeModeBar { grid-template-columns: repeat(2, minmax(0, 1fr)); }.homeDropZone.scriptDropZone { grid-template-columns: 1fr; grid-template-rows: auto; }.homeDropZone.scriptDropZone .uploadIntro, .homeDropZone.scriptDropZone .creationFile, .homeDropZone.scriptDropZone textarea, .homeDropZone.scriptDropZone .dropZoneFooter { grid-column: 1; grid-row: auto; }.homeDropZone.scriptDropZone .uploadIntro { min-height: 110px; }.homeComposerTools { gap: 0; }.lightHome .homeHero { margin-top: 28px; }.homeSecondaryActions span { display: none; }.styleChipGrid, .ratioChipGrid { grid-template-columns: 1fr; }.creatorToolFooter { align-items: flex-start; flex-direction: column; }.creatorToolFooter > div { width: 100%; justify-content: flex-end; } }
+
+.studioHome.lightHome { color: var(--studio-text); background: var(--studio-bg); }
+.lightHome .studioSidebar { border-color: var(--studio-border-soft); background: var(--studio-surface); }
+.lightHome .studioMain { background: var(--studio-bg); }
+.lightHome .sectionHeader h2 { color: var(--studio-text); }
+.lightHome .sectionHeader p, .lightHome .projectInfo small { color: var(--studio-text-muted); }
+.lightHome .projectCard { border-color: var(--studio-border); color: var(--studio-text); background: var(--studio-surface); box-shadow: 0 5px 16px rgb(31 43 64 / 5%); }
+.lightHome .projectCard:hover { border-color: #cbd5e3; box-shadow: 0 10px 24px rgb(31 43 64 / 10%); }
+.lightHome .projectInfo .projectKind { color: var(--el-color-primary); }
+.lightHome .emptyState { border-color: var(--studio-border); color: var(--studio-text-muted); background: var(--studio-surface); }
+.lightHome .navItem.active { color: var(--el-color-primary); background: var(--studio-primary-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 18%, transparent); }
 </style>

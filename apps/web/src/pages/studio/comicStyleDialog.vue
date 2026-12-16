@@ -1,13 +1,18 @@
 <template>
   <el-dialog v-model="visible" title="漫画风格库" width="min(980px, 94vw)" alignCenter appendToBody destroyOnClose>
     <div class="styleToolbar"><el-input v-model="search" clearable placeholder="搜索漫画风格" /><el-select v-model="category" aria-label="风格分类"><el-option value="all" label="全部分类" /><el-option v-for="item in categories" :key="item" :value="item" :label="item" /></el-select><el-button type="primary" :loading="saving" @click="save">应用漫画风格</el-button></div>
-    <el-scrollbar maxHeight="68vh">
-      <div class="styleGrid">
-        <button v-for="style in filteredStyles" :key="style.key" type="button" class="styleCard" :class="{ active: selectedId === style.key }" @click="selectedId = style.key">
-          <span>{{ style.groupLabel }}</span><strong>{{ style.nameZh }}</strong><small>{{ style.nameEn }}</small><i>{{ selectedId === style.key ? "已选择" : "选择" }}</i>
+    <el-scrollbar maxHeight="64vh">
+      <div v-if="filteredStyles.length" class="styleGrid">
+        <button v-for="style in filteredStyles" :key="style.key" type="button" class="styleCard" :class="{ active: selectedId === style.key }" :aria-pressed="selectedId === style.key" @click="selectedId = style.key">
+          <span class="stylePreview">
+            <img v-if="stylePreviewImages[style.key]" :src="stylePreviewImages[style.key]" :alt="`${style.nameZh}展示样图`" loading="lazy" />
+            <span class="styleGroup">{{ style.groupLabel }}</span>
+            <span v-if="selectedId === style.key" class="selectedBadge">已选择</span>
+          </span>
+          <span class="styleBody"><strong>{{ style.nameZh }}</strong><small>{{ style.nameEn }}</small><i>{{ selectedId === style.key ? "当前风格" : "点击选择" }}</i></span>
         </button>
       </div>
-      <el-empty v-if="!filteredStyles.length" description="没有匹配的漫画风格" />
+      <el-empty v-else description="没有匹配的漫画风格" />
     </el-scrollbar>
     <template #footer><el-button @click="visible = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
   </el-dialog>
@@ -19,6 +24,7 @@ import { ElButton, ElDialog, ElEmpty, ElInput, ElMessage, ElOption, ElScrollbar,
 import { styleLibrary } from "@solodrama/node-shared/styleLibrary";
 import { projectSettingsPath, readSoloDramaProject, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
+import { stylePreviewImages } from "@/lib/stylePreviews";
 
 const visible = defineModel<boolean>({ default: false });
 const props = defineProps<{ directory: string }>();
@@ -64,5 +70,22 @@ async function save() {
 </script>
 
 <style scoped lang="scss">
-.styleToolbar { display: grid; grid-template-columns: minmax(200px, 1fr) 180px auto; gap: 10px; margin-bottom: 14px; }.styleGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding-right: 8px; }.styleCard { display: grid; min-height: 130px; align-content: end; gap: 5px; padding: 14px; border: 1px solid #303037; border-radius: 12px; color: #f2f2f4; background: linear-gradient(145deg, #242631, #151518 72%); text-align: left; cursor: pointer; }.styleCard:hover, .styleCard.active { border-color: #69b9eb; box-shadow: 0 0 0 2px #69b9eb22; }.styleCard span { color: #78bde8; font-size: 9px; }.styleCard strong { font-size: 15px; }.styleCard small { color: #85858c; font-size: 9px; }.styleCard i { color: #aaaab1; font-size: 9px; font-style: normal; }@media (max-width: 900px) { .styleGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.styleToolbar { grid-template-columns: 1fr; } }@media (max-width: 560px) { .styleGrid { grid-template-columns: 1fr; } }
+.styleToolbar { display: grid; grid-template-columns: minmax(200px, 1fr) 180px auto; gap: 10px; margin-bottom: 14px; }
+.styleGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-right: 8px; }
+.styleCard { display: flex; min-width: 0; flex-direction: column; padding: 0; overflow: hidden; border: 1px solid var(--studio-border); border-radius: 13px; color: var(--studio-text); background: var(--studio-surface); box-shadow: 0 2px 10px rgb(31 43 64 / 5%); text-align: left; cursor: pointer; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.styleCard:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--el-color-primary) 40%, var(--studio-border)); box-shadow: 0 8px 22px rgb(31 43 64 / 10%); }
+.styleCard:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+.styleCard.active { border-color: var(--el-color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--el-color-primary) 22%, transparent); }
+.stylePreview { position: relative; display: block; overflow: hidden; aspect-ratio: 16 / 10; background: linear-gradient(145deg, var(--studio-surface-muted), var(--studio-surface-soft)); }
+.stylePreview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.styleGroup { position: absolute; left: 9px; top: 9px; padding: 3px 7px; border-radius: 6px; color: #fff; background: rgb(20 24 32 / 54%); font-size: 10px; backdrop-filter: blur(6px); }
+.selectedBadge { position: absolute; right: 9px; top: 9px; padding: 3px 7px; border-radius: 6px; color: #fff; background: var(--el-color-primary); font-size: 10px; font-weight: 650; }
+.styleBody { display: grid; min-width: 0; gap: 4px; padding: 11px 12px 12px; }
+.styleBody strong { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.styleBody small { overflow: hidden; color: var(--studio-text-muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.styleBody i { color: var(--studio-text-muted); font-size: 10px; font-style: normal; }
+.styleCard.active .styleBody i { color: var(--el-color-primary); font-weight: 650; }
+@media (max-width: 900px) { .styleGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .styleToolbar { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .styleGrid { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .styleCard { transition: none; } }
 </style>
