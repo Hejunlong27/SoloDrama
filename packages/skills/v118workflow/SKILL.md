@@ -22,13 +22,19 @@ metadata:
 
 每个项目只保留一套正式画风。所有图片、分镜、视频和提示词任务开始前，先读取 `.solodrama/project.json` 的 `styleKey` 与 `stylePrompt`；文件缺失时读取 Production 的 `creationContext.styleLock`，再以角色、场景、道具已确认图片提示词中的画风前缀兜底。项目画风是最高优先级，Agent 不得自行把“3D半写实”改成“写实古装短剧”或其他相近词，也不得只在画布节点里复制一套风格。当前 `3d-semi-realistic` 对应中文名“3D半写实”。
 
+## 平台短剧标准
+
+凡面向商业 AI 短剧、平台投放或对标平台优质短剧的项目，在剧本、导演、分镜和成片验收前读取 [AI短剧平台生产标准](references/knowledge/shortDramaPlatformStandard.md)。剧本阶段落实第一集吸睛点、每集情绪点与起伏、起承转合与每集增量、主角辨识度与台词区分、前置信息尽量在前 5 集内落地和稳定主角视角；成品阶段落实画面清晰与空间层次、人物贴地不悬浮、镜头服务剧情、人物动作和微表情、视觉特效、配音以及 BGM/音效音量比例。
+
+本标准用于创作决策和问题定位，不授权擅改已确认剧情、结局、角色事实，也不强制添加前置片花、配乐或反转；用户明确的其他艺术方向、留白和特殊类型仍以用户配置为先。
+
 ## 情绪表演库
 
 涉及角色情绪、反应、对峙、哭戏、笑戏、恐惧、愤怒、亲密关系或微表情设计时，读取 [情绪表演库](references/knowledge/emotionPerformanceLibrary.md)。按当前场景从 01–40 号情绪条目提取可见的面部肌肉动作、头部/手部/躯干姿态、视线和呼吸信号，再写入当前镜头的动作、表情和表演节奏。条目中的评价性措辞、括号情绪标签和阶段标记不进入交付提示词；情绪词必须落到可见表演，不得用一个“开心/愤怒/悲伤”覆盖剧情动作。情绪表演服从项目画风、角色设定和镜头叙事，不得为了套用条目新增剧情、台词或动作。
 
 通过 Agent 修改画布中的角色素材、分镜总图或视频节点后，必须调用 `syncProductionProjectFiles`，再 `getProduction` 回读工作台；工作台已确认内容、Production ID 和文件命名索引以同一项目文档为准。同步采用增量登记，不删除用户素材，不因整理画布而重写全部镜头。
 
-阶段验收按 [产出契约对照](references/sourceMap.md#阶段产出契约对照) 核对内容、数量、引用映射与状态。每个阶段都必须保留可回读的画布成果、真实素材引用和用户确认；不能把阶段名称相同或文件已创建当作产出一致，也不承诺两次 AI 生成逐字或逐帧相同。
+阶段验收按 [产出契约对照](references/sourceMap.md#阶段产出契约对照) 核对内容、数量、引用映射与状态；面向商业平台的项目同时按 [AI短剧平台生产标准](references/knowledge/shortDramaPlatformStandard.md) 核对剧本节奏、画面、镜头、人物、特效和声音要求。每个阶段都必须保留可回读的画布成果、真实素材引用和用户确认；不能把阶段名称相同或文件已创建当作产出一致，也不承诺两次 AI 生成逐字或逐帧相同。
 
 ## 先定位进度与画布
 
@@ -65,18 +71,18 @@ metadata:
 | --- | --- | --- |
 | 0 | [项目初始化](references/projectSetup.md) | 剧本画布：项目配置、范围、文件夹与画布索引 |
 | 1 | [来源与章节事件](references/sourceEvents.md) | 剧本画布：实际章节与事件表；确认来源覆盖与事实 |
-| 2 | [故事骨架](references/storySkeleton.md) | 剧本画布：故事核、人物弧、分集大纲、删减记录；确认分集方案 |
-| 3 | [改编策略](references/adaptationStrategy.md) | 剧本画布：改编原则与边界；确认取舍 |
-| 4 | [逐集剧本](references/episodeScript.md) | 剧本画布：本集完整剧本；默认一集一确认，再决定续写哪集 |
+| 2 | [故事骨架](references/storySkeleton.md) | 剧本画布：故事核、人物弧、分集大纲、删减记录；确认分集方案、首集吸睛点、每集情绪曲线与增量 |
+| 3 | [改编策略](references/adaptationStrategy.md) | 剧本画布：改编原则与边界；确认取舍、情绪蓄力/反馈保留和前置信息安排 |
+| 4 | [逐集剧本](references/episodeScript.md) | 剧本画布：本集完整剧本；确认开篇/结尾钩子、情绪起伏、本集增量与台词辨识度；默认一集一确认 |
 | 5 | [基础资产提取](references/baseAssets.md) | 资产画布：角色/场景/道具及出场集；确认复用、新建与视觉设定 |
 | 6 | [资产图片制作](references/generateAssets.md) | 资产画布：基础资产提示词与图片；先确认生成方案，再确认采用图片 |
-| 7 | [导演规划](references/directorPlan.md) | 当前集画布：分场、台词统计、情绪、过渡与注意事项 |
+| 7 | [导演规划](references/directorPlan.md) | 当前集画布：分场、台词统计、情绪曲线、本集增量、过渡与成品注意事项 |
 | 8 | [衍生资产分析](references/deriveAssets.md) | 资产画布：本集衍生清单与父资产；确认全部、部分、调整或跳过 |
 | 9 | [资产图片制作](references/generateAssets.md) | 资产画布：已选衍生图片；无衍生需求时明确记录跳过 |
-| 10 | [分镜表](references/storyboardTable.md) | 当前集画布：场→片段→镜头、真实资产映射及检查结果 |
+| 10 | [分镜表](references/storyboardTable.md) | 当前集画布：场→片段→镜头、真实资产映射及构图、镜头、表演、特效检查结果 |
 | 11 | [分镜面板落点](references/storyboardPanel.md) | 当前集画布：按实际模式建立文本、参考、图像/视频节点；确认数量、时长与连线 |
 | 12 | [分镜图片](references/storyboardImages.md) | 当前集画布：Production 首帧执行按用户选择生成 9 宫格 1080P 或 25 宫格 4K 分镜并切分；其他模型按实际能力选择 |
-| 13 | [视频与交付](references/videoProduction.md) | 当前集画布：视频提示词/配置 → 生成结果 → 选用与交付，三个独立确认关口 |
+| 13 | [视频与交付](references/videoProduction.md) | 当前集画布：视频/声音准备 → 生成结果 → 画面、镜头、人物、特效、配音、BGM/音效验收与交付，三个独立确认关口 |
 
 第 7–13 步每集循环。完成本集后让用户选择继续哪集；不要把“一集完成”理解为全剧已完成。基础资产可按已确认的剧本分批补齐，跨集仍在同一资产画布维护。
 
@@ -98,11 +104,11 @@ metadata:
 
 | 工作内容 | 必须读取的知识 | 必须落实的成果 |
 | --- | --- | --- |
-| 故事骨架、改编、逐集剧本 | [编剧方法](references/knowledge/scriptCraft.md) + [叙事类型](references/knowledge/narrativeGenres.md) 中本项目类型 | 剧本画布：人物欲望与阻碍、人物弧、情绪推进、信息释放、反转/伏笔及具体改编取舍 |
+| 故事骨架、改编、逐集剧本 | [AI短剧平台生产标准](references/knowledge/shortDramaPlatformStandard.md) + [编剧方法](references/knowledge/scriptCraft.md) + [叙事类型](references/knowledge/narrativeGenres.md) 中本项目类型 | 剧本画布：首集吸睛点、人物欲望与阻碍、人物弧、情绪曲线与增量、信息释放、反转/伏笔及具体改编取舍 |
 | 基础/衍生资产设计与提示词 | [资产设计](references/knowledge/assetDesign.md) + [美术风格](references/knowledge/visualStyles.md) 中所选风格 | 资产画布：角色识别锚点、场景空间与色光、道具结构、变体差异、可执行提示词和采用版本 |
-| 导演规划与分镜 | [镜头设计](references/knowledge/shotCraft.md) + 本项目叙事类型；涉及视觉表达时读取所选美术风格 | 本集画布：镜头意图、信息可见范围、站位视轴、节奏和连续性，落入导演规划及具体镜头 |
-| 分镜图提示词与验收 | [图像提示词](references/knowledge/imagePromptCraft.md) + 所选美术风格 | 本集画布：首帧状态、景别/朝向、实际参考映射、适配模型的提示词与检查结果 |
-| 视频提示词与验收 | [视频提示词](references/knowledge/videoPromptCraft.md) + 所选美术风格的视频表现方法 | 本集画布：按所选模式编写的时序/动作/声音、真实参考绑定、动态连续性与逐段验收 |
+| 导演规划与分镜 | [AI短剧平台生产标准](references/knowledge/shortDramaPlatformStandard.md) + [镜头设计](references/knowledge/shotCraft.md) + 本项目叙事类型；涉及视觉表达时读取所选美术风格 | 本集画布：情绪曲线、镜头意图、信息可见范围、站位视轴、节奏、人物表演、画面构图和连续性，落入导演规划及具体镜头 |
+| 分镜图提示词与验收 | [AI短剧平台生产标准](references/knowledge/shortDramaPlatformStandard.md) + [图像提示词](references/knowledge/imagePromptCraft.md) + 所选美术风格 | 本集画布：首帧状态、景别/朝向、人物贴地、空间层次、实际参考映射、适配模型的提示词与检查结果 |
+| 视频提示词与验收 | [AI短剧平台生产标准](references/knowledge/shortDramaPlatformStandard.md) + [视频提示词](references/knowledge/videoPromptCraft.md) + 所选美术风格的视频表现方法 | 本集画布：按所选模式编写的时序/动作/声音、真实参考绑定、动态连续性，以及画面、镜头、人物、特效、配音与 BGM/音效逐项验收 |
 
 叙事类型决定如何组织信息、情绪和镜头，美术风格决定形态、材质、色光和表现方式，两者独立选择，不把“悬疑”当画风或把“黏土”当剧情类型。用户已有明确选择就沿用；未选择时依据内容提出有理由的方案，确认后写入项目配置。
 
