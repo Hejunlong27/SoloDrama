@@ -16,7 +16,7 @@
 2. 未明确指定工作流时，自动使用以下全局默认工作流：
    - 文生图：`Moss 文生图`（`solodramaComfyHub::91966584-48b2-4f01-9d9c-d94329ae8001`）
    - 图像编辑：`Qwen Image 2.1 Turbo 图生图（4 图）`（`solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002`）
-   - 视频：默认 `MiniMax H3 短剧视频（均衡版）`（`solodramaComfyHub::48a45365-af1d-46d8-b0fd-98d35fdc3de0`）；本地部署也可选择 `Tela 视频工作流`（`solodramaTela::minimaxH3Balanced`）
+   - 视频：默认 `MiniMax H3 短剧视频（均衡版）`（`solodramaComfyHub::48a45365-af1d-46d8-b0fd-98d35fdc3de0`）；本地部署也可选择 `Tela 视频工作流`（`solodramaTela::minimaxH3Balanced`），云端 API 可选择 `晨羽智云` 的 MiniMax H3 / Seedance 模型（例如 `chenyu::minimax-h3-comfyui-max-10021`）
 3. 启动时填写已签章权利声明路径；没有则留空，交付时会生成未签章 DOCX 并明确标记。
 
 ## 单部生产
@@ -35,6 +35,13 @@
 - 镜像路径：Linux 默认 `TELA_HOME=/opt/tela`、`TELA_MODELS=/data/tela/models`、`TELA_CACHE=/data/tela/cache`；也兼容环境变量 `TELA_HOME`、`TELA_MODELS`、`TELA_CACHE`、`TELA_QUANT_TEXT`、`TELA_VRAM_BUDGET`。若镜像同时放置 int4/int8 文本编码器且需要 int8，请设置 `TELA_QUANT_TEXT=int8`（与 ONEDRAMA 部署一致）。插件会自动生成指向均衡底模的临时 preset，不要依赖 ONEDRAMA 的 `TELA_PRESET` 覆盖底模；确需排障覆盖时只设置 `SOLODRAMA_TELA_PRESET`。
 - 参考能力：支持文本、首帧、多参考图、视频参考和音色参考；Tela 的视频编辑能力（`--canvas` / `--mask` / `--facefix` / `--dub`）可作为后续二创、复刻视频功能的扩展基础，当前先接通参考视频生成链路。
 - 状态协议：成功、失败与恢复都以工具返回的 `nextAction` 为准；单部或单任务失败不结束批次，断点和任务 ID 继续保留。
+
+## 晨羽智云视频 API 配置
+
+- 供应商：`chenyu`。在“设置 → 媒体模型 → 晨羽智云”填写 API Key 后，模型列表会显示当前可用的 MiniMax H3 与 Seedance 视频模型。
+- 标准流水线：`videoExecution: "standard"` 可直接选择 `chenyu::minimax-h3-comfyui-max-10021` 等模型；参考图和角色音色参考会先上传到 `/v1/assets`，再提交 `/v1/videos` 异步任务，并保存任务 ID 以支持恢复查询。
+- 默认分辨率：H3 模型优先 768P、Seedance 优先 720p；实际可用档位和时长以模型能力为准。
+- `videoExecution: "longVideo"` 的整集长视频执行器仍使用 Tela 工作流。
 
 ## 工作台与画布
 
@@ -93,7 +100,7 @@
 - 角色只生成一张标准四视图：左侧40%脸部特写，右侧60%三等分为正面、侧面、背面全身；不再生成定妆照或基础图。
 - 角色四视图、场景图和道具图都必须经过一次 SeedVR2 放大；不再使用 FFmpeg 普通缩放作为 2K 兜底。
 - 场景构图统一保留前景纵深画框、中景开阔平坦站位区、背景空间层次、对称三分法、汇聚引导线和柔和明亮主光。
-- 道具构图统一为纯色米白背景，左侧50%-55%为3/4英雄视角，右侧45%-50%为正面、侧面、背面正交三视图。
+- 道具构图统一为纯色米白背景的单张正面主视图：只展示一个完整居中的道具，不生成侧面、背面、三视图或四视图。
 
 ## 画布高清放大
 

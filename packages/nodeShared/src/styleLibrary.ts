@@ -4612,8 +4612,8 @@ const builtinStyleLibrary = [...styleLibrary];
 
 export const featuredStyleKeys = studioStyleLibrary.map(item => item.key);
 export const defaultEnabledStyleKeys = [...featuredStyleKeys];
-export const presetStyleRevision = 3;
-export const presetAddedStyleKeys = [] as const;
+export const presetStyleRevision = 4;
+export const presetAddedStyleKeys = ["short-form-drama", "90s-realistic-film", "90s-chinese-rural-film"] as const;
 export const stylePreferenceStorageKey = "solodrama.enabledStyleKeys";
 export const stylePreferenceEvent = "solodrama:style-library-changed";
 
@@ -4678,7 +4678,7 @@ export function registerCustomStyles(value: unknown) {
 export function normalizeEnabledStyleKeys(value: unknown) {
   const rawKeys = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && styleByKey.has(item)) : [];
   if (!rawKeys.length) return [...defaultEnabledStyleKeys];
-  // 旧版画风库升级到 12 套内置风格时，旧 key 只用于读取旧项目提示词，不再作为启用列表。
+  // 内置画风升级时，旧 key 只用于读取旧项目提示词，不再作为启用列表；新增内置风格由 presetStyleRevision 迁移补入。
   if (rawKeys.some(key => legacyStyleByKey.has(key))) {
     const currentKeys = rawKeys.filter(key => styleLibrary.some(item => item.key === key));
     return [...new Set([...defaultEnabledStyleKeys, ...currentKeys])];
@@ -4718,6 +4718,11 @@ export function enabledStyleGroups(keys = readEnabledStyleKeys()) {
 export function getStylePrompt(styleKey?: string) {
   if (!styleKey) return "";
   return styleByKey.get(styleKey)?.promptZh.trim() ?? "";
+}
+
+export function getAssetStylePrompt(styleKey?: string) {
+  if (!styleKey) return "";
+  return styleByKey.get(styleKey)?.assetPromptZh?.trim() ?? "";
 }
 
 export function appendStylePrompt(prompt: string, styleKey?: string) {

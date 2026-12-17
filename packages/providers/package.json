@@ -16,6 +16,7 @@
     "./language/opencodeGo": "./src/language/opencodeGo.ts",
     "./language/commandCode": "./src/language/commandCode.ts",
     "./media/apiMart": "./src/media/apiMart.ts",
+    "./media/chenyu": "./src/media/chenyu.ts",
     "./media/metaso": "./src/media/metaso.ts",
     "./media/compshare": "./src/media/compshare.ts",
     "./media/solodramaComfy": "./src/media/solodramaComfy.ts",

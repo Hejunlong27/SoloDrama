@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
-import { fourViewComposition, propReferenceComposition, sceneReferenceComposition, stripLegacyComposition } from "@solodrama/production";
+import { getAssetStylePrompt, styleByKey } from "@solodrama/node-shared/styleLibrary";
+import { extractAssetStyleName, fourViewComposition, propReferenceComposition, sceneReferenceComposition, stripLegacyComposition } from "@solodrama/production";
 import type { LongVideoStartInput, MediaGenerationRequest, MediaModel, MediaReference, ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaPlan, DramaJob } from "./types";
 import { burnEpisodeSubtitles, extractVideoFrame, probeMedia, renderCover, renderEpisodeBase, writeEpisodeSrt, type EpisodeClip } from "./render";
@@ -22,13 +23,15 @@ export type DramaProgress = {
   coverPath?: string;
   coverVersion?: number;
   referenceVersion?: number;
+  propReferenceVersion?: number;
   videoGroupVersion?: number;
 };
 
 type MediaRunState = { key: string; progress: DramaProgress; save: () => Promise<void> };
 
 const progressName = ".solodrama/tiktokDramaCenter/progress.json";
-const referenceVersion = 7;
+const referenceVersion = 8;
+const propReferenceVersion = 1;
 const referenceLongEdge = 2048;
 const referenceUpscalerResolution = 2160;
 const videoGroupVersion = 2;
@@ -37,9 +40,9 @@ const preferredVideoMinSeconds = 8;
 const preferredVideoMaxSeconds = 12;
 const maxVideoReferences = 9;
 type ImageAspectPreset = { ratio: "1:1" | "16:9" | "9:16" | "3:2"; size: string; label: string };
-const squareAssetAspect: ImageAspectPreset = { ratio: "1:1", size: "2048x2048", label: "1:1 (Square)" };
-const widescreenAssetAspect: ImageAspectPreset = { ratio: "16:9", size: "2048x1152", label: "16:9 (Widescreen)" };
-const characterSheetAspect: ImageAspectPreset = { ratio: "3:2", size: "2112x1408", label: "3:2 (Character Turnaround Sheet)" };
+const squareAssetAspect: ImageAspectPreset = { ratio: "1:1", size: "1MP", label: "1:1 (Square)" };
+const widescreenAssetAspect: ImageAspectPreset = { ratio: "16:9", size: "1MP", label: "16:9 (Widescreen)" };
+const characterSheetAspect: ImageAspectPreset = { ratio: "3:2", size: "1MP", label: "3:2 (Character Turnaround Sheet)" };
 const portraitCoverAspect: ImageAspectPreset = { ratio: "9:16", size: "1152x2048", label: "9:16 (Portrait Widescreen)" };
 const postprocessVersion = 2;
 const coverVersion = 2;
@@ -144,7 +147,7 @@ async function generateImage(context: ToolContext, model: MediaModel, prompt: st
   if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
   const images = await Promise.all(references.map(path => imageReference(context, path)));
   const request: MediaGenerationRequest = { providerId: model.providerId, modelId: model.modelId, prompt, outputDirectory, ratio: aspect.ratio, size: aspect.size,
-    images: images.length ? images : undefined, other: { aspectRatioLabel: aspect.label, megapixels: 16, ...(negativePrompt ? { negativePrompt } : {}), ...(instanceId ? { instanceId } : {}) } };
+    images: images.length ? images : undefined, other: { aspectRatioLabel: aspect.label, ...(negativePrompt ? { negativePrompt } : {}), ...(instanceId ? { instanceId } : {}) } };
   const files = await runMediaTask(context, "image", request, task, signal);
   const image = files.find(item => item.mediaType === "image");
   if (!image) throw new Error("图片工作流没有返回图片结果");
@@ -220,23 +223,42 @@ function dramaVideoSeed(plan: DramaPlan) {
   return Number.parseInt(digest.slice(0, 8), 16) & 0x7fffffff;
 }
 
-function characterPrompt(plan: DramaPlan, key: string) {
-  const character = plan.characters.find(item => item.key === key);
-  if (!character) throw new Error(`镜头引用了不存在的角色：${key}`);
-  return [plan.stylePrompt, stripLegacyComposition(character.basePrompt), fourViewComposition].filter(Boolean).join("\n");
+const characterAssetNegative = "complex background, environment, scenery, room, landscape, furniture, props, extra people, multiple people, crowd, inconsistent face, extra limbs, text, labels, watermark";
+const locationAssetNegative = "people, person, human, character, man, woman, child, face, figure, silhouette, crowd, animal, text, labels, watermark, cluttered staging area";
+const propAssetNegative = "multiple views, multi-view, multiple angles, side view, back view, top view, bottom view, angled view, three-quarter view, turnaround sheet, character sheet, three-view, four-view, duplicate object, repeated object, multiple copies, multiple props, people, person, human, character, man, woman, child, face, hand, figure, silhouette, crowd, animal, inconsistent shape, perspective distortion, cropped object, cut off edges, scene, room, table, gradient, border, text, labels, watermark";
+
+function assetStyleClause(plan: DramaPlan, config: BatchConfig) {
+  const prompt = plan.stylePrompt.trim();
+  const style = config.styleKey ? styleByKey.get(config.styleKey) : undefined;
+  const builtinAssetPrompt = style && (!prompt || prompt === style.promptZh || prompt === style.promptEn)
+    ? getAssetStylePrompt(config.styleKey)
+    : "";
+  const customStyleName = builtinAssetPrompt ? "" : extractAssetStyleName(prompt);
+  const groupHint = builtinAssetPrompt ? ""
+    : style?.groupKey === "3d-special" ? "3D CG渲染质感，PBR材质与自然体积光"
+      : style?.groupKey === "2d" ? "2D动画渲染质感，清晰描边与平涂色彩"
+        : style?.groupKey === "realistic" ? "真人电影写实质感，自然光影与真实材质" : "";
+  const styleText = builtinAssetPrompt || [groupHint, customStyleName].filter(Boolean).join("，");
+  return `${styleText ? `整体画风：${styleText}。` : "保持项目统一画风；"}画风只作用于渲染方式、线条、材质、配色和光影，不改变主体造型、构图、纯白或米白背景，也不添加风格描述中的人物、环境或故事元素。`;
 }
 
-function locationPrompt(plan: DramaPlan, key: string | undefined) {
+function characterPrompt(plan: DramaPlan, key: string, assetStyle: string) {
+  const character = plan.characters.find(item => item.key === key);
+  if (!character) throw new Error(`镜头引用了不存在的角色：${key}`);
+  return [assetStyle, stripLegacyComposition(character.basePrompt), fourViewComposition].filter(Boolean).join("\n");
+}
+
+function locationPrompt(plan: DramaPlan, key: string | undefined, assetStyle: string) {
   if (!key) return "";
   const location = plan.locations.find(item => item.key === key);
   if (!location) throw new Error(`镜头引用了不存在的场景：${key}`);
-  return [plan.stylePrompt, stripLegacyComposition(location.prompt), sceneReferenceComposition].filter(Boolean).join("\n");
+  return [assetStyle, stripLegacyComposition(location.prompt), sceneReferenceComposition].filter(Boolean).join("\n");
 }
 
-function propPrompt(plan: DramaPlan, key: string) {
+function propPrompt(plan: DramaPlan, key: string, assetStyle: string) {
   const prop = plan.props.find(item => item.key === key);
   if (!prop) throw new Error(`镜头引用了不存在的道具：${key}`);
-  return [plan.stylePrompt, stripLegacyComposition(prop.prompt), propReferenceComposition].filter(Boolean).join("\n");
+  return [assetStyle, stripLegacyComposition(prop.prompt), propReferenceComposition].filter(Boolean).join("\n");
 }
 
 type ConcurrentFailure = { index: number; error: unknown; label?: string };
@@ -668,6 +690,12 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
     delete progress.coverPath;
     await save();
   }
+  if (progress.propReferenceVersion !== propReferenceVersion) {
+    // ACT: 道具规格改为单张正面主视图后只失效旧道具断点，不复用旧多视角资产。
+    progress.propReferenceVersion = propReferenceVersion;
+    progress.props = {};
+    await save();
+  }
   if (progress.videoGroupVersion !== videoGroupVersion) {
     // ACT: 视频任务分组升级只切换视频断点，不删除旧文件和 taskId；已完成旧镜头文件保留供诊断。
     progress.videoGroupVersion = videoGroupVersion;
@@ -684,13 +712,14 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
   await ensureDramaStructure(context, job.directory);
   await onStage("generating");
 
+  const assetStyle = assetStyleClause(plan, config);
   const assetTasks: { label: string; run: () => Promise<void> }[] = [
     ...plan.characters.map(character => ({
       label: `角色 ${character.key}`,
       run: async () => {
         const entry = progress.characters[character.key] ?? {};
         if (entry.sheetPath && await is2KReference(context, entry.sheetPath, signal)) return;
-        entry.sheetPath = await generateImage(context, textToImage, characterPrompt(plan, character.key), pathJoin(job.directory, "04-资产/characters/sheet"), [], [character.negativePrompt, "extra people", "inconsistent face", "extra limbs", "text", "labels", "watermark"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), characterSheetAspect, referenceUpscaler);
+        entry.sheetPath = await generateImage(context, textToImage, characterPrompt(plan, character.key, assetStyle), pathJoin(job.directory, "04-资产/characters/sheet"), [], [character.negativePrompt, characterAssetNegative].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`characters:${character.key}:sheet`), characterSheetAspect, referenceUpscaler);
         progress.characters[character.key] = entry;
         await saveProgress(context, job.directory, progress);
       },
@@ -699,7 +728,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
       label: `场景 ${location.key}`,
       run: async () => {
         if (progress.locations[location.key] && await is2KReference(context, progress.locations[location.key]!, signal)) return;
-        progress.locations[location.key] = await generateImage(context, textToImage, locationPrompt(plan, location.key), pathJoin(job.directory, "04-资产/scenes"), [], [location.negativePrompt, "people", "human silhouettes", "text", "labels", "watermark", "cluttered staging area"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`locations:${location.key}`), widescreenAssetAspect, referenceUpscaler);
+        progress.locations[location.key] = await generateImage(context, textToImage, locationPrompt(plan, location.key, assetStyle), pathJoin(job.directory, "04-资产/scenes"), [], [location.negativePrompt, locationAssetNegative].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`locations:${location.key}`), widescreenAssetAspect, referenceUpscaler);
         await saveProgress(context, job.directory, progress);
       },
     })),
@@ -707,7 +736,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
       label: `道具 ${prop.key}`,
       run: async () => {
         if (progress.props[prop.key] && await is2KReference(context, progress.props[prop.key]!, signal)) return;
-        progress.props[prop.key] = await generateImage(context, textToImage, propPrompt(plan, prop.key), pathJoin(job.directory, "04-资产/props"), [], [prop.negativePrompt, "multiple different props", "inconsistent shape", "perspective distortion", "cropped views", "overlapping views", "scene", "table", "gradient", "border", "text", "labels", "watermark"].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`props:${prop.key}`), squareAssetAspect, referenceUpscaler);
+        progress.props[prop.key] = await generateImage(context, textToImage, propPrompt(plan, prop.key, assetStyle), pathJoin(job.directory, "04-资产/props"), [], [prop.negativePrompt, propAssetNegative].filter(Boolean).join(", "), signal, nextInstance(), mediaTask(`props:${prop.key}:assetv${propReferenceVersion}`), squareAssetAspect, referenceUpscaler);
         await saveProgress(context, job.directory, progress);
       },
     })),

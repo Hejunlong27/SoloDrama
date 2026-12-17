@@ -4,6 +4,7 @@ import opencodeGo from "./src/language/opencodeGo";
 import commandCode from "./src/language/commandCode";
 import deepSeek from "./src/language/deepSeek";
 import compshare from "./src/media/compshare";
+import chenyu from "./src/media/chenyu";
 import solodramaComfy from "./src/media/solodramaComfy";
 import solodramaComfyCloud from "./src/media/solodramaComfyCloud";
 import solodramaComfyHub from "./src/media/solodramaComfyHub";
@@ -30,4 +31,4 @@ export { annotateProviderError, classifyProviderError, isProviderErrorCode, prov
 export type { FfmpegFactory, FfmpegCommand } from "@solodrama/ffmpeg/types";
 
 export const languageProviders = [opencodeGo, commandCode, deepSeek] as const;
-export const mediaProviders = [solodramaComfy, solodramaComfyCloud, solodramaComfyHub, solodramaTela, solodramaRunningHub, solodramaRunningHubClosed, compshare, solodramaTts, solodramaQwen3Tts, solodramaRest] as const;
+export const mediaProviders = [chenyu, solodramaComfy, solodramaComfyCloud, solodramaComfyHub, solodramaTela, solodramaRunningHub, solodramaRunningHubClosed, compshare, solodramaTts, solodramaQwen3Tts, solodramaRest] as const;

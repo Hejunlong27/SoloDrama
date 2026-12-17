@@ -12,6 +12,7 @@ export type StudioStyleDefinition = {
   nameKo: string;
   promptZh: string;
   promptEn: string;
+  assetPromptZh?: string;
 };
 
 export const studioStyleLibrary: StudioStyleDefinition[] = [
@@ -28,6 +29,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "JRPGファンタジーCG",
     nameKo: "JRPG 판타지 CG",
     promptZh: "日式幻想CG：JRPG风格幻想CG，日式主机游戏电影级角色渲染，动漫写实理想化角色审美，精致发丝与明亮眼神，利落幻想盔甲，皮革、金属、羽毛与布料分层服装设计，非对称现代幻想服装语言，优雅而有戏剧性的角色姿态，冷银蓝电影级高光，细腻皮肤明暗，浪漫忧郁氛围，高品质主机游戏电影感，无Q版简化，无美式卡通比例，无特定品牌角色设计。",
+    assetPromptZh: "日式幻想主机游戏CG渲染，精致细节，冷银蓝电影级高光，高品质主机游戏电影质感",
     promptEn: "JRPG-inspired fantasy CG look, Japanese console-game cinematic character render, anime-real idealized character aesthetics, refined hair strands and luminous eyes, sleek fantasy armor, layered leather metal feather and fabric costume design, asymmetrical modern fantasy outfit language, graceful but dramatic character posing, cool silver-blue cinematic highlights, delicate skin shading, romantic melancholic atmosphere, polished high-end game-cinematic finish, no chibi simplification, no western cartoon proportions, no brand-specific character design.",
   },
   {
@@ -43,6 +45,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "3Dセミリアル国漫",
     nameKo: "3D 세미리얼 중국 애니메이션",
     promptZh: "3D半写实国漫风，非真人实拍，电影级3D CG渲染，虚幻引擎5画面质感，东方审美与古装结构，真实人体比例和写实骨相，细腻皮肤、头发、布料、皮革、金属和木石材质，PBR物理渲染，柔和次表面散射，自然体积光和电影级布光，低饱和电影调色，浅景深，角色身份与服装稳定，高清细节，无照片感、无二次元夸张比例、无字幕、无logo、无水印。",
+    assetPromptZh: "3D半写实国漫风，电影级3D CG渲染，PBR物理材质，柔和次表面散射，自然体积光，低饱和电影调色，高清细节",
     promptEn: "3D semi-realistic Chinese animation style, not live-action photography, cinematic 3D CG rendering, Unreal Engine 5 visual quality, Eastern aesthetics and historical costume structure, realistic human proportions and facial anatomy, detailed skin, hair, fabric, leather, metal, wood and stone materials, physically based rendering, soft subsurface scattering, natural volumetric light and cinematic lighting, low-saturation film grading, shallow depth of field, stable character identity and costume continuity, high-resolution detail, no photographic look, no exaggerated anime proportions, no subtitles, no logo, no watermark.",
   },
   {
@@ -58,6 +61,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "ジブリ風手描きアニメ",
     nameKo: "지브리풍 수작업 애니메이션",
     promptZh: "吉卜力手绘动画，宫崎骏原生治愈画风，真实水彩手绘肌理，自然天光光影，清新柔和配色，细腻手绘线条，治愈自然氛围。",
+    assetPromptZh: "吉卜力手绘动画，真实水彩手绘肌理，细腻手绘线条，自然天光，清新柔和配色，治愈系手绘质感",
     promptEn: "Ghibli-inspired hand-drawn animation, Hayao Miyazaki style healing aesthetic, authentic watercolor texture, natural daylight, fresh soft colors, delicate hand-drawn lines, healing nature atmosphere.",
   },
   {
@@ -73,6 +77,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "実写古装アイドル柔光",
     nameKo: "실사 고장 아이돌 소프트 라이트",
     promptZh: "真人古偶唯美柔光：强调古装人物的唯美姿态、柔光肤色、飘逸衣袂、花树亭台和浪漫氛围，整体兼具精致妆造、轻盈色彩、梦幻景深和情绪化叙事。统一主色、清晰辅色、稳定色彩秩序、符合角色身份的配色。明确主光、辅助光、轮廓光、符合情绪的明暗层次。角色中心构图、清晰剪影、适合资产展示的镜头语言。与世界观统一的背景空间、叙事道具、材质细节和氛围元素。必须把风格特征落实到角色造型、服装材质、神态动作、背景空间和整体画面气质中，而不是只写风格名称。",
+    assetPromptZh: "真人古偶唯美柔光，柔光肤色，精致妆造，轻盈色彩，梦幻景深，唯美古风写实质感",
     promptEn: "Live-action costume idol soft-light style, beautiful historical character poses, luminous soft skin, flowing garments, flowering trees, pavilions and romantic atmosphere, refined makeup and wardrobe, airy color, dreamy depth of field, emotional storytelling, unified palette with clear accent colors and character-specific color order, defined key light, fill light, rim light and emotion-led contrast, character-centered composition, clean silhouette and asset-display framing, world-consistent environment, narrative props, material detail and atmosphere. Apply the style to costume, material, expression, pose, environment and overall image temperament rather than merely naming it.",
   },
   {
@@ -88,6 +93,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "アメリカン・ストリート・アクション・カートゥーン",
     nameKo: "미국 스트리트 액션 카툰",
     promptZh: "美式街头动作卡通：粗轮廓线，肌肉化但简化的人物造型，适合时加入霓虹或都市色彩点缀，粗粝但适龄的氛围，富有表现力的角色渲染，仅在剧情需要时使用漫画式动作姿态，无字幕、无logo、非3D渲染。",
+    assetPromptZh: "美式街头动作卡通，粗轮廓线，简化造型，平涂色彩，富有表现力的卡通渲染，非3D渲染",
     promptEn: "American street-action cartoon style, bold outlines, muscular but simplified character shapes, neon or urban color accents when suitable, gritty but kid-friendly atmosphere, expressive character rendering, comic action poses only when the user's scene calls for them, no subtitles, no logo, no 3D render.",
   },
   {
@@ -103,6 +109,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "実験的ジャパニーズアニメ",
     nameKo: "실험적 일본 애니메이션",
     promptZh: "强视觉实验日漫：日式实验动画视觉，干净的风格化线条，大胆平涂色块，无文字但具有图形张力的空间节奏，非常规机位，极简象征性背景，在合适情境下保持锋利情绪，无字幕、无logo、非3D渲染。",
+    assetPromptZh: "强视觉实验日漫，干净利落的风格化线条，大胆平涂色块，平面图形化视觉节奏，非3D渲染",
     promptEn: "Japanese experimental anime visual style, clean stylized linework, bold flat color fields, graphic spatial rhythm without readable text, unusual camera angles, minimal symbolic backgrounds, sharp emotional tone when suitable, no subtitles, no logo, no 3D render.",
   },
   {
@@ -118,6 +125,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "ソウルライクゲームアート",
     nameKo: "소울라이크 게임 아트",
     promptZh: "魂系游戏美术：魂系暗黑游戏美术，废墟史诗氛围，厚重的中世纪幻想设计语言，灰烬、石块、金属与磨损布料质感，冷峻低饱和配色，孤独英雄尺度，仪式感构图，压迫性的首领级存在感，电影级游戏布光，不要明亮卡通风幻想。",
+    assetPromptZh: "魂系暗黑游戏美术，厚重中世纪奇幻设计语言，灰烬、石材、金属与旧布质感，冷灰低饱和色调，电影级游戏光照",
     promptEn: "soulslike dark game-art look, ruined epic atmosphere, heavy medieval-fantasy design language, ash, stone, metal and worn cloth texture, cold desaturated palette, lonely heroic scale, ritualistic composition, oppressive boss-level presence, cinematic game lighting, no bright cartoon fantasy.",
   },
   {
@@ -133,6 +141,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "中国仙侠ファンタジー",
     nameKo: "중국 선협 판타지",
     promptZh: "仙侠玄幻：中国仙侠幻想真人质感，空灵山雾，优雅飘逸服装，柔和仙光，玉白、青与金色配色，优雅法术氛围，飘动布料，精致宫殿或宗门建筑，受控体积雾，浪漫幻想尺度，唯美但不过曝。",
+    assetPromptZh: "仙侠玄幻真人影视质感，柔美仙气光感，轻盈东方服化道材质，玉白、青蓝与金色调，克制体积雾，不要过曝",
     promptEn: "Chinese xianxia fantasy live-action look, ethereal mountain mist, elegant flowing costumes, soft celestial light, jade, white, cyan and gold palette, graceful magical atmosphere, floating fabric movement, refined palace or sect architecture, controlled volumetric haze, romantic fantasy scale, beautiful but not overexposed.",
   },
   {
@@ -148,6 +157,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "シュールシネマ",
     nameKo: "초현실 시네마",
     promptZh: "超现实电影：超现实真人电影质感，不可能的空间逻辑，象征性的视觉逻辑，梦境般连续性，诗意构图，意外的并置关系，克制而诡异的色彩，柔和雾霭，哲思氛围，视觉上聪明的荒诞感，电影艺术片式超现实主义，不要过度奇幻奇观。",
+    assetPromptZh: "超现实真人电影，克制而诡异的色调，柔和雾感，诗意画面质感，艺术电影式超现实美学，不要奇幻奇观堆砌",
     promptEn: "surreal live-action film look, impossible spatial logic, symbolic visual logic, dreamlike continuity, poetic composition, unexpected juxtaposition, restrained but uncanny color, soft haze, philosophical mood, visually intelligent absurdity, cinematic art-house surrealism, no fantasy spectacle overload.",
   },
   {
@@ -163,6 +173,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "アメリカン風刺ファミリーカートゥーン",
     nameKo: "미국 풍자 가족 카툰",
     promptZh: "美式讽刺家庭卡通：美式讽刺电视卡通风格，简洁粗轮廓线，明亮平涂色彩，简化的日常背景，夸张的日常表情，冷幽默与社会讽刺，干净的电视动画完成度，无字幕、无logo、非3D渲染。",
+    assetPromptZh: "美式讽刺电视卡通，简洁粗轮廓线，明亮平涂色彩，夸张表情质感，干净的电视卡通完成度，非3D渲染",
     promptEn: "American satirical TV cartoon style, simple thick outlines, flat bright colors, simplified everyday backgrounds, exaggerated everyday expressions, dry social humor, clean TV-cartoon finish, no subtitles, no logo, no 3D render.",
   },
   {
@@ -178,6 +189,7 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "ラテンアメリカのマジックリアリズム",
     nameKo: "라틴 아메리카 마술적 사실주의",
     promptZh: "拉美魔幻现实：拉美魔幻现实主义真人电影质感，鲜明但落地的色彩，富有诗意的家庭氛围，温暖潮湿的光线，有触感的日常表面，把微妙的不可能细节织入普通生活，平静的人物把奇异视作日常，家庭记忆感，落地的超现实温度，不要奇幻奇观或重VFX。",
+    assetPromptZh: "拉美魔幻现实主义真人电影，鲜明但落地的色彩，温暖光线，真实细腻材质，克制超现实温度，不要奇幻奇观或重VFX",
     promptEn: "Latin American magical-realist live-action look, vivid yet grounded color, poetic domestic atmosphere, warm humid light, textured everyday surfaces, subtle impossible details woven into ordinary life, calm characters accepting the strange as normal, family-memory feeling, grounded surreal warmth, no fantasy spectacle or heavy VFX.",
   },
   {
@@ -193,6 +205,55 @@ export const studioStyleLibrary: StudioStyleDefinition[] = [
     nameJa: "アメリカン・レトロ映画スタイル",
     nameKo: "미국 레트로 시네마 스타일",
     promptZh: "美式复古影视风格：强调胶片颗粒、年代色偏、真实生活场景、旧广告牌、钨丝灯、街头烟雾与火光氛围，以及抓拍快照感。画面具有怀旧质感、轻微褪色、柔和运动模糊和时代记忆感。色彩关键词：胶片暖黄、褪绿、钨丝橙、旧照片灰。光影关键词：自然窗光、钨丝灯、街灯反射、轻微过曝。镜头关键词：电影抓拍、生活感中景、轻颗粒、纪实构图。环境关键词：旧街道、霓虹招牌、复古室内、年代道具。必须把风格特征落实到角色外观、服装材质、表情动作、背景空间和整体画面气质中，而不是只写风格名称。",
+    assetPromptZh: "美式复古电影质感，胶片颗粒，年代色偏，怀旧褪色，柔和运动模糊，钨丝灯暖调，抓拍胶片质感",
     promptEn: "American Retro Cinematic Style: film grain, period color cast, lifelike scenes, old billboards, tungsten lights, street smoke and fire atmosphere, candid snapshot feel, nostalgic texture, slight fading, soft motion blur and era memory. Color: warm film yellow, faded green, tungsten orange, old-photo gray. Lighting: natural window light, tungsten lamps, streetlight reflection, slight overexposure. Lens: film candid, lived-in medium shot, light grain, documentary composition. Environment: old streets, neon signs, vintage interiors and period props. Apply the style to character appearance, clothing material, expression and action, background space and overall image temperament rather than merely naming the style.",
+  },
+  {
+    number: 13,
+    title: "短剧风格",
+    groupKey: "realistic",
+    groupLabel: "真人",
+    key: "short-form-drama",
+    id: 113,
+    sortOrder: 13,
+    nameZh: "短剧风格",
+    nameEn: "Short-form Drama Style",
+    nameJa: "ショートドラマスタイル",
+    nameKo: "숏폼 드라마 스타일",
+    promptZh: "短剧风格：当代短剧真人实拍质感，高情绪张力表演，直接强烈的戏剧冲突，明亮而有戏剧性的布光，面部表情清晰有力，简洁但可信的美术置景，情绪可读性强，精致的当代色彩质感，快速可识别的短剧氛围，无平台界面、无字幕、无标题卡、无海报排版。",
+    assetPromptZh: "当代短剧真人实拍质感，明亮而有戏剧性的布光，清晰面部质感，精致当代色彩，干净利落的商业短剧质感",
+    promptEn: "contemporary short-form drama live-action look, high-emotion performance, direct dramatic tension, bright but dramatic lighting, strong facial expression, simplified but believable production design, heightened emotional readability, glossy contemporary color, fast-recognizable drama atmosphere, no platform UI, no captions, no subtitles, no title cards, no poster layout.",
+  },
+  {
+    number: 14,
+    title: "90年代写实电影风格",
+    groupKey: "realistic",
+    groupLabel: "真人",
+    key: "90s-realistic-film",
+    id: 114,
+    sortOrder: 14,
+    nameZh: "90年代写实电影风格",
+    nameEn: "90s Realistic Film Style",
+    nameJa: "90年代写実映画スタイル",
+    nameKo: "90년대 리얼리즘 영화 스타일",
+    promptZh: "90年代写实电影风格：强调胶片颗粒、年代色偏、生活化场景、旧广告牌、钨丝灯、街头烟火气和真实抓拍感，画面应有怀旧质感、轻微褪色、柔和动态模糊和时代记忆。色彩关键词：胶片暖黄、褪色绿色、钨丝灯橙、旧照片灰调。光影关键词：自然窗光、钨丝灯、街灯反射、轻微过曝。镜头关键词：胶片抓拍、生活化中景、轻颗粒、纪实构图。环境关键词：旧街道、霓虹招牌、老式室内、年代道具。生成时必须把这些风格特征落实到角色造型、服装材质、神态动作、背景空间和整体画面气质中，而不是只写风格名称。",
+    assetPromptZh: "90年代写实电影质感，胶片颗粒，年代色偏，怀旧褪色，柔和动态模糊，钨丝灯暖调，纪实质感",
+    promptEn: "90s realistic film style: film grain, period color cast, everyday-life scenes, old billboards, tungsten lighting, street-level atmosphere and authentic candid capture; nostalgic texture, slight fading, soft motion blur and a sense of era memory. Color keywords: warm film yellow, faded green, tungsten orange, old-photo gray tones. Lighting keywords: natural window light, tungsten light, streetlight reflections, slight overexposure. Camera keywords: candid film capture, everyday medium shot, light grain, documentary composition. Environment keywords: old streets, neon signs, old-fashioned interiors, period props. Apply these style characteristics to character design, clothing material, expression and action, background space and overall image mood, not just the style name.",
+  },
+  {
+    number: 15,
+    title: "90年代中国农村电影风格",
+    groupKey: "realistic",
+    groupLabel: "真人",
+    key: "90s-chinese-rural-film",
+    id: 115,
+    sortOrder: 15,
+    nameZh: "90年代中国农村电影风格",
+    nameEn: "90s Chinese Rural Film Style",
+    nameJa: "90年代中国農村映画スタイル",
+    nameKo: "90년대 중국 농촌 영화 스타일",
+    promptZh: "90年代中国农村电影风格：强调胶片颗粒、年代色偏、生活化乡村场景、旧村墙与砖瓦房、钨丝灯、乡土烟火气和真实抓拍感，画面应有怀旧质感、轻微褪色、柔和动态模糊和时代记忆。色彩关键词：胶片暖黄、褪色绿色、钨丝灯橙、旧照片灰调。光影关键词：自然窗光、钨丝灯、村口灯光反射、轻微过曝。镜头关键词：胶片抓拍、生活化中景、轻颗粒、纪实构图。环境关键词：老村街道、砖瓦房、农田、旧式农具与年代生活道具。生成时必须把这些风格特征落实到角色造型、服装材质、神态动作、背景空间和整体画面气质中，而不是只写风格名称。",
+    assetPromptZh: "90年代中国农村电影质感，胶片颗粒，年代色偏，怀旧褪色，自然窗光与钨丝灯暖调，朴素纪实质感",
+    promptEn: "90s Chinese rural film style: film grain, period color cast, everyday rural-life scenes, old village walls and brick-tile houses, tungsten lighting, earthy village atmosphere and authentic candid capture; nostalgic texture, slight fading, soft motion blur and a sense of era memory. Color keywords: warm film yellow, faded green, tungsten orange, old-photo gray tones. Lighting keywords: natural window light, tungsten light, village lamp reflections, slight overexposure. Camera keywords: candid film capture, lived-in medium shot, light grain, documentary composition. Environment keywords: old village streets, brick-and-tile houses, farmlands, old farm tools and period household props. Apply these style characteristics to character design, clothing material, expression and action, background space and overall image mood, not just the style name.",
   },
 ];

@@ -106,6 +106,7 @@ import type { MediaProviderModel } from "./types";
 import type { ProviderConfiguration, ProviderDescription, ProviderInspection, ProviderKind } from "./providerTypes";
 import deepSeekSource from "@solodrama/providers/language/deepSeek?raw";
 import apiMartSource from "@solodrama/providers/media/apiMart?raw";
+import chenyuSource from "@solodrama/providers/media/chenyu?raw";
 import metasoSource from "@solodrama/providers/media/metaso?raw";
 import compshareSource from "@solodrama/providers/media/compshare?raw";
 import "element-plus/es/components/alert/style/css";
@@ -128,6 +129,7 @@ const visible = defineModel<boolean>({ default: false });
 const emit = defineEmits<{ save: [provider: ProviderConfiguration]; reload: [] }>();
 const presets = [
   { kind: "text", id: "deepSeek", label: "DeepSeek", source: deepSeekSource },
+  { kind: "media", id: "chenyu", label: "晨羽智云", source: chenyuSource },
   { kind: "media", id: "apiMart", label: "APIMart", source: apiMartSource },
   { kind: "media", id: "metaso", label: "秘塔", source: metasoSource },
   { kind: "media", id: "compshare", label: "优刻得", source: compshareSource },
