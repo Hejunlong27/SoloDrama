@@ -78,7 +78,7 @@ const allSettingsPanels: SettingsPanel[] = [
     groupLabel: "第三方模型",
     component: defineAsyncComponent(() => import("./panels/languageModel/index.vue")),
   },
-  { id: "mediaModel", label: "生成能力", icon: IconPhotoVideo, component: defineAsyncComponent(() => import("./panels/mediaModel/index.vue")) },
+  { id: "mediaModel", label: "媒体模型", icon: IconPhotoVideo, component: defineAsyncComponent(() => import("./panels/mediaModel/index.vue")) },
   {
     id: "cloudCompute",
     label: "ComfyUI 连接中心",

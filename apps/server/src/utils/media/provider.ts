@@ -544,7 +544,7 @@ export async function refreshMediaProviderModels(fileName: string, revision: str
     const type = model.type ?? (requestedType.success ? requestedType.data : previous?.type);
     if (!type) invalid(t`模型 ${id} 缺少 type，请在返回数据或 modelsUrl 的 type 参数中指定`);
     if (requestedType.success && type !== requestedType.data) invalid(t`模型 ${id} 的 type 与请求类型不一致`);
-    // ACT: modelInfo 覆盖已有能力；缺省字段沿用同名配置，新模型不猜测生成能力。
+    // ACT: modelInfo 覆盖已有能力；缺省字段沿用同名配置，新模型不猜测模型能力。
     const merged = { ...previous, ...model, ...modelInfo, id, label: model.label ?? previous?.label
       ?? (typeof model.display_name === "string" ? model.display_name : typeof model.displayName === "string" ? model.displayName : id), type };
     Reflect.deleteProperty(merged, "modelInfo");

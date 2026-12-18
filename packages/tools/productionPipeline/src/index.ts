@@ -318,7 +318,7 @@ const plugin: ToolPlugin = {
     return [{
       name: "getProduction",
       label: "读取制作项目",
-      description: "读取当前项目 .solodrama/production.json，返回 revision、角色、场景、道具、分集、场次、镜头、Take、素材和待同步任务摘要。任何 Production 修改前先调用。",
+      description: "读取短剧项目的 Production 业务数据（.solodrama/production.json，不是工作台界面或画布 JSON），返回 revision、角色、场景、道具、分集、场次、镜头、Take、资产和待同步任务摘要。任何 Production 修改前先调用。",
       parameters: z.toJSONSchema(z.strictObject({}), { io: "input", target: "draft-07" }),
       async execute() {
         const document = await requireProduction().get();
@@ -328,7 +328,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "listCreativeModels",
       label: "列出创作模型",
-      description: "列出已安装的图片、视频和音频模型及其 providerId、modelId、模式、尺寸和比例能力。生成前用此工具选择真实存在的模型。",
+      description: "列出当前可用媒体模型（不是供应商或技能）。返回每个模型的 providerId、modelId 和模型能力（模式、尺寸、比例、时长分辨率映射等）。模型选择优先级：本轮指定 → 项目默认生成模型 → Agent 默认媒体模型 → 列表中首个匹配；不要编造模型，也不要把模型能力当作模型。",
       parameters: z.toJSONSchema(z.strictObject({}), { io: "input", target: "draft-07" }),
       async execute() {
         if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
@@ -365,7 +365,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "generateCreativeImage",
       label: "生成图片到工作区",
-      description: "调用真实图片模型生成图片，并把输出直接保存到工作区。返回的 files[].path 是正式工作区路径；不要再用 web_fetch、浏览器截图或读取 ComfyUI output 目录取回结果。未指定模型时自动选择第一个可用图片模型。",
+      description: "对话内直接调用图片模型生成图片并保存到工作区，不自动登记 Production 资产或 Take。返回的 files[].path 是正式工作区路径；不要用 web_fetch、浏览器截图或读取 ComfyUI output 目录取回结果。正式角色/场景/道具参考图或分镜图请用 startProductionGeneration。未指定模型时按项目默认生成模型 → Agent 默认媒体模型 → 可用列表首个匹配选择。",
       parameters: z.toJSONSchema(creativeMediaSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
       async execute(_id, params, signal) {
@@ -386,7 +386,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "generateCreativeVideo",
       label: "生成视频到工作区",
-      description: "调用真实视频模型生成视频，并把输出直接保存到工作区。返回的 files[].path 是正式工作区路径；不要用 web_fetch、浏览器截图或读取 ComfyUI output 目录取回结果。",
+      description: "对话内直接调用视频模型生成视频并保存到工作区，不自动登记 Production 资产或镜头 Take。返回的 files[].path 是正式工作区路径；不要用 web_fetch、浏览器截图或读取 ComfyUI output 目录取回结果。正式镜头视频请用 startProductionGeneration。未指定模型时按项目默认生成模型 → Agent 默认媒体模型 → 可用列表首个匹配选择。",
       parameters: z.toJSONSchema(creativeMediaSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
       async execute(_id, params, signal) {
@@ -411,7 +411,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "startProductionGeneration",
       label: "启动 Production 生成",
-      description: "为角色/场景/道具参考图、分镜图、站位图、镜头图片、镜头视频、配音或音乐启动持久任务。角色参考使用 characterReference，场景使用 locationReference，道具使用 propReference；完成后调用 syncProductionGeneration 将结果回填实体和 Production Asset。",
+      description: "为正式 Production 目标（角色/场景/道具参考图、分镜、站位图、镜头图片/视频、配音或音乐）启动持久生成任务；这是正式生成路径，会回填实体、Asset 或 Take，不同于 generateCreativeImage/Video 的对话内直接生成。角色参考使用 characterReference，场景使用 locationReference，道具使用 propReference；完成后调用 syncProductionGeneration 核对结果。",
       parameters: z.toJSONSchema(productionGenerationSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
       async execute(_id, params) {
@@ -473,7 +473,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "syncProductionGeneration",
       label: "同步 Production 任务",
-      description: "查询未完成的 Production 任务，把成功输出登记为 Production Asset，并回填角色/场景/道具参考图、分镜图、站位图、Take、配音和音乐时间轴。生成后必须调用此工具确认真实结果。",
+      description: "查询未完成的 Production 生成任务，把成功输出登记为 Production Asset，并回填角色/场景/道具参考图、分镜图、站位图、Take、配音和音乐时间轴。正式生成任务后必须调用此工具确认真实结果。",
       parameters: z.toJSONSchema(syncProductionSchema, { io: "input", target: "draft-07" }),
       async execute(_id, params) {
         const request = syncProductionSchema.parse(params);
@@ -484,7 +484,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "inspectProduction",
       label: "扫描出片素材",
-      description: "递归扫描工作区视频文件，返回可作为流水线输入的相对路径。",
+      description: "递归扫描工作区视频文件，返回可作为成片合成输入的相对路径；不调用模型生成。",
       parameters: z.toJSONSchema(inspectSchema, { io: "input", target: "draft-07" }),
       async execute(_id, params) {
         const request = inspectSchema.parse(params);
@@ -494,7 +494,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "renderProduction",
       label: "按镜头列表出片",
-      description: "按给定顺序统一分辨率、帧率和像素格式，串联合成 MP4，并可绑定整段旁白音频。",
+      description: "按给定顺序统一分辨率、帧率和像素格式，串联合成 MP4，并可绑定整段旁白音频；这是本地成片合成，不调用模型生成。",
       promptSnippet: "镜头与配音都已有真实文件时使用；先检查路径和顺序，输出使用新文件名。",
       parameters: z.toJSONSchema(renderSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
@@ -506,7 +506,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "renderRoughCut",
       label: "从粗剪清单出片",
-      description: "读取 solodrama-voice-rough-cut 粗剪清单，按镜头顺序和逐镜配音合成成片。",
+      description: "读取 solodrama-voice-rough-cut 粗剪清单，按镜头顺序和逐镜配音合成成片；这是本地成片合成，不调用模型生成。",
       promptSnippet: "已有粗剪清单时按清单中的镜头和逐镜音频顺序合成，不伪造缺失素材。",
       parameters: z.toJSONSchema(roughCutSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",

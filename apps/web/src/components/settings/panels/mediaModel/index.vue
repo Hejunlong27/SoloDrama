@@ -3,10 +3,10 @@
     <header class="providerHubHeader">
       <div>
         <p class="eyebrow">GENERATION SOURCES</p>
-        <h3>生成能力</h3>
-        <p>先选择能力类型，再连接对应的 Provider。ComfyUI 侧只需要工作流，闭源模型侧只需要 API 凭据。</p>
+        <h3>媒体模型</h3>
+        <p>管理媒体供应商（Provider）及其图片、视频、音频模型。工作流类接入填写工作流，闭源 API 填写凭据；这里不是模型能力设置，也不是创作技能。</p>
       </div>
-      <div class="providerFamilyTabs" role="tablist" aria-label="生成能力类型">
+      <div class="providerFamilyTabs" role="tablist" aria-label="供应商接入方式">
         <button type="button" :class="{ active: providerFamily === 'all' }" @click="providerFamily = 'all'">全部 <span>{{ providers.length }}</span></button>
         <button type="button" :class="{ active: providerFamily === 'comfyui' }" @click="providerFamily = 'comfyui'">工作流 <span>{{ comfyProviderCount }}</span></button>
         <button type="button" :class="{ active: providerFamily === 'closed' }" @click="providerFamily = 'closed'">闭源 API <span>{{ closedProviderCount }}</span></button>

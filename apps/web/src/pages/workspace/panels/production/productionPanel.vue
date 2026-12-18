@@ -41,7 +41,7 @@
             <el-dropdown-menu>
               <el-dropdown-item command="syncDocuments" :icon="IconRefresh" :disabled="syncDocumentLoading">同步项目文档</el-dropdown-item>
               <el-dropdown-item v-if="props.syncToCanvas" command="syncCanvas" :icon="IconVector" :disabled="canvasSyncLoading">同步到画布</el-dropdown-item>
-              <el-dropdown-item command="models" :icon="IconCpu">通用生成模型</el-dropdown-item>
+              <el-dropdown-item command="models" :icon="IconCpu">项目默认生成模型</el-dropdown-item>
               <el-dropdown-item command="style" :icon="IconPalette">全局画风</el-dropdown-item>
               <el-dropdown-item command="overview" :icon="IconLayoutDashboard" divided>项目总览</el-dropdown-item>
               <el-dropdown-item command="canvas" :icon="IconVector">画布来源</el-dropdown-item>
@@ -91,7 +91,7 @@
             <el-button class="oneClickButton" type="primary" :icon="IconSparkles" :loading="oneClickGenerating" :disabled="oneClickDisabled" title="补齐角色、场景、道具参考图、分镜图和视频提示词" @click="runOneClickGeneration">
               一键生成（资产/分镜）
             </el-button>
-            <el-button class="modelButton" plain :icon="IconCpu" @click="modelSettingsVisible = true">AI 大模型</el-button>
+            <el-button class="modelButton" plain :icon="IconCpu" @click="modelSettingsVisible = true">项目默认生成模型</el-button>
             <dl>
               <div><dt>画面比例</dt><dd><el-select v-model="projectAspectRatio" size="small" class="configSelect" aria-label="画面比例"><el-option v-for="item in aspectRatioOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select></dd></div>
               <div><dt>每段时长</dt><dd><el-select v-model="segmentDuration" size="small" class="configSelect" aria-label="每段时长（分镜任务组）" title="仅作用于分镜页的视频任务分组；单镜批量生成仍按镜头原始时长"><el-option v-for="item in segmentDurationOptions" :key="item" :label="`${item} 秒/段`" :value="item" /></el-select></dd></div>

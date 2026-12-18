@@ -73,7 +73,7 @@ export const studioSkillRegistry: StudioSkillRegistryEntry[] = [{
   id: "shortDrama:v118workflow",
   name: "v118workflow",
   displayName: "长篇短剧制作技能",
-  description: "短剧工作室唯一内置创作技能：从原文分析、分集、剧本、角色/场景/道具资产、导演规划、分镜到视频提示词和成片交付，覆盖单集与长篇连续剧。",
+  description: "短剧工作室唯一内置创作主技能（不是模型、供应商或节点）：从原文分析、分集、剧本、角色/场景/道具资产、导演规划、分镜到视频提示词和成片交付，覆盖单集与长篇连续剧。",
   category: "短剧制作",
   studioKinds: ["shortDrama"],
   source: "soloDramaSkill",

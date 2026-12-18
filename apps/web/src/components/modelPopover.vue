@@ -57,7 +57,7 @@
               <el-option v-for="model in videoMediaModels" :key="mediaModelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="mediaModelKey(model)" />
             </el-select>
           </el-form-item>
-          <p class="mediaDefaultsHint">Agent 未指定模型时优先使用这里的选择。</p>
+          <p class="mediaDefaultsHint">仅当项目没有“项目默认生成模型”或 Agent 未显式指定模型时使用这里的选择。</p>
         </template>
       </el-form>
     </el-popover>
