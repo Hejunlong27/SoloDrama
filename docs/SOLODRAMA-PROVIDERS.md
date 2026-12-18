@@ -177,6 +177,7 @@ Provider 支持 API Key、`.cn` / `.ai` 站点、多个 AI App ID、`nodeInfoLis
 - 真真图片 G v2.6（低价版）
 - Muse Video
 - MiniMax H3 ComfyUI Max
+- Qwen3 TTS 1.7B（`qwen/qwen3-tts-1.7b`，9 音色多语种语音合成，WAV）
 
 它支持 `/v1/files/upload`、`estimate`、异步提交、轮询、产物下载、usage 记录和 `taskId` 恢复。每个模型都要求配置 CNY 单任务上限；报价缺失或超限时禁止提交。
 

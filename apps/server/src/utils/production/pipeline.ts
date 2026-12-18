@@ -3,13 +3,14 @@ import { dirname } from "node:path";
 import { lstat, mkdir, realpath, stat } from "@solodrama/file";
 import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
 import type { GeneratedMedia, MediaGenerationRequest } from "@solodrama/tools-scaffold/runtime";
-import { buildImagePromptPreset, propReferenceComposition, sceneReferenceComposition, stripLegacyComposition } from "@solodrama/production";
+import { buildImagePromptPreset, normalizeVideoTaskDuration, propReferenceComposition, resolveVideoModelCapability, sceneReferenceComposition, stripLegacyComposition, type VideoModelCapability } from "@solodrama/production";
 import type { ComicAudioClip, ProductionAsset, ProductionCharacter, ProductionDocument, ProductionGenerationJob, ProductionShot, ShotTake } from "@solodrama/production";
 import { loadProduction, mutateProduction } from "./store";
 import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
 import { cancel as cancelMediaTasks, start as startMediaTask, status as mediaTaskStatus } from "@/utils/media/tasks";
 import { createWorkspaceFfmpeg } from "@/utils/ffmpeg";
+import { resolveProductionVideoCapability } from "./modelCapabilities";
 
 export type ProductionGenerationInput = {
   targetType: "shot" | "storyboard" | "storyboardSheet" | "shotImage" | "blocking" | "comicPanelImage" | "comicVoice" | "characterReference" | "locationReference" | "propReference" | "voice" | "voiceDesign" | "videoDubbing" | "music" | "sfx";
@@ -37,6 +38,7 @@ export type ProductionGenerationInput = {
   instructions?: string;
   format?: string;
   continueFromPreviousShot?: boolean;
+  other?: Record<string, unknown>;
 };
 
 type TaskSnapshot = {
@@ -66,7 +68,7 @@ function fileTimestamp() {
 }
 function productionVideoOutputBase(document: ProductionDocument, shot: ProductionShot, takeNumber: number) {
   const episode = document.episodes.find(item => item.scenes.some(scene => scene.shots.some(candidate => candidate.id === shot.id)));
-  const prompt = shot.h3VideoPrompt || shot.videoPrompt;
+  const prompt = shot.h3VideoPrompt || shot.happywanVideoPrompt || shot.videoPrompt || "";
   const match = prompt.match(/^(G\d+)｜对应镜(\d+)-(\d+)镜｜/);
   const group = match?.[1] || `G${String(shot.number).padStart(2, "0")}`;
   const start = Number(match?.[2] || shot.number);
@@ -169,7 +171,7 @@ function preferredCharacterAssetId(character: ProductionCharacter, shot: Product
   }).sort((left, right) => right.score - left.score);
   return scored[0]?.score ? scored[0].assetId : character.masterImageAssetId ?? character.referenceImages[0]?.assetId;
 }
-function shotReferenceAssets(document: ProductionDocument, shot: ProductionShot) {
+export function shotReferenceAssets(document: ProductionDocument, shot: ProductionShot, limit = maxShotReferences) {
   const scene = document.episodes.flatMap(episode => episode.scenes).find(item => item.id === shot.sceneId);
   const characterAssets = shot.characterIds.flatMap(id => {
     const character = document.characters.find(item => item.id === id);
@@ -181,7 +183,7 @@ function shotReferenceAssets(document: ProductionDocument, shot: ProductionShot)
   });
   const locationAssets = scene?.locationId ? document.locations.find(item => item.id === scene.locationId)?.referenceImages.map(item => item.assetId) ?? [] : [];
   const propAssets = shot.propIds.flatMap(id => document.props.find(item => item.id === id)?.referenceImages ?? []).map(item => item.assetId);
-  return referenceAssets(document, [...locationAssets, ...characterAssets, ...propAssets]).slice(0, maxShotReferences);
+  return referenceAssets(document, [...locationAssets, ...characterAssets, ...propAssets]).slice(0, limit);
 }
 function storyboardSheetShots(document: ProductionDocument, sheetId: string) {
   const sheet = document.storyboardSheets.find(item => item.id === sheetId) ?? invalid("分镜总图不存在", 404);
@@ -192,7 +194,7 @@ function storyboardSheetShots(document: ProductionDocument, sheetId: string) {
     .flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number));
   return { sheet, episode, shots: sheet.shotIds.flatMap(id => shots.find(shot => shot.id === id) ?? []) };
 }
-function promptFor(document: ProductionDocument, input: ProductionGenerationInput) {
+function promptFor(document: ProductionDocument, input: ProductionGenerationInput, videoCapability?: VideoModelCapability) {
   if (input.prompt?.trim()) return input.prompt.trim();
   if (input.variantId) {
     const variant = targetVariant(document, input) ?? invalid("资产变体不存在", 404);
@@ -251,9 +253,23 @@ function promptFor(document: ProductionDocument, input: ProductionGenerationInpu
     if (input.targetType === "storyboard") return [shot.description, shot.positions, shot.expressions, shot.firstFramePrompt].filter(Boolean).join("\n");
     if (input.targetType === "shotImage") return [shot.firstFramePrompt, shot.description, shot.positions, shot.expressions].filter(Boolean).join("\n");
     if (input.targetType === "blocking") return ["俯视站位图，平面构图", shot.positions, shot.action, shot.description].filter(Boolean).join("\n");
-    return input.mediaType === "video"
-      ? [shot.h3VideoPrompt, shot.videoPrompt, shot.description, shot.action, shot.positions, shot.expressions, shot.dialogue].filter(Boolean).join("\n")
-      : [shot.firstFramePrompt, shot.description, shot.positions, shot.expressions].filter(Boolean).join("\n");
+    if (input.mediaType === "video") {
+      const capability = videoCapability ?? resolveVideoModelCapability(input);
+      if (capability.family === "happywan") {
+        const happyWanPrompt = shot.happywanVideoPrompt?.trim();
+        if (!happyWanPrompt) invalid(`镜头${shot.number}缺少 HappyWan 多镜合生提示词，请先按 HappyWan 重写当前视频任务组`, 400);
+        return happyWanPrompt;
+      }
+      const activeMode = shot.generationOptions?.videoPromptMode;
+      if (capability.family === "h3") {
+        if (shot.h3VideoPrompt?.trim()) return [shot.h3VideoPrompt, shot.description, shot.action, shot.positions, shot.expressions, shot.dialogue].filter(Boolean).join("\n");
+        if (activeMode === "happywan" || activeMode === "general") invalid(`镜头${shot.number}当前没有 H3 提示词，请先按 H3 重写，不能复用 ${activeMode === "happywan" ? "HappyWan" : "通用"}提示词`, 400);
+        return [shot.videoPrompt, shot.description, shot.action, shot.positions, shot.expressions, shot.dialogue].filter(Boolean).join("\n");
+      }
+      if (activeMode && activeMode !== "general") invalid(`镜头${shot.number}当前提示词属于 ${activeMode === "h3" ? "H3" : "HappyWan"} 模式，请先按通用模型重写提示词`, 400);
+      return [shot.videoPrompt, shot.description, shot.action, shot.positions, shot.expressions, shot.dialogue].filter(Boolean).join("\n");
+    }
+    return [shot.firstFramePrompt, shot.description, shot.positions, shot.expressions].filter(Boolean).join("\n");
   }
   if (input.targetType === "voiceDesign") {
     const character = document.characters.find(entry => entry.id === input.targetId) ?? invalid("角色不存在", 404);
@@ -283,23 +299,28 @@ function promptFor(document: ProductionDocument, input: ProductionGenerationInpu
   return "生成短剧制作素材";
 }
 
-function generationRequest(document: ProductionDocument, input: ProductionGenerationInput, prompt: string) {
+function generationRequest(document: ProductionDocument, input: ProductionGenerationInput, prompt: string, videoCapability?: VideoModelCapability) {
+  const capability = input.mediaType === "video" ? (videoCapability ?? resolveVideoModelCapability(input)) : undefined;
+  const referenceLimit = capability?.maxImageReferences ?? maxShotReferences;
   const variant = targetVariant(document, input);
   const entity = variantEntity(document, input);
   const masterAssetId = variant ? entity?.masterImageAssetId ?? entity?.referenceImages[0]?.assetId : undefined;
   const explicit = referenceAssets(document, [
     ...(masterAssetId ? [masterAssetId] : []),
     ...(input.referenceAssetIds ?? []),
-    ...(input.firstFrameAssetId ? [input.firstFrameAssetId] : []),
-    ...(input.lastFrameAssetId ? [input.lastFrameAssetId] : []),
+    ...(capability?.family === "happywan" ? [] : (input.firstFrameAssetId ? [input.firstFrameAssetId] : [])),
+    ...(capability?.family === "happywan" ? [] : (input.lastFrameAssetId ? [input.lastFrameAssetId] : [])),
   ]);
   const automatic = input.targetType === "comicPanelImage"
     ? comicPanelReferenceAssets(document, input.targetId)
     : ["shot", "storyboard", "voice"].includes(input.targetType)
-      ? shotReferenceAssets(document, locateShot(document, input.targetId)!) : [];
-  const images = [...explicit, ...automatic].filter((asset, index, list) => list.findIndex(item => item.id === asset.id) === index).slice(0, maxShotReferences);
-  const firstFrame = images.find(item => item.id === input.firstFrameAssetId);
-  const lastFrame = images.find(item => item.id === input.lastFrameAssetId);
+      ? shotReferenceAssets(document, locateShot(document, input.targetId)!, referenceLimit) : [];
+  const images = [...explicit, ...automatic].filter((asset, index, list) => list.findIndex(item => item.id === asset.id) === index).slice(0, referenceLimit);
+  const firstFrame = capability?.family === "happywan" ? undefined : images.find(item => item.id === input.firstFrameAssetId);
+  const lastFrame = capability?.family === "happywan" ? undefined : images.find(item => item.id === input.lastFrameAssetId);
+  const duration = capability?.family === "happywan" && input.duration !== undefined
+    ? normalizeVideoTaskDuration(input.duration, capability)
+    : input.duration;
   const request: MediaGenerationRequest = {
     providerId: input.providerId,
     modelId: input.modelId,
@@ -308,7 +329,7 @@ function generationRequest(document: ProductionDocument, input: ProductionGenera
     ...(input.ratio ? { ratio: input.ratio } : {}),
     ...(input.size ? { size: input.size } : {}),
     ...(input.resolution ? { resolution: input.resolution } : {}),
-    ...(input.duration ? { duration: input.duration } : {}),
+    ...(duration ? { duration } : {}),
     ...(input.voice ? { voice: input.voice } : {}),
     ...(input.speed ? { speed: input.speed } : {}),
     ...(input.language ? { language: input.language } : {}),
@@ -318,6 +339,7 @@ function generationRequest(document: ProductionDocument, input: ProductionGenera
     ...(input.mediaType === "video" && firstFrame ? { firstFrame: { path: firstFrame.path, mimeType: firstFrame.mimeType } } : {}),
     ...(input.mediaType === "video" && lastFrame ? { lastFrame: { path: lastFrame.path, mimeType: lastFrame.mimeType } } : {}),
     other: {
+      ...(input.other ?? {}),
       ...(input.negativePrompt ? { negativePrompt: input.negativePrompt } : {}),
       ...(input.workflowId ? { workflowId: input.workflowId } : {}),
       ...(input.workflowVersion ? { workflowVersion: input.workflowVersion } : {}),
@@ -369,6 +391,13 @@ async function extractPreviousTailFrame(root: string, document: ProductionDocume
 export async function startProductionGeneration(cwd: string, expectedRevision: number, input: ProductionGenerationInput, owner?: AuthIdentity | null) {
   const document = await loadProduction(cwd);
   if (document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后生成", 409);
+  const videoCapability = input.mediaType === "video" ? await resolveProductionVideoCapability(input) : undefined;
+  if (videoCapability?.family === "happywan") {
+    if (input.continueFromPreviousShot) invalid("HappyWan 使用多镜合生提示词完成组内衔接，不使用 H3 尾帧续接模式", 400);
+    if (input.duration !== undefined && (input.duration < 2 || input.duration > videoCapability.maxDurationSeconds)) {
+      invalid(`HappyWan 单个视频任务时长必须在 2–${videoCapability.maxDurationSeconds} 秒之间`, 400);
+    }
+  }
   const root = await realpath(cwd);
   const continuation = input.targetType === "shot" && input.mediaType === "video" && input.continueFromPreviousShot
     ? await extractPreviousTailFrame(root, document, input.targetId) : undefined;
@@ -385,9 +414,9 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
         ...(voiceDesignInstructions ? { instructions: voiceDesignInstructions } : {}),
       }
     : input;
-  const basePrompt = promptFor(document, effectiveInput);
+  const basePrompt = promptFor(document, effectiveInput, videoCapability);
   const prompt = input.mediaType === "audio" ? basePrompt : applyProjectStyle(basePrompt, project.stylePrompt);
-  let { request, referenceAssetIds } = generationRequest(document, effectiveInput, prompt);
+  let { request, referenceAssetIds } = generationRequest(document, effectiveInput, prompt, videoCapability);
   if (continuation) {
     const image = { path: continuation.asset.path, mimeType: continuation.asset.mimeType };
     request = { ...request, images: [...(request.images ?? []), image], firstFrame: image };

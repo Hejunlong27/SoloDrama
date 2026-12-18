@@ -9,6 +9,7 @@ import { resolveWorkspacePath } from "@/utils/workspace/files";
 import { loadProduction, mutateProduction } from "./store";
 import { selectProductionTake, startProductionGeneration, syncProductionGeneration } from "./pipeline";
 import { resumeLongVideoJobIfNeeded, startLongVideoEpisode } from "./longVideo";
+import { resolveProductionVideoCapability } from "./modelCapabilities";
 
 type EpisodeVideoInput = {
   episodeId: string;
@@ -23,6 +24,7 @@ type EpisodeVideoInput = {
   quality?: "quality8" | "turbo4";
   targetDurationSeconds?: number;
   segmentLimit?: number;
+  other?: ProductionEpisodeVideoJob["other"];
 };
 
 type MediaProbe = { width: number; height: number; duration: number; fps: number; hasAudio: boolean };
@@ -236,6 +238,7 @@ async function runEpisodeJob(cwd: string, jobId: string, owner?: AuthIdentity | 
         targetType: "shot", targetId: shot.id, mediaType: "video", providerId: job.providerId, modelId: job.modelId,
         workflowId: job.workflowId, instanceId: job.instanceId, resolution: job.resolution, prompt,
         firstFrameAssetId, referenceAssetIds, duration: shot.duration,
+        ...(job.other ? { other: job.other } : {}),
       }, owner);
       await updateJob(cwd, jobId, current => {
         current.segments[index]!.taskId = generation.taskId;
@@ -323,7 +326,10 @@ export async function startEpisodeVideoGeneration(cwd: string, expectedRevision:
       ...(input.segmentLimit ? { segmentLimit: input.segmentLimit } : {}),
     }, owner);
   }
-  if (!["solodramaComfyHub", "solodramaTela"].includes(input.providerId)) invalid("整集视频当前仅支持 MiniMax H3 工作流（ComfyUI 或 Tela）", 409);
+  const videoCapability = await resolveProductionVideoCapability({ providerId: input.providerId, modelId: input.modelId });
+  if (videoCapability.family === "happywan") invalid("HappyWan 45 秒多镜合生请在分镜工作台按视频任务组生成，不进入逐镜首帧接缝流程", 409);
+  if (videoCapability.family !== "h3") invalid("整集逐镜生成只支持 H3 模型（ComfyUI、Tela 或闭源 H3 API）", 409);
+  if (input.mode === "continuity" && !["solodramaComfyHub", "solodramaTela"].includes(input.providerId)) invalid("连续接缝模式仅支持 ComfyUI H3 或 Tela 工作流；闭源 H3 模型请使用逐镜首帧模式", 409);
   const allShots = orderedShots(document, input.episodeId);
   const shots = input.segmentLimit ? allShots.slice(0, input.segmentLimit) : allShots;
   if (!shots.length) invalid("当前分集没有可生成的镜头", 409);
@@ -335,7 +341,7 @@ export async function startEpisodeVideoGeneration(cwd: string, expectedRevision:
   const job: ProductionEpisodeVideoJob = {
     id: randomUUID(), episodeId: input.episodeId, ...(input.sheetId ? { sheetId: input.sheetId } : {}),
     mode: input.mode, status: "queued", providerId: input.providerId, modelId: input.modelId,
-    ...(input.resolution ? { resolution: input.resolution } : {}), ...(input.workflowId ? { workflowId: input.workflowId } : {}), ...(input.instanceId ? { instanceId: input.instanceId } : {}),
+    ...(input.resolution ? { resolution: input.resolution } : {}), ...(input.other ? { other: input.other } : {}), ...(input.workflowId ? { workflowId: input.workflowId } : {}), ...(input.instanceId ? { instanceId: input.instanceId } : {}),
     contextFrames: input.contextFrames, currentIndex: 0, totalSegments: shots.length,
     segments: shots.map((shot, index) => ({ shotId: shot.id, index, status: "queued" as const })),
     createdAt: now, updatedAt: now,

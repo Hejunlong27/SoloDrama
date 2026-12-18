@@ -318,7 +318,7 @@ import { computed, nextTick, onMounted, onScopeDispose, ref, toRaw, watch } from
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconArrowLeft, IconCheck, IconCpu, IconDots, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconReceipt, IconRefresh, IconSparkles, IconVector } from "@tabler/icons-vue";
-import { episodeScriptPath, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type ScriptUnderstanding } from "@solodrama/production";
+import { episodeScriptPath, groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type ScriptUnderstanding, type VideoModelCapability, type VideoPromptMode } from "@solodrama/production";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { dimensionsFor, projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
 import { styleByKey } from "@solodrama/node-shared/styleLibrary";
@@ -497,7 +497,7 @@ const scriptSourceText = computed({
 const allShots = computed(() => document.value?.episodes.flatMap(episode => episode.scenes.flatMap(scene => scene.shots.map(shot => ({ episode, scene, shot })))) ?? []);
 const shotRows = computed(() => allShots.value);
 const missingAssetCount = computed(() => document.value ? [...document.value.characters, ...document.value.locations, ...document.value.props].filter(item => item.referenceImages.length === 0).length : 0);
-const missingPromptCount = computed(() => allShots.value.filter(item => !item.shot.h3VideoPrompt?.trim() && !item.shot.videoPrompt?.trim()).length);
+const missingPromptCount = computed(() => allShots.value.filter(item => !shotPromptForMode(item.shot, "h3") && !shotPromptForMode(item.shot, "happywan") && !shotPromptForMode(item.shot, "general")).length);
 const missingStoryboardCount = computed(() => allShots.value.filter(item => !item.shot.storyboardAssetId && !item.shot.confirmed).length);
 
 const shortDramaTools = [
@@ -552,7 +552,7 @@ const shortDramaStages = computed<ShortDramaStage[]>(() => {
     { value: "assets:character", tab: "assets", assetKind: "character", label: "角色", step: "2", count: characters.length, done: characters.length > 0 && characters.every(item => item.confirmed), warning: characters.some(item => item.referenceImages.length === 0) ? "有角色缺少参考图" : "" },
     { value: "assets:prop", tab: "assets", assetKind: "prop", label: "道具", step: "3", count: propsList.length, done: propsList.length > 0 && propsList.every(item => item.confirmed), warning: propsList.some(item => item.referenceImages.length === 0) ? "有道具缺少参考图" : "" },
     { value: "assets:location", tab: "assets", assetKind: "location", label: "场景", step: "4", count: locations.length, done: locations.length > 0 && locations.every(item => item.confirmed), warning: locations.some(item => item.referenceImages.length === 0) ? "有场景缺少参考图" : "" },
-    { value: "storyboard", tab: "storyboard", label: "分镜", step: "5", count: shots.length, done: shots.length > 0 && shots.every(item => !!item.shot.h3VideoPrompt?.trim() || !!item.shot.videoPrompt?.trim() || item.shot.takes.length > 0), warning: missingPromptCount.value > 0 ? `${missingPromptCount.value} 个镜头缺少提示词` : "" },
+    { value: "storyboard", tab: "storyboard", label: "分镜", step: "5", count: shots.length, done: shots.length > 0 && shots.every(item => !!shotPromptForMode(item.shot, "h3") || !!shotPromptForMode(item.shot, "happywan") || !!shotPromptForMode(item.shot, "general") || item.shot.takes.length > 0), warning: missingPromptCount.value > 0 ? `${missingPromptCount.value} 个镜头缺少提示词` : "" },
     { value: "timeline", tab: "timeline", label: "合成视频", step: "6", count: timeline.length, done: timeline.length > 0, warning: "" },
   ];
 });
@@ -758,23 +758,43 @@ async function generateMissingVideoPrompts() {
   if (!document.value || executionBusy.value) return;
   const episode = selectedShotContext.value?.episode ?? document.value.episodes.slice().sort((left, right) => left.number - right.number)[0];
   if (!episode) return ElMessage.warning("Production 中还没有剧集");
+  const videoModel = defaultMediaModel("video");
+  if (!videoModel) return ElMessage.warning("请先配置默认视频模型，再生成对应节奏的视频提示词");
+  const capability = resolveVideoModelCapability(videoModel);
   const model = pickModel(languageModels.value, aiForm.value.modelKey || defaultModelKey("text"));
   if (!model) return ElMessage.warning("请先配置文本模型");
-  const shots = episode.scenes.flatMap(scene => scene.shots).filter(shot => !shot.h3VideoPrompt?.trim() && !shot.videoPrompt?.trim());
-  if (!shots.length) return ElMessage.info("当前剧集所有镜头都已有视频提示词");
+  const episodeShots = episode.scenes.slice().sort((left, right) => left.number - right.number)
+    .flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number));
+  const groups = promptGroupsForCapability(episodeShots, capability);
+  const pending = groups.filter(shots => {
+    if (capability.family === "happywan") {
+      const prompts = shots.map(shot => shot.generationOptions?.videoPromptMode === "happywan" ? shot.happywanVideoPrompt?.trim() ?? "" : "");
+      return !prompts.length || !prompts.every(Boolean) || !prompts.every(prompt => prompt === prompts[0]);
+    }
+    const shot = shots[0]!;
+    if (capability.family === "h3") return !shotPromptForMode(shot, "h3") || (!!shot.generationOptions?.videoPromptMode && shot.generationOptions.videoPromptMode !== "h3");
+    return shot.generationOptions?.videoPromptMode !== "general" || !shot.videoPrompt?.trim();
+  });
+  if (!pending.length) return ElMessage.info("当前剧集所有镜头都已有对应模型的视频提示词");
   executionBusy.value = "prompts";
   try {
-    for (const shot of shots) {
+    for (const shots of pending) {
+      const totalDuration = shots.reduce((sum, shot) => sum + shot.duration, 0);
       const result = await http<{ prompt: string }>({ method: "POST", url: "/api/production/shot/optimizePrompt", data: {
-        directory: props.directory, providerId: model.providerId, modelId: model.modelId, shotId: shot.id, mode: "h3",
+        directory: props.directory, providerId: model.providerId, modelId: model.modelId,
+        shotId: shots[0]!.id, shotIds: shots.map(shot => shot.id), mode: capability.promptMode,
+        referenceAssetIds: videoReferenceAssetIds(shots, capability),
+        instructions: promptInstructionForMode(capability.promptMode, shots.length, totalDuration),
       }, timeout: 5 * 60 * 1000 });
-      shot.h3VideoPrompt = result.prompt;
-      shot.videoPrompt = result.prompt;
+      for (const shot of shots) {
+        ensureShotGenerationOptions(shot).videoPromptMode = capability.promptMode;
+        setShotPromptForMode(shot, capability.promptMode, result.prompt);
+      }
       markDirty();
     }
     if (!await save(true)) return;
     await load();
-    ElMessage.success(`已生成 ${shots.length} 个镜头的视频提示词`);
+    ElMessage.success(`已按 ${capability.label} 生成 ${pending.length} 个${capability.family === "happywan" ? "视频任务组" : "镜头"}提示词`);
   } catch (cause) {
     ElMessage.error(cause instanceof Error ? cause.message : "视频提示词生成失败");
   } finally { executionBusy.value = ""; }
@@ -850,6 +870,60 @@ function defaultModelKey(type: "image" | "video" | "audio" | "text") {
 function defaultMediaModel(type: "image" | "video" | "audio") {
   const selected = pickModel(mediaModels.value, defaultModelKey(type));
   return selected ?? mediaModels.value.find(model => model.type === type);
+}
+function ensureShotGenerationOptions(shot: ProductionShot) {
+  shot.generationOptions ??= {
+    storyboardEnabled: true, shotImageEnabled: false, blockingEnabled: false,
+    useStoryboardReference: true, useShotImageReference: true, useBlockingReference: true, continueFromPreviousShot: false,
+  };
+  return shot.generationOptions;
+}
+function videoReferenceAssetIds(shots: ProductionShot[], capability: VideoModelCapability) {
+  if (!shots.length) return [];
+  const ids: string[] = [];
+  if (capability.family === "happywan") {
+    const sheet = document.value?.storyboardSheets.find(item => item.assetId && shots.every(shot => shot.storyboardSheetId === item.id))
+      ?? document.value?.storyboardSheets.find(item => item.assetId && item.shotIds.includes(shots[0]!.id));
+    if (sheet?.assetId) ids.push(sheet.assetId);
+  }
+  if (!ids.length) {
+    for (const shot of shots) {
+      const id = shot.firstFrameAssetId || shot.storyboardAssetId;
+      if (id) ids.push(id);
+    }
+  }
+  for (const shot of shots) ids.push(...(shot.videoReferenceAssetIds ?? []));
+  const first = shots[0]!;
+  const scene = document.value?.episodes.flatMap(episode => episode.scenes).find(item => item.id === first.sceneId);
+  const location = scene?.locationId ? document.value?.locations.find(item => item.id === scene.locationId) : undefined;
+  const locationAssetId = location?.masterImageAssetId || location?.referenceImages[0]?.assetId;
+  if (locationAssetId) ids.push(locationAssetId);
+  for (const characterId of first.characterIds) {
+    const character = document.value?.characters.find(item => item.id === characterId);
+    const assetId = character?.masterImageAssetId || character?.referenceImages[0]?.assetId;
+    if (assetId) ids.push(assetId);
+  }
+  for (const propId of first.propIds) {
+    const prop = document.value?.props.find(item => item.id === propId);
+    const assetId = prop?.masterImageAssetId || prop?.referenceImages[0]?.assetId;
+    if (assetId) ids.push(assetId);
+  }
+  return [...new Set(ids)].slice(0, capability.maxImageReferences);
+}
+function promptGroupsForCapability(shots: ProductionShot[], capability: VideoModelCapability) {
+  if (capability.family !== "happywan") return shots.map(shot => [shot]);
+  return groupVideoShots(shots.map(shot => ({ shot, sceneId: shot.sceneId, duration: shot.duration })), capability)
+    .map(items => items.map(item => item.shot));
+}
+function promptInstructionForMode(mode: VideoPromptMode, shotCount: number, duration: number) {
+  if (mode === "happywan") return `按 HappyWan 多镜合生节奏重写：共 ${shotCount} 个镜头、${duration} 秒。按时间分段并使用图N参考编号，不要套用 H3 六段式或 <Picture N>。`;
+  if (mode === "h3") return `按 H3 全参考六段式重写：共 ${shotCount} 个镜头、${duration} 秒。不要把 HappyWan 或通用提示词直接拼接汇总。`;
+  return `按通用逐镜视频节奏重写：共 ${shotCount} 个镜头、${duration} 秒。不要套用 H3 六段式或 HappyWan 时间分段格式。`;
+}
+function modelOther(model: MediaModel, shots: ProductionShot[] = [], storedOverride?: Record<string, unknown>) {
+  const rules = (model as MediaModel & { rules?: unknown }).rules;
+  const stored = storedOverride ?? shots.map(shot => shot.generationOptions?.videoOther).find(value => value && typeof value === "object") as Record<string, unknown> | undefined;
+  return modelParameterValues(rules, stored);
 }
 function openAssetDesigner(kind: "character" | "location" | "prop", id: string, variantOwnerId = "") {
   designerKind.value = kind;
@@ -987,22 +1061,35 @@ async function checkProductionUpdates() {
   try {
     const head = await readProductionHead();
     if (!head.version || head.version === documentVersion.value) return;
-    const production = await http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } });
-    if (dirty.value || !document.value || production.revision <= document.value.revision) {
+    const files = useWorkspaceFiles(props.directory);
+    const [production, project] = await Promise.all([
+      http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } }),
+      readSoloDramaProject(files).catch(() => undefined),
+    ]);
+    if (dirty.value || !document.value || production.revision < document.value.revision) {
       documentVersion.value = head.version;
       return;
     }
     const shot = selectedShotId.value;
     document.value = production;
     documentVersion.value = head.version;
+    if (project) projectSettings.value = project;
     if (!shotRows.value.some(item => item.shot.id === shot)) selectedShotId.value = shotRows.value[0]?.shot.id ?? "";
     selectedEntityId.value = entityItems.value.some(item => item.id === selectedEntityId.value) ? selectedEntityId.value : entityItems.value[0]?.id ?? "";
     dirty.value = false;
+    void loadCanvasSources();
   } catch {
     // ACT: 轮询只负责发现外部 Agent 的静默更新；短暂读写冲突留给手动刷新和保存时的 409 处理。
   } finally {
     pollBusy = false;
   }
+}
+
+async function syncExternal(syncDocuments = false) {
+  if (loading.value || saving.value || dirty.value || !props.directory || !document.value) return;
+  for (let attempt = 0; pollBusy && attempt < 20; attempt++) await new Promise(resolve => setTimeout(resolve, 50));
+  await checkProductionUpdates();
+  if (syncDocuments) await autoSyncProjectFiles();
 }
 
 async function loadCanvasSources() {
@@ -1163,12 +1250,16 @@ async function startGeneration(targetType: string, targetId: string, mediaType: 
   if (!await save(true)) return;
   generating.value = true;
   try {
+    const { other: extraOther, ...rest } = extra;
+    const storedOther = extraOther && typeof extraOther === "object" && !Array.isArray(extraOther) ? extraOther as Record<string, unknown> : undefined;
+    const other = modelOther(model, [], storedOther);
     await http<GenerationResult>({
       method: "POST", url: "/api/production/generation/start",
       data: {
         directory: props.directory, expectedRevision: document.value.revision,
         targetType, targetId, mediaType, providerId: model.providerId, modelId: model.modelId,
-        ...extra,
+        ...rest,
+        ...(Object.keys(other).length ? { other } : {}),
       },
     });
     await load();
@@ -1237,12 +1328,18 @@ async function batchStoryboards() {
   generating.value = true;
   let submitted = 0;
   let failed = 0;
+  const other = modelOther(model);
   try {
     for (const item of targets) {
       try {
         await http<GenerationResult>({
           method: "POST", url: "/api/production/generation/start",
-          data: { directory: props.directory, expectedRevision: document.value!.revision, targetType: "storyboard", targetId: item.shot.id, mediaType: "image", providerId: model.providerId, modelId: model.modelId },
+          data: {
+            directory: props.directory, expectedRevision: document.value!.revision,
+            targetType: "storyboard", targetId: item.shot.id, mediaType: "image",
+            providerId: model.providerId, modelId: model.modelId,
+            ...(Object.keys(other).length ? { other } : {}),
+          },
         });
         document.value = await http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } });
         submitted += 1;
@@ -1256,25 +1353,55 @@ async function batchShotVideos() {
   if (!document.value) return;
   const model = defaultMediaModel("video");
   if (!model) return ElMessage.warning("请先配置视频生成模型");
+  const capability = resolveVideoModelCapability(model);
   const episode = selectedShotContext.value?.episode ?? document.value.episodes[0];
-  const targets = episode?.scenes.flatMap(scene => scene.shots).filter(shot => !shot.selectedTakeId && !shot.confirmed) ?? [];
+  const targets = episode?.scenes.slice().sort((left, right) => left.number - right.number)
+    .flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number))
+    .filter(shot => !shot.selectedTakeId && !shot.confirmed) ?? [];
   if (!targets.length) return ElMessage.info("当前分集没有待生成镜头");
   if (!await save(true)) return;
   generating.value = true;
   let submitted = 0;
   let failed = 0;
+  let skipped = 0;
   try {
-    for (const shot of targets) {
+    for (const shots of promptGroupsForCapability(targets, capability)) {
+      const first = shots[0]!;
+      const totalDuration = shots.reduce((sum, shot) => sum + shot.duration, 0);
+      let prompt = "";
+      const referenceAssetIds = videoReferenceAssetIds(shots, capability);
+      const other = modelOther(model, shots);
+      if (capability.family === "happywan") {
+        const prompts = shots.map(shot => shot.generationOptions?.videoPromptMode === "happywan" ? shot.happywanVideoPrompt?.trim() ?? "" : "");
+        prompt = prompts.length && prompts.every(Boolean) && prompts.every(value => value === prompts[0]) ? prompts[0]! : "";
+        if (!prompt || !referenceAssetIds.length || totalDuration > capability.maxDurationSeconds + 0.05) { skipped += 1; continue; }
+      } else {
+        prompt = shotPromptForMode(first, capability.promptMode);
+        if (capability.family === "general" && !prompt) { skipped += 1; continue; }
+      }
+      const firstFrameAssetId = capability.family === "happywan"
+        ? undefined
+        : shots.find(shot => shot.firstFrameLocked && shot.firstFrameAssetId)?.firstFrameAssetId;
       try {
         await http<GenerationResult>({
           method: "POST", url: "/api/production/generation/start",
-          data: { directory: props.directory, expectedRevision: document.value!.revision, targetType: "shot", targetId: shot.id, mediaType: "video", providerId: model.providerId, modelId: model.modelId, duration: shot.duration },
+          data: {
+            directory: props.directory, expectedRevision: document.value!.revision,
+            targetType: "shot", targetId: first.id, mediaType: "video",
+            providerId: model.providerId, modelId: model.modelId,
+            duration: normalizeVideoTaskDuration(totalDuration, capability),
+            ...(prompt ? { prompt } : {}),
+            ...(firstFrameAssetId ? { firstFrameAssetId } : {}),
+            ...(referenceAssetIds.length ? { referenceAssetIds } : {}),
+            ...(Object.keys(other).length ? { other } : {}),
+          },
         });
         document.value = await http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } });
         submitted += 1;
       } catch { failed += 1; }
     }
-    ElMessage.success(`已提交 ${submitted} 个镜头任务${failed ? `，${failed} 个失败` : ""}`);
+    const unit = capability.family === "happywan" ? "视频任务组" : "镜头";
+    ElMessage.success(`已提交 ${submitted} 个${unit}任务${skipped ? (capability.family === "happywan" ? `，${skipped} 组缺少 HappyWan 提示词、参考图或超出时长` : `，${skipped} 个镜头缺少对应模型提示词`) : ""}${failed ? `，${failed} 个失败` : ""}`);
   } finally { generating.value = false; }
 }
 
@@ -1575,7 +1702,7 @@ watch([activeTab, assetKind], ([tab, kind]) => {
   const section = tab === "assets" ? (kind === "prop" ? "props" : kind === "location" ? "locations" : "characters") : tab;
   emit("sectionChange", section);
 });
-defineExpose({ flushSave: () => save(true), reload: load });
+defineExpose({ flushSave: () => save(true), reload: load, syncExternal });
 </script>
 <style scoped lang="scss">
 .productionPage {

@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">UNIFIED LONG VIDEO PIPELINE</p>
         <h2>整集长视频</h2>
-        <p>一套流程完成 60–90 秒短剧：公共母参考、每段独有参考、硬切/连续衔接、整集拼接和断点恢复。</p>
+        <p>一套 H3/Tela 流程完成 60–90 秒短剧：公共母参考、每段独有参考、硬切/连续衔接、整集拼接和断点恢复；HappyWan 45 秒多镜合生在分镜视频任务组直出，不混入本接缝器。</p>
       </div>
       <div class="heroTags">
         <el-tag effect="plain">Tela 统一执行</el-tag>

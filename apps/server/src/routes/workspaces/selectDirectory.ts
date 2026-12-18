@@ -4,15 +4,17 @@ import { promisify } from "node:util";
 import { realpath } from "@solodrama/file";
 import u from "@/utils";
 import { error, success } from "@/lib/responseFormat";
+import { getRuntimePlatform } from "@/lib/platform";
 
 const router = Router();
 const runFile = promisify(execFile);
 
 export default router.post("/", async (req, res) => {
-  // ACT: 独立 server 在本机浏览器访问时也允许弹出系统目录选择器；
-  // 是否本机由请求地址和同源工作区头共同校验，不依赖开发模式。
+  // ACT: 本机部署的独立 server 在本机浏览器访问时也允许弹出系统目录选择器；
+  // 由运行平台、请求地址和同源工作区头共同校验，远程部署不启用。
   const supported = process.platform === "win32" || process.platform === "darwin";
-  const native = supported && u.workspace.isLocalHostRequest(req);
+  // ACT: 仅本机部署（桌面宿主、本机开发或 SOLODRAMA_LOCAL_SERVER）且请求来自本机时启用系统选择器。
+  const native = supported && getRuntimePlatform().local && u.workspace.isLocalHostRequest(req);
   res.set("Cache-Control", "no-store");
   if (!native) return res.json(success({ native: false, directory: null }));
 

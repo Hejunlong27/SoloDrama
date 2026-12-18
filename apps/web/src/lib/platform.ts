@@ -3,6 +3,7 @@ const parameters = new URLSearchParams(window.location.search);
 const desktop = parameters.get("desktop") === "1";
 const mobile = parameters.get("mobile") === "1";
 const remoteConnection = (mobile || desktop) && parameters.get("remote") === "1";
+const localHostNames = ["localhost", "127.0.0.1", "[::1]"];
 const platformSimulationValues = ["actual", "browser", "windowsDesktop", "macDesktop", "mobile"] as const;
 
 // ACT: 模拟只用于前端分支；宿主握手、原生调用与连接边界始终读取真实平台。
@@ -10,6 +11,8 @@ export const actualPlatform = {
   isDesktop: desktop,
   isMobile: mobile,
   isRemoteConnection: remoteConnection,
+  // ACT: 本机浏览器访问独立 server 时同样具备本机目录选择与定位能力；远程连接和公网页不享受此能力。
+  isLocalHost: !remoteConnection && localHostNames.includes(window.location.hostname),
   isLocalDesktop: desktop && !remoteConnection,
   isLocalMobile: mobile && !remoteConnection,
   isWindows: /Windows/i.test(navigator.userAgent),

@@ -344,10 +344,6 @@ function stopProject(directory = projectDirectory) {
   });
 }
 
-function pageHide() {
-  stopProject();
-}
-
 watch(() => workspaceStore.project?.directory, directory => {
   if (projectDirectory && projectDirectory !== directory) stopProject(projectDirectory);
   projectDirectory = directory;
@@ -366,11 +362,9 @@ watch(() => workspaceStore.project?.directory, directory => {
 watch(visible, active => {
   if (active && !initialized.value) void loadHistory(true);
 });
-window.addEventListener("pagehide", pageHide);
 onBeforeUnmount(() => {
+  // ACT: 路由切换、刷新或收起面板只卸载实时推送；Agent 运行留在服务端继续，显式停止才调用 stopAgent。
   requestId++;
-  stopProject();
-  window.removeEventListener("pagehide", pageHide);
 });
 
 </script>

@@ -3,15 +3,14 @@
     <el-button text :icon="IconWand" :disabled="disabled" @click="open">提示词优化</el-button>
     <el-dialog v-model="visible" title="提示词优化" width="min(920px, 96vw)" appendToBody :closeOnClickModal="false">
       <div class="enhancerBody">
-        <el-alert type="info" :closable="false" showIcon>
-          H3 模式会先执行通用增强，再把结果交给对应的 H3 Prompt Skill 做第二次结构化增强。
-        </el-alert>
+        <el-alert type="info" :closable="false" showIcon :title="enhancerHint" />
         <el-form labelPosition="top">
           <div class="formGrid">
             <el-form-item label="增强模式">
               <el-radio-group v-model="enhanceMode" aria-label="提示词增强模式">
                 <el-radio-button value="generic">通用增强</el-radio-button>
-                <el-radio-button value="h3">{{ mediaType === "video" ? "H3 视频增强" : "H3 Image 增强" }}</el-radio-button>
+                <el-radio-button v-if="mediaType === 'image' || videoEnhanceMode === 'h3'" value="h3">{{ mediaType === "video" ? "H3 视频增强" : "H3 Image 增强" }}</el-radio-button>
+                <el-radio-button v-if="mediaType === 'video' && videoEnhanceMode === 'happywan'" value="happywan">HappyWan 多镜合生</el-radio-button>
               </el-radio-group>
             </el-form-item>
             <el-form-item label="文字模型">
@@ -33,7 +32,7 @@
             <el-input v-model="extraRequirements" type="textarea" :rows="2" maxlength="4000" placeholder="例如：加强压迫感、保持角色服装一致、不要增加新人物" />
           </el-form-item>
         </el-form>
-        <div class="resultHeader"><span>增强结果</span><el-button v-if="genericResult && enhanceMode === 'h3'" text size="small" @click="result = genericResult">查看通用增强中间稿</el-button></div>
+        <div class="resultHeader"><span>增强结果</span><el-button v-if="genericResult && enhanceMode !== 'generic'" text size="small" @click="result = genericResult">查看通用增强中间稿</el-button></div>
         <el-input v-model="result" type="textarea" :autosize="{ minRows: 12, maxRows: 24 }" resize="none" aria-label="优化后的提示词" />
       </div>
       <template #footer>
@@ -54,7 +53,7 @@ import { groupNodeModels } from "../groupNodeModels";
 import { h3ImageEditGuide, h3ImageSkill, h3ImageTextGuide, h3VideoBaseGuide, h3VideoReferenceGuide, h3VideoSkill } from "../h3PromptGuides";
 
 type SkillItem = { name: string; displayName?: string; description?: string; enabled?: boolean };
-type EnhanceMode = "generic" | "h3";
+type EnhanceMode = "generic" | "h3" | "happywan";
 const props = withDefaults(defineProps<{
   mediaType: "image" | "video";
   prompt: string;
@@ -62,6 +61,7 @@ const props = withDefaults(defineProps<{
   duration?: number;
   ratio?: string;
   mode?: string;
+  promptDialect?: "h3" | "happywan" | "general";
   references?: string[];
   defaultModelKey?: string;
   defaultDirectorSkill?: string;
@@ -69,6 +69,7 @@ const props = withDefaults(defineProps<{
   disabled?: boolean;
 }>(), {
   stylePrompt: "",
+  promptDialect: "h3",
   references: () => [],
   defaultModelKey: "",
   defaultDirectorSkill: "",
@@ -90,6 +91,18 @@ const extraRequirements = ref("");
 const genericResult = ref("");
 const result = ref("");
 const modelGroups = computed(() => groupNodeModels(models.value));
+const videoEnhanceMode = computed<"h3" | "happywan" | "">(() => {
+  if (props.mediaType !== "video") return "";
+  if (props.promptDialect === "happywan") return "happywan";
+  if (props.promptDialect === "general") return "";
+  return "h3";
+});
+const enhancerHint = computed(() => {
+  if (props.mediaType === "image") return "H3 Image 模式会先执行通用增强，再把结果交给 H3 Image Prompt Skill 做第二次结构化增强。";
+  if (videoEnhanceMode.value === "happywan") return "HappyWan 模式按多镜时间段重写，使用图N / 视频N / 音频N；不会套用 H3 六段式或 <Picture N>。";
+  if (videoEnhanceMode.value === "h3") return "H3 模式会先执行通用增强，再把结果交给 H3 视频 Prompt Skill 做第二次结构化增强。";
+  return "当前视频模型只使用通用增强，不套用 H3 六段式或 HappyWan 多镜时间段格式。";
+});
 const skillCache = new Map<string, string>();
 
 defineExpose({ open });
@@ -99,6 +112,7 @@ async function open() {
   visible.value = true;
   result.value = props.prompt.trim();
   genericResult.value = "";
+  enhanceMode.value = props.mediaType === "video" && videoEnhanceMode.value ? videoEnhanceMode.value : "generic";
   directorSkill.value = props.defaultDirectorSkill || "";
   void Promise.all([loadModels(), props.showDirectorSkill ? loadSkills() : Promise.resolve()]);
 }
@@ -165,6 +179,11 @@ function h3SystemPrompt(skill: string) {
   return `You are executing the H3Image prompt-writing Skill. Convert the generic enhanced draft into one ready-to-use H3Image prompt. Preserve authored copy and explicit constraints. Return only the final prompt.
 \n${h3ImageSkill}\n${props.references.length ? h3ImageEditGuide : h3ImageTextGuide}${skill ? `\nDirector Skill guidance:\n${skill}` : ""}`;
 }
+function happyWanSystemPrompt(skill: string) {
+  const duration = props.duration ?? 45;
+  return `You are rewriting a video prompt for HappyWan, not MiniMax H3. Convert the generic enhanced draft into one production-ready HappyWan multi-shot prompt. Never output the H3 six-section structure (subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music), and never use <Picture N>, @图片N or @ImageN. Refer to references only as 图1/图2..., 视频1/视频2..., 音频1/音频2... in the actual submission order; first/last frames do not use reference numbers. Start with project style, aspect ratio, shot count and hard-cut order; then use contiguous time ranges starting at (0:00 - 0:07) whose final end equals ${duration} seconds, with one shot per range. Preserve every dialogue line verbatim after 说道：“…”, identify the speaker voice, write a separate ambient sound and music paragraph, use 无背景音乐 when no music, and use 画面中不出现字幕 when no subtitles. Return only the final prompt without commentary or Markdown fences.
+${skill ? `\nDirector Skill guidance:\n${skill}` : ""}`;
+}
 
 async function enhance() {
   if (enhancing.value) return;
@@ -194,6 +213,13 @@ async function enhance() {
     genericResult.value = cleanPrompt(generic.text);
     if (enhanceMode.value === "generic") {
       result.value = genericResult.value;
+    } else if (enhanceMode.value === "happywan") {
+      const happyWan = await ai.generate({
+        ...identity,
+        prompt: `Generic enhanced prompt:\n${genericResult.value}\n\nGeneration context:\n${context}\n\nRewrite it using HappyWan multi-shot time-range structure; do not use H3 structure.`,
+        systemPrompt: happyWanSystemPrompt(skill),
+      });
+      result.value = cleanPrompt(happyWan.text);
     } else {
       const h3 = await ai.generate({
         ...identity,
@@ -202,7 +228,7 @@ async function enhance() {
       });
       result.value = cleanPrompt(h3.text);
     }
-    ElMessage.success(enhanceMode.value === "h3" ? "H3 两阶段增强完成" : "通用提示词增强完成");
+    ElMessage.success(enhanceMode.value === "h3" ? "H3 两阶段增强完成" : enhanceMode.value === "happywan" ? "HappyWan 多镜合生增强完成" : "通用提示词增强完成");
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : "提示词增强失败");
   } finally {

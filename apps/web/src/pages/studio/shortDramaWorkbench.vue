@@ -59,7 +59,8 @@ const agentVisible = ref(false);
 const taskCenterVisible = ref(false);
 const loading = ref(true);
 const error = ref("");
-let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+let panelSyncTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingDocumentSync = false;
 
 const directory = computed(() => workspaceStore.project?.directory || openedProject.value.directory);
 const sceneBySection: Record<string, string> = {
@@ -116,10 +117,22 @@ function handleSectionChange(section: string) {
   if (route.path !== target) void router.replace(target);
 }
 
+function schedulePanelSync(syncDocuments = false, delay = 400) {
+  if (syncDocuments) pendingDocumentSync = true;
+  if (panelSyncTimer) clearTimeout(panelSyncTimer);
+  panelSyncTimer = setTimeout(() => {
+    const syncDocs = pendingDocumentSync;
+    pendingDocumentSync = false;
+    panelSyncTimer = undefined;
+    void panelRef.value?.syncExternal(syncDocs);
+  }, delay);
+}
+
 function handleAgentEvent(event: AgentEvent) {
-  if (event.type !== "done") return;
-  if (reloadTimer) clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(() => { void panelRef.value?.reload(); }, 600);
+  if (event.type === "subAgentEvent") { handleAgentEvent(event.event); return; }
+  // ACT: 工具完成后立即同步 Production 索引；整轮结束后再做一次项目文档回填，避免等待 5 秒轮询或工作台停留在旧内容。
+  if (event.type === "done" || event.type === "error") schedulePanelSync(true, 200);
+  else if (event.type === "tool" && event.tool.status !== "running") schedulePanelSync(false, 400);
 }
 
 watch(() => props.initialSection, section => {
@@ -128,7 +141,7 @@ watch(() => props.initialSection, section => {
 
 onMounted(() => { void openProject(); });
 onScopeDispose(() => {
-  if (reloadTimer) clearTimeout(reloadTimer);
+  if (panelSyncTimer) clearTimeout(panelSyncTimer);
 });
 </script>
 <style scoped lang="scss">

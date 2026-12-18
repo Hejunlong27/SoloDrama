@@ -91,7 +91,7 @@ export async function exportCreationRecord(cwd: string) {
           cast: shot.characterIds.flatMap(id => document.characters.find(item => item.id === id)?.name ?? []),
           props: shot.propIds.flatMap(id => document.props.find(item => item.id === id)?.name ?? []),
           boardPrompt: shot.firstFramePrompt,
-          videoPrompt: take?.prompt || shot.h3VideoPrompt || shot.videoPrompt,
+          videoPrompt: take?.prompt || shot.h3VideoPrompt || shot.happywanVideoPrompt || shot.videoPrompt,
           negativePrompt: take?.negativePrompt ?? "",
           references,
           output: outputAsset ? await exportAsset(outputAsset) : undefined,

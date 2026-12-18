@@ -15,7 +15,7 @@ export default Router().post("/", validateFields({
   instanceId: z.string().min(1).max(128).optional(), ratio: z.string().regex(/^[1-9]\d{0,3}:[1-9]\d{0,3}$/).optional(),
   size: z.string().min(1).max(64).optional(), resolution: z.string().min(1).max(64).optional(),
   duration: z.number().positive().max(3600).optional(), voice: z.string().min(1).max(256).optional(), emotion: z.string().max(256).optional(), instructions: z.string().max(10000).optional(),
-  speed: z.number().positive().optional(), language: z.string().min(1).max(64).optional(), format: z.string().min(1).max(64).optional(), continueFromPreviousShot: z.boolean().optional(),
+  speed: z.number().positive().optional(), language: z.string().min(1).max(64).optional(), format: z.string().min(1).max(64).optional(), continueFromPreviousShot: z.boolean().optional(), other: z.record(z.string(), z.json()).optional(),
 }), async (req, res) => {
   u.mcpControl.assertAppRequest(req);
   const cwd = await u.workspace.resolveWorkspace(req, req.body.directory);

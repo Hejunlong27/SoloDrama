@@ -68,7 +68,8 @@ export default {
   id: "solodramaQwen3Tts",
   label: "SoloDrama Qwen3-TTS VoiceDesign",
   icon: "",
-  version: "1.0.0",
+  version: "1.0.1",
+  apiKeyOptional: true,
   readme: `# SoloDrama Qwen3-TTS VoiceDesign
 
 ONEDRAMA 音色设计服务适配器。按自然语言描述设计角色音色，输出 WAV 试听/克隆参考音频。
@@ -89,7 +90,7 @@ ONEDRAMA 音色设计服务适配器。按自然语言描述设计角色音色�
     type: "audio" as const,
     voices: [],
     rules: [
-      { type: "input", field: "instructions", title: "音色描述", value: "", props: { placeholder: "例如：26岁女性，声线清亮偏冷，语速克制，普通话标准" } },
+      { type: "input", field: "instructions", title: "音色描述", value: "", props: { type: "textarea", rows: 3, placeholder: "例如：26岁女性，声线清亮偏冷，语速克制，普通话标准" } },
     ],
   }],
   generateAudio,

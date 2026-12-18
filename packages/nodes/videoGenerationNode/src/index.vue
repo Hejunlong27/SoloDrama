@@ -62,6 +62,7 @@
             :duration="data.duration"
             :ratio="data.ratio"
             :mode="data.mode"
+            :promptDialect="selectedVideoCapability.promptMode"
             :references="promptReferences"
             :defaultModelKey="data.promptEnhanceModel"
             :defaultDirectorSkill="data.directorSkill"
@@ -153,6 +154,7 @@ import generationSettings from "./components/generationSettings.vue";
 import upscaleDialog from "@solodrama/node-shared/upscaleDialog";
 import { useMediaUpscale } from "@solodrama/node-shared/upscaleMedia";
 import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
+import { resolveVideoModelCapability } from "@solodrama/node-shared/videoModelCapabilities";
 
 defineOptions({
   inheritAttrs: false,
@@ -200,6 +202,7 @@ let generation: Promise<void> | undefined;
 let modelsRequest: Promise<void> | undefined;
 watch(generating, value => { if (!value && !disposed && !deleting.value && !models.value.length) void loadModels().catch(error => showNodeError(error, "模型读取失败")); });
 const selectedModel = useNodeModelSelection(models, computed({ get: () => data.value.model, set: value => { data.value.model = value; } }));
+const selectedVideoCapability = computed(() => resolveVideoModelCapability(selectedModel.value ?? undefined));
 const ratioOptions = computed(() => selectedModel.value?.imageRatios?.length ? selectedModel.value.imageRatios : []);
 useModelForm(data, selectedModel);
 const selectedMode = computed(() => selectedModel.value?.mode?.find((item) => JSON.stringify(item) === data.value.mode) as NodeVideoRequest["mode"]);

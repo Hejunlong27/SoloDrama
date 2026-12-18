@@ -31,6 +31,12 @@
 
 本地默认地址：`http://127.0.0.1:8000`
 
+画布「音频生成」节点可直接选择以下三类音频能力：
+
+- **本机 Qwen3-TTS 音色设计**（`SoloDrama Qwen3-TTS VoiceDesign`）：默认地址 `http://127.0.0.1:9890/design`，用自然语言描述设计角色音色，返回 WAV 参考音频；本地服务不要求填写 API Key。
+- **本机 IndexTTS 2.5**（`SoloDrama TTS` → `IndexTTS 2.5`）：默认地址 `http://127.0.0.1:9880/tts`，把参考音频（可来自 Qwen3-TTS 节点连线）克隆为对白配音；本地服务不要求填写 API Key。
+- **真真 AI Qwen3 TTS 1.7B**（`qwen/qwen3-tts-1.7b`）：走 `POST /v1/audio/generations` 异步任务，9 个预置音色、10 种语言、24 kHz 单声道 WAV，单次文本最多 5000 字符，按字符计费；不支持复刻音色与 `instructions`，提交前仍按 `confirmedMaxCost` 校验预估价。
+
 音频生成节点会自动显示音色 ID、语速、情绪、表演说明、IndexTTS 时长系数和采样温度。本地地址成本显示为 0；第三方接口未返回可核验价格时保持“未知”，不回退为 0。
 
 旧内置 `localTts` 工具不再默认安装；用户自行改写或自定义 author 的同名工具不会被自动删除。TTS 生成的逐镜音频可以直接作为剪映草稿或流水线出片的逐镜音轨；已有 `solodrama-voice-rough-cut` 清单仍可继续兼容读取。

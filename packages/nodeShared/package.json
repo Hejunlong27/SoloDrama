@@ -31,6 +31,7 @@
     "./upscaleDialog": "./src/components/upscaleDialog.vue",
     "./upscaleMedia": "./src/upscaleMedia.ts",
     "./mediaModelFilter": "./src/mediaModelFilter.ts",
+    "./videoModelCapabilities": "./src/videoModelCapabilities.ts",
     "./studioCatalog": "./src/studioCatalog.ts",
     "./studioSkills": "./src/studioSkills.ts",
     "./studioTasks": "./src/studioTasks.ts"

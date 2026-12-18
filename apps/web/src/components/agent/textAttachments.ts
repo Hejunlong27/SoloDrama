@@ -1,13 +1,13 @@
-import { translate } from "@solodrama/i18n";
+import { msg, translate } from "@solodrama/i18n";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import type { AgentAttachment } from "./types";
-import { decodeTextFile } from "@solodrama/server/documentFormats";
+import { decodeTextFile, maxTextAttachmentBytes, maxTextAttachmentChars } from "@solodrama/server/documentFormats";
 
 export function createPastedTextFile(text: string): File | undefined {
   if (text.length <= 2000 && text.split(/\r\n|\r|\n/).length <= 30) return;
-  if (text.length > 100000) throw new Error(translate("文本附件不能超过 100000 字符"));
+  if (text.length > maxTextAttachmentChars) throw new Error(translate(msg`文本附件最多支持 ${maxTextAttachmentChars} 个字符，请缩小内容后重试`));
   const file = new File([text], `${translate("粘贴文本")}.txt`, { type: "text/plain" });
-  if (file.size > 400000) throw new Error(translate("文本附件不能超过 400 KB（400000 字节），请缩减内容后重试。"));
+  if (file.size > maxTextAttachmentBytes) throw new Error(translate(msg`文本附件不能超过 ${maxTextAttachmentBytes} 字节，请缩减内容后重试`));
   return file;
 }
 

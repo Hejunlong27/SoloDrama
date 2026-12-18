@@ -2,7 +2,7 @@
   <div class="episodeVideoLab">
     <header class="labHeader">
       <div><p class="eyebrow">STORYBOARD SUBMODULE</p><h2>{{ sheetModeLabel }} · 首帧生视频</h2><p>先生成并切割{{ sheetMode === "9" ? " 1080P 3×3 轻量参考分镜" : " 4K 5×5 执行分镜" }}，锁定镜头首帧，再按视频任务组提示词生成并合成本集。</p></div>
-      <div class="headerActions"><el-tag effect="plain">首帧模块</el-tag><el-tag type="success" effect="plain">H3 / ComfyUI</el-tag></div>
+      <div class="headerActions"><el-tag effect="plain">首帧模块</el-tag><el-tag type="success" effect="plain">仅 H3 · 工作流 / 闭源 API</el-tag></div>
     </header>
 
     <section class="controlCard">
@@ -50,13 +50,13 @@
     <section class="generationSection">
       <div class="sectionTitle"><div><h3>首帧生视频</h3><p>按顺序逐镜头生成，所有镜头完成后自动合成本集成片。</p></div><el-tag v-if="activeJob" :type="jobTagType(activeJob.status)">{{ jobStatusLabel(activeJob.status) }}</el-tag></div>
       <div class="generationGrid">
-        <el-form-item label="H3 视频工作流"><el-select v-model="videoModelKey" filterable><el-option v-for="model in h3VideoModels" :key="modelKey(model)" :label="model.label" :value="modelKey(model)" /></el-select></el-form-item>
+        <el-form-item label="H3 视频模型"><el-select v-model="videoModelKey" filterable><el-option v-for="model in h3VideoModels" :key="modelKey(model)" :label="model.providerLabel ? `${model.providerLabel} / ${model.label}` : model.label" :value="modelKey(model)" /></el-select></el-form-item>
         <el-form-item label="分辨率"><el-select v-model="videoResolution" :disabled="!videoResolutionOptions.length || episodeBusy" aria-label="视频分辨率"><el-option v-for="item in videoResolutionOptions" :key="item" :label="item" :value="item" /></el-select></el-form-item>
         <el-form-item label="测试范围"><el-select v-model="segmentLimit"><el-option label="整集全部镜头" value="all" /><el-option label="前 2 个镜头" :value="2" /><el-option label="前 5 个镜头" :value="5" /><el-option label="前 10 个镜头" :value="10" /></el-select></el-form-item>
-        <div class="generateAction"><el-button type="primary" :loading="episodeBusy" :disabled="!canStartEpisode" @click="startEpisode">{{ segmentLimit === 'all' ? '生成整集（首帧生视频）' : `生成前 ${segmentLimit} 段首帧视频` }}</el-button></div>
+        <div class="generateAction"><el-button v-if="selectedVideoModel?.rules?.length" @click="videoParametersVisible = true">模型参数</el-button><el-button type="primary" :loading="episodeBusy" :disabled="!canStartEpisode" @click="startEpisode">{{ segmentLimit === 'all' ? '生成整集（首帧生视频）' : `生成前 ${segmentLimit} 段首帧视频` }}</el-button></div>
       </div>
       <el-alert v-if="missingFirstFrames" type="warning" :closable="false" showIcon :title="`还有 ${missingFirstFrames} 个镜头没有锁定首帧，请先完成切割绑定`" />
-      <el-alert v-else type="info" :closable="false" showIcon title="首帧生视频模式会为每个镜头提交独立视频任务，镜头之间按剪辑点直接拼接。" />
+      <el-alert v-else type="info" :closable="false" showIcon title="首帧生视频模式会为每个 H3 镜头提交独立视频任务，镜头之间按剪辑点直接拼接。" /><el-alert type="warning" :closable="false" showIcon title="本模块只执行 H3 逐镜首帧流程；HappyWan 等 45 秒多镜合生模型请在分镜工作台的视频任务组中生成，不套用 H3 首帧节奏。" />
 
       <div v-if="activeJob" class="jobPanel">
         <div class="progressHeader"><strong>第 {{ Math.min(activeJob.currentIndex + 1, activeJob.totalSegments) }} / {{ activeJob.totalSegments }} 段</strong><span>{{ progressPercent }}%</span></div>
@@ -66,18 +66,24 @@
         <video v-if="jobOutputUrl" :src="jobOutputUrl" controls class="episodePlayer" />
       </div>
     </section>
+    <el-dialog v-model="videoParametersVisible" :title="`${selectedVideoModel?.label || 'H3 视频模型'} · 模型参数`" width="min(560px, 94vw)" alignCenter appendToBody>
+      <el-alert type="info" :closable="false" showIcon title="参数作用于本集逐镜首帧任务，例如单任务 CNY 上限、是否允许费用未知提交或种子。" />
+      <modelForm v-model="videoOther" :rules="selectedVideoModel?.rules" :disabled="episodeBusy" />
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from "vue";
-import type { ProductionDocument, ProductionEpisodeVideoJob, ProductionShot, ProductionStoryboardCell } from "@solodrama/production";
+import { modelParameterValues, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, type ProductionDocument, type ProductionEpisodeVideoJob, type ProductionShot, type ProductionStoryboardCell } from "@solodrama/production";
 import { IconPhoto } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
+import modelForm from "@solodrama/node-shared/modelForm";
+import type { NodeMediaModel } from "@solodrama/nodes-scaffold/runtime";
 import http from "@/lib/http";
 import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
-type MediaModel = { providerId: string; providerLabel?: string; modelId: string; label: string; type: "image" | "video" | "audio"; durationResolutionMap?: { duration: number[]; resolution: string[] }[] };
+type MediaModel = { providerId: string; providerLabel?: string; modelId: string; label: string; type: "image" | "video" | "audio"; durationResolutionMap?: { duration: number[]; resolution: string[] }[]; rules?: NodeMediaModel["rules"] };
 type StartResult = { document: ProductionDocument; job: ProductionEpisodeVideoJob };
 const props = defineProps<{ directory: string; document: ProductionDocument; imageModels: MediaModel[]; videoModels: MediaModel[]; initialEpisodeId?: string }>();
 const emit = defineEmits<{ changed: [document: ProductionDocument]; refresh: []; dirty: [] }>();
@@ -87,6 +93,8 @@ const sheetMode = ref<"9" | "25">("25");
 const imageModelKey = ref("");
 const videoModelKey = ref("");
 const videoResolution = ref("");
+const videoParametersVisible = ref(false);
+const videoOther = ref<Record<string, unknown>>({});
 const segmentLimit = ref<"all" | number>("all");
 const sheetBusy = ref(false);
 const episodeBusy = ref(false);
@@ -94,7 +102,7 @@ const activeJobId = ref("");
 const localDirty = ref(false);
 const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets);
 const imageModelOptions = computed(() => props.imageModels);
-const h3VideoModels = computed(() => props.videoModels.filter(model => (model.providerId === "solodramaComfyHub" || model.providerId === "solodramaTela") && /h3|minimax/i.test(model.label)));
+const h3VideoModels = computed(() => props.videoModels.filter(model => resolveVideoModelCapability(model).family === "h3"));
 
 const selectedVideoModel = computed(() => pickModel(h3VideoModels.value, videoModelKey.value));
 const videoResolutionOptions = computed(() => [...new Set((selectedVideoModel.value?.durationResolutionMap ?? []).flatMap(item => item.resolution))]);
@@ -149,10 +157,14 @@ function shotLabel(shotId?: string) {
 }
 function cellImageUrl(cell: ProductionStoryboardCell) { return cell.assetId ? assetUrls.value[cell.assetId] : undefined; }
 function shotReferenceUrl(shot: ProductionShot) { return shot.firstFrameAssetId ? assetUrls.value[shot.firstFrameAssetId] : undefined; }
-function shotPromptValue(shot: ProductionShot) { return shot.h3VideoPrompt || shot.videoPrompt || ""; }
+function shotPromptValue(shot: ProductionShot) { return shotPromptForMode(shot, "h3"); }
 function updateShotPrompt(shot: ProductionShot, value: string) {
-  shot.videoPrompt = value;
-  shot.h3VideoPrompt = value;
+  shot.generationOptions ??= {
+    storyboardEnabled: true, shotImageEnabled: false, blockingEnabled: false,
+    useStoryboardReference: true, useShotImageReference: true, useBlockingReference: true, continueFromPreviousShot: false,
+  };
+  shot.generationOptions.videoPromptMode = "h3";
+  setShotPromptForMode(shot, "h3", value);
   localDirty.value = true;
   emit("dirty");
 }
@@ -190,6 +202,7 @@ watch(h3VideoModels, (models) => {
 }, { immediate: true });
 watch(selectedVideoModel, model => {
   if (!videoResolutionOptions.value.includes(videoResolution.value)) videoResolution.value = preferredVideoResolution(model);
+  videoOther.value = modelParameterValues(model?.rules);
 }, { immediate: true });
 watch(() => [props.initialEpisodeId, props.document.episodes.map(episode => episode.id).join("|")], () => {
   const preferred = props.initialEpisodeId && props.document.episodes.some(episode => episode.id === props.initialEpisodeId) ? props.initialEpisodeId : "";
@@ -218,9 +231,11 @@ async function generateSheet() {
   try {
     const current = await createSheet();
     if (!current?.sheet) return ElMessage.warning("当前分集没有可生成的镜头");
+    const other = modelParameterValues(model.rules);
     await http({ method: "POST", url: "/api/production/generation/start", data: {
       directory: props.directory, expectedRevision: current.document.revision, targetType: "storyboardSheet", targetId: current.sheet.id,
       mediaType: "image", providerId: model.providerId, modelId: model.modelId, size: imageSize(),
+      ...(Object.keys(other).length ? { other } : {}),
     } });
     emit("refresh");
     ElMessage.success(`${sheetModeLabel.value}任务已提交`);
@@ -240,7 +255,7 @@ async function sliceSheet() {
 }
 async function startEpisode() {
   const model = pickModel(h3VideoModels.value, videoModelKey.value);
-  if (!model) return ElMessage.warning("请选择 H3 视频工作流");
+  if (!model) return ElMessage.warning("请选择 H3 视频模型");
   if (missingFirstFrames.value) return ElMessage.warning("请先为所有镜头绑定首帧");
   episodeBusy.value = true;
   try {
@@ -250,6 +265,7 @@ async function startEpisode() {
       mode: "firstFrame", providerId: model.providerId, modelId: model.modelId,
       ...(videoResolution.value ? { resolution: videoResolution.value } : {}),
       ...(segmentLimit.value === "all" ? {} : { segmentLimit: segmentLimit.value }),
+      ...(Object.keys(videoOther.value).length ? { other: videoOther.value } : {}),
     } });
     activeJobId.value = result.job.id;
     emit("changed", result.document);
@@ -283,7 +299,7 @@ onScopeDispose(() => { if (pollTimer) clearInterval(pollTimer); });
 .shotConfigList { display: grid; gap: 9px; max-height: 620px; overflow: auto; }.shotConfigCard { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; padding: 11px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }.shotConfigVisual { display: grid; min-height: 132px; place-items: center; overflow: hidden; border-radius: 8px; color: var(--el-text-color-placeholder); background: var(--el-fill-color); }.shotConfigVisual img { width: 100%; height: 100%; max-height: 220px; object-fit: contain; }.shotConfigFields { display: grid; min-width: 0; gap: 8px; }.shotConfigTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }.shotConfigTop strong { font-size: 14px; }
 .sheetWorkspace { display: grid; grid-template-columns: minmax(340px, .9fr) minmax(0, 1.1fr); gap: 14px; align-items: start; }.sheetPreview { position: relative; width: 100%; align-self: start; overflow: hidden; border-radius: 12px; background: repeating-conic-gradient(#18191e 0 25%, #111217 0 50%) 50% / 22px 22px; }.sheetPreview img { width: 100%; height: 100%; object-fit: contain; }.emptyVisual { display: grid; width: 100%; height: 100%; place-items: center; align-content: center; gap: 8px; color: var(--el-text-color-placeholder); font-size: 11px; }.gridOverlay { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); pointer-events: none; }.gridOverlay span { border-right: 1px solid color-mix(in srgb, var(--el-color-primary) 38%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--el-color-primary) 38%, transparent); padding: 3px; color: color-mix(in srgb, var(--el-color-primary) 70%, white); font-size: 9px; text-shadow: 0 1px 2px #000; }
 .cellGrid { display: grid; grid-template-columns: repeat(var(--grid-columns, 5), minmax(0, 1fr)); gap: 6px; }.cellCard { overflow: hidden; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); }.cellVisual { display: grid; aspect-ratio: var(--cell-aspect, 16 / 9); place-items: center; overflow: hidden; color: var(--el-text-color-placeholder); font-size: 10px; background: var(--el-fill-color); }.cellVisual img { width: 100%; height: 100%; object-fit: contain; background: var(--el-bg-color); }.cellInfo { display: grid; gap: 1px; padding: 5px; }.cellInfo strong, .cellInfo small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.cellInfo strong { font-size: 11px; }.cellInfo small { color: var(--el-text-color-secondary); font-size: 10px; }
-.generationGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; margin-bottom: 10px; }.generationGrid :deep(.el-form-item) { margin: 0; }.generateAction { display: flex; align-items: end; }.jobPanel { display: grid; gap: 9px; margin-top: 14px; padding: 13px; border-radius: 10px; background: var(--el-fill-color-lighter); }.progressHeader { display: flex; justify-content: space-between; gap: 10px; }.progressHeader span { color: var(--el-text-color-secondary); font-size: 11px; }.segmentList { display: grid; gap: 5px; max-height: 260px; overflow: auto; }.segmentRow { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto minmax(120px, .7fr); align-items: center; gap: 7px; padding: 7px; border-radius: 7px; background: var(--el-bg-color-overlay); font-size: 10px; }.segmentRow > span { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; color: var(--el-text-color-secondary); background: var(--el-fill-color); }.segmentRow.completed > span { color: var(--el-color-success); background: var(--el-color-success-light-9); }.segmentRow.running > span { color: var(--el-color-warning); background: var(--el-color-warning-light-9); }.segmentRow.failed > span { color: var(--el-color-danger); background: var(--el-color-danger-light-9); }.segmentRow small { overflow: hidden; color: var(--el-text-color-secondary); text-overflow: ellipsis; white-space: nowrap; }.jobError { margin: 0; color: var(--el-color-danger); font-size: 11px; }.episodePlayer { width: 100%; max-height: 520px; margin-top: 4px; border-radius: 10px; background: #000; }
+.generationGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; margin-bottom: 10px; }.generationGrid :deep(.el-form-item) { margin: 0; }.generateAction { display: flex; align-items: end; gap: 6px; }.jobPanel { display: grid; gap: 9px; margin-top: 14px; padding: 13px; border-radius: 10px; background: var(--el-fill-color-lighter); }.progressHeader { display: flex; justify-content: space-between; gap: 10px; }.progressHeader span { color: var(--el-text-color-secondary); font-size: 11px; }.segmentList { display: grid; gap: 5px; max-height: 260px; overflow: auto; }.segmentRow { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto minmax(120px, .7fr); align-items: center; gap: 7px; padding: 7px; border-radius: 7px; background: var(--el-bg-color-overlay); font-size: 10px; }.segmentRow > span { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; color: var(--el-text-color-secondary); background: var(--el-fill-color); }.segmentRow.completed > span { color: var(--el-color-success); background: var(--el-color-success-light-9); }.segmentRow.running > span { color: var(--el-color-warning); background: var(--el-color-warning-light-9); }.segmentRow.failed > span { color: var(--el-color-danger); background: var(--el-color-danger-light-9); }.segmentRow small { overflow: hidden; color: var(--el-text-color-secondary); text-overflow: ellipsis; white-space: nowrap; }.jobError { margin: 0; color: var(--el-color-danger); font-size: 11px; }.episodePlayer { width: 100%; max-height: 520px; margin-top: 4px; border-radius: 10px; background: #000; }
 @media (max-width: 1200px) { .controlGrid, .generationGrid { grid-template-columns: 1fr 1fr; }.sheetWorkspace { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .labHeader, .sectionTitle { align-items: flex-start; flex-direction: column; }.controlGrid, .generationGrid { grid-template-columns: 1fr; }.cellGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .shotConfigCard { grid-template-columns: 1fr; }.shotConfigVisual { min-height: 180px; } }

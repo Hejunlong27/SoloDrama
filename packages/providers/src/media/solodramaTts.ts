@@ -187,7 +187,8 @@ export default {
   id: "solodramaTts",
   label: "SoloDrama TTS",
   icon: "",
-  version: "1.1.0",
+  version: "1.1.1",
+  apiKeyOptional: true,
   readme: `# SoloDrama TTS
 
 支持 OpenAI TTS 兼容接口与 ONEDRAMA 的 IndexTTS 2.5 服务。

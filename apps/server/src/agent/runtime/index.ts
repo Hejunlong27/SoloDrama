@@ -29,7 +29,7 @@ import {
 import { isMemoryEnabled } from "@/utils/personalization";
 import { lockWorkspaceFiles, resolveWorkspacePath } from "@/utils/workspace/files";
 import { t } from "@/lib/i18n";
-import { decodeTextFile } from "@/lib/documentFormats";
+import { decodeTextFile, maxTextAttachmentBytes, maxTextAttachmentChars } from "@/lib/documentFormats";
 import type { ThinkingLevel } from "@/lib/modelReasoning";
 
 type AgentOptions = {
@@ -94,10 +94,10 @@ export async function run(
     }
     if (attachment.mimeType !== "text/plain") { attachmentContents.push(attachment); continue; }
     // ACT: 与文本引用保持同一上限，完整读取并保存到模型上下文，超限直接拒绝而不截断。
-    if (info.size > 400000) throw Object.assign(new Error("文本附件最多支持 100000 个字符，请缩小内容后重试"), { status: 400 });
+    if (info.size > maxTextAttachmentBytes) throw Object.assign(new Error(t`文本附件最多支持 ${maxTextAttachmentChars} 个字符，请缩小内容后重试`), { status: 400 });
     const bytes = await readFile(path, { signal });
     const content = decodeTextFile(bytes);
-    if (bytes.length > 400000 || content.length > 100000) throw Object.assign(new Error("文本附件最多支持 100000 个字符，请缩小内容后重试"), { status: 400 });
+    if (bytes.length > maxTextAttachmentBytes || content.length > maxTextAttachmentChars) throw Object.assign(new Error(t`文本附件最多支持 ${maxTextAttachmentChars} 个字符，请缩小内容后重试`), { status: 400 });
     attachmentContents.push({ ...attachment, content });
   }
   if (resendFrom && !sessionFile) throw Object.assign(new Error("重发需要指定原对话"), { status: 400 });

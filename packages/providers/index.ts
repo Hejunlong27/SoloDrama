@@ -11,6 +11,7 @@ import solodramaComfyHub from "./src/media/solodramaComfyHub";
 import solodramaTela from "./src/media/solodramaTela";
 import solodramaRunningHub from "./src/media/solodramaRunningHub";
 import solodramaRunningHubClosed from "./src/media/solodramaRunningHubClosed";
+import solodramaZhenzhen from "./src/media/solodramaZhenzhen";
 import solodramaRest from "./src/media/solodramaRest";
 import solodramaTts from "./src/media/solodramaTts";
 import solodramaQwen3Tts from "./src/media/solodramaQwen3Tts";
@@ -31,4 +32,4 @@ export { annotateProviderError, classifyProviderError, isProviderErrorCode, prov
 export type { FfmpegFactory, FfmpegCommand } from "@solodrama/ffmpeg/types";
 
 export const languageProviders = [opencodeGo, commandCode, deepSeek] as const;
-export const mediaProviders = [chenyu, solodramaComfy, solodramaComfyCloud, solodramaComfyHub, solodramaTela, solodramaRunningHub, solodramaRunningHubClosed, compshare, solodramaTts, solodramaQwen3Tts, solodramaRest] as const;
+export const mediaProviders = [chenyu, solodramaComfy, solodramaComfyCloud, solodramaComfyHub, solodramaTela, solodramaRunningHub, solodramaRunningHubClosed, solodramaZhenzhen, compshare, solodramaTts, solodramaQwen3Tts, solodramaRest] as const;

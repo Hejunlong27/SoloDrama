@@ -88,7 +88,8 @@ async function chooseDirectory(): Promise<string | null> {
 }
 
 async function chooseNativeDirectory(): Promise<{ supported: boolean; directory: string | null }> {
-  if (publicWeb.value || props.preferBrowser) return { supported: false, directory: null };
+  // ACT: 本机浏览器访问独立 server 时同样可以使用系统目录选择器；只有远程页面或公网页才退回工作区浏览。
+  if (publicWeb.value || actualPlatform.isMobile || (props.preferBrowser && !actualPlatform.isLocalHost)) return { supported: false, directory: null };
   if (actualPlatform.isLocalDesktop) {
     try {
       const { data } = await axios.post<{ data: { directory: string | null } }>("/api/desktop/selectDirectory", null, { headers: { "x-solodrama-desktop": "1" } });

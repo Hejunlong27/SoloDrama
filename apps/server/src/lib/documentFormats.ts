@@ -1,4 +1,7 @@
 // 前后端共用文件类型与文本解码；文档扩展与 anydoc 的映射保持一致。
+// ACT: 纯文本附件与文本引用共用上限；10 万字剧本约 30 万字节，需要为标题、换行和标点留出余量。
+export const maxTextAttachmentChars = 200000;
+export const maxTextAttachmentBytes = 1000000;
 export const documentFormats: Record<string, string> = {
   doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

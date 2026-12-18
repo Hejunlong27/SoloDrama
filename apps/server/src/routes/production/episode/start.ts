@@ -20,6 +20,7 @@ export default Router().post("/", validateFields({
   targetDurationSeconds: z.number().positive().max(3600).optional(),
   seed: z.number().int().nonnegative().optional(),
   segmentLimit: z.number().int().min(1).max(25).optional(),
+  other: z.record(z.string(), z.json()).optional(),
 }), async (req, res) => {
   u.mcpControl.assertAppRequest(req);
   const cwd = await u.workspace.resolveWorkspace(req, req.body.directory);

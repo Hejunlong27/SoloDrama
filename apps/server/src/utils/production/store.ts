@@ -11,7 +11,7 @@ type ProductionContentFile = {
   version: 1;
   storyIdea: string;
   episodes: Record<string, string>;
-  shots: Record<string, { firstFramePrompt: string; lastFramePrompt: string; videoPrompt: string; h3VideoPrompt?: string }>;
+  shots: Record<string, { firstFramePrompt: string; lastFramePrompt: string; videoPrompt: string; h3VideoPrompt?: string; happywanVideoPrompt?: string }>;
   sources: Record<string, string>;
 };
 function emptyProductionContent(): ProductionContentFile {
@@ -26,13 +26,18 @@ function splitProductionContent(document: ProductionDocument) {
     if (episode.script) content.episodes[episode.id] = episode.script;
     episode.script = "";
     for (const scene of episode.scenes) for (const shot of scene.shots) {
-      if (shot.firstFramePrompt || shot.lastFramePrompt || shot.videoPrompt || shot.h3VideoPrompt) {
-        content.shots[shot.id] = { firstFramePrompt: shot.firstFramePrompt, lastFramePrompt: shot.lastFramePrompt, videoPrompt: shot.videoPrompt, ...(shot.h3VideoPrompt ? { h3VideoPrompt: shot.h3VideoPrompt } : {}) };
+      if (shot.firstFramePrompt || shot.lastFramePrompt || shot.videoPrompt || shot.h3VideoPrompt || shot.happywanVideoPrompt) {
+        content.shots[shot.id] = {
+          firstFramePrompt: shot.firstFramePrompt, lastFramePrompt: shot.lastFramePrompt, videoPrompt: shot.videoPrompt,
+          ...(shot.h3VideoPrompt ? { h3VideoPrompt: shot.h3VideoPrompt } : {}),
+          ...(shot.happywanVideoPrompt ? { happywanVideoPrompt: shot.happywanVideoPrompt } : {}),
+        };
       }
       shot.firstFramePrompt = "";
       shot.lastFramePrompt = "";
       shot.videoPrompt = "";
       delete shot.h3VideoPrompt;
+      delete shot.happywanVideoPrompt;
     }
   }
   for (const source of index.sources) {
@@ -52,6 +57,7 @@ function applyProductionContent(document: ProductionDocument, content: Productio
     shot.lastFramePrompt = value.lastFramePrompt;
     shot.videoPrompt = value.videoPrompt;
     if (value.h3VideoPrompt) shot.h3VideoPrompt = value.h3VideoPrompt;
+    if (value.happywanVideoPrompt) shot.happywanVideoPrompt = value.happywanVideoPrompt;
   }
   for (const source of hydrated.sources) if (content.sources[source.id]) source.rawResponse = content.sources[source.id];
   return hydrated;

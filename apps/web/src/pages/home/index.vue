@@ -123,7 +123,7 @@ import { storeToRefs } from "pinia";
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox, type InputInstance, type ScrollbarInstance } from "element-plus";
-import { getReadableFileMimeType, readableFileAccept } from "@solodrama/server/documentFormats";
+import { getReadableFileMimeType, maxTextAttachmentBytes, readableFileAccept } from "@solodrama/server/documentFormats";
 import {
   IconHome,
   IconArrowUp, IconPlus, IconLoader2,
@@ -357,8 +357,8 @@ function addAttachments(files: File[]) {
       ElMessage.warning("附件不能为空且不能超过 100 MB");
       continue;
     }
-    if (mimeType === "text/plain" && file.size > 400000) {
-      ElMessage.warning("文本附件不能超过 400 KB（400000 字节），请缩减内容后重试。");
+    if (mimeType === "text/plain" && file.size > maxTextAttachmentBytes) {
+      ElMessage.warning(`文本附件不能超过 ${maxTextAttachmentBytes} 字节，请缩减内容后重试。`);
       continue;
     }
     if (promptAttachments.value.length >= 20) {

@@ -181,9 +181,13 @@ function applyEvent(event: AgentEvent) {
       runId = event.runId;
       lastSessionRunId = event.runId;
       emit("session", event.file);
+      emit("event", event);
       break;
     case "stats": stats.value = event.stats; contextUsage.value = event.contextUsage; break;
-    default: stream.receive(event);
+    default:
+      stream.receive(event);
+      // ACT: 工具完成与整轮结束后向外层转发，供短剧工作室同步剧本、资产和 Production；高频文本增量仍只在对话内部处理。
+      if (event.type === "done" || event.type === "error" || (event.type === "tool" && event.tool.status !== "running")) emit("event", event);
   }
 }
 

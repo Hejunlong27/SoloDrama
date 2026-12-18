@@ -1,5 +1,5 @@
 import type { AgentMention } from "./runtime/types";
-import { getDocumentMimeType, getTextMimeType } from "../lib/documentFormats";
+import { getDocumentMimeType, getTextMimeType, maxTextAttachmentChars } from "../lib/documentFormats";
 
 export type MentionNode = { id: string; name: string; outputCount: number; hasOutput: boolean; dataType?: string; thumbnail?: { url: string; mimeType: string } };
 export type MentionOutput = { id: string; name: string; dataType: string; preview: string; available: boolean; thumbnail?: { url: string; mimeType: string } };
@@ -120,7 +120,7 @@ export async function createCanvasMention(node: MentionCanvasNode, canvasId: str
   const selected = mentionOutputValue(node, outputId);
   if (!output?.available || !selected) throw new Error("这个输出暂无内容，请重新选择");
   const value = selected.textPath === undefined ? selected.value : await readText(selected.textPath);
-  if (typeof value === "string" && value.length > 100000) throw new Error("文本引用最多支持 100000 个字符，请缩小内容后重试");
+  if (typeof value === "string" && value.length > maxTextAttachmentChars) throw new Error(`文本引用最多支持 ${maxTextAttachmentChars} 个字符，请缩小内容后重试`);
   if (typeof value === "string" && !value.trim()) return mention;
   return { ...mention, label: `${nodeName} · ${output.name}`.slice(0, 500), source: { ...source, outputId, outputName: output.name },
     dataType: selected.dataType, value };

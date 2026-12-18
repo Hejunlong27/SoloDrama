@@ -3,6 +3,7 @@ import { z } from "zod";
 import { scriptUnderstandingSchema, type ScriptUnderstanding } from "@solodrama/production";
 import { realpath } from "@solodrama/file";
 import { loadProduction } from "./store";
+import { shotReferenceAssets } from "./pipeline";
 import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
 import { getConfiguredModel, streamAi } from "@/utils/ai";
 import { translateError } from "@/lib/i18n";
@@ -192,8 +193,9 @@ export async function understandScript(inputValue: unknown, providerId: string, 
 export async function optimizeShotPrompt(cwd: string, providerId: string, modelId: string, inputValue: unknown, signal: AbortSignal) {
   const input = z.object({
     shotId: z.uuid(),
-    shotIds: z.array(z.uuid()).min(1).max(5).optional(),
-    mode: z.enum(["general", "h3"]),
+    shotIds: z.array(z.uuid()).min(1).max(50).optional(),
+    mode: z.enum(["general", "h3", "happywan"]),
+    referenceAssetIds: z.array(z.uuid()).max(50).optional(),
     instructions: z.string().max(10000).optional(),
   }).parse(inputValue);
   const root = await realpath(cwd);
@@ -226,6 +228,25 @@ export async function optimizeShotPrompt(cwd: string, providerId: string, modelI
   const location = scene.locationId ? document.locations.find(item => item.id === scene.locationId) : targetLocations[0];
   const propIds = [...new Set(targetShots.flatMap(item => item.propIds))];
   const props = propIds.flatMap(id => document.props.filter(item => item.id === id)).map(item => ({ name: item.name, prompt: item.imagePrompt || "", description: item.description }));
+  const referenceLimit = input.mode === "happywan" ? 50 : 9;
+  const explicitReferences = (input.referenceAssetIds ?? []).flatMap(id => {
+    const asset = document.assets.find(item => item.id === id && item.type === "image");
+    return asset ? [asset] : [];
+  });
+  const automaticReferences = targetShots[0] ? shotReferenceAssets(document, targetShots[0], referenceLimit) : [];
+  const referenceAssets = [...explicitReferences, ...automaticReferences]
+    .filter((asset, index, list) => list.findIndex(item => item.id === asset.id) === index)
+    .slice(0, referenceLimit);
+  const references = referenceAssets.map((asset, index) => {
+    const frameShot = targetShots.find(item => item.firstFrameAssetId === asset.id || item.storyboardAssetId === asset.id);
+    const sheet = document.storyboardSheets.find(item => item.assetId === asset.id);
+    const character = document.characters.find(item => item.masterImageAssetId === asset.id || item.referenceImages.some(reference => reference.assetId === asset.id));
+    const location = document.locations.find(item => item.masterImageAssetId === asset.id || item.referenceImages.some(reference => reference.assetId === asset.id));
+    const prop = document.props.find(item => item.masterImageAssetId === asset.id || item.referenceImages.some(reference => reference.assetId === asset.id));
+    const role = frameShot ? "镜头关键帧" : sheet ? "分镜总图" : character ? "角色" : location ? "场景" : prop ? "道具" : "参考图";
+    const name = frameShot ? `镜头${frameShot.number}构图参考` : sheet ? `第${sheet.index}组分镜总图` : character?.name || location?.name || prop?.name || asset.name || `参考素材 ${index + 1}`;
+    return { index: index + 1, happywanLabel: `图${index + 1}`, h3Label: `<Picture ${index + 1}>`, role, name, assetId: asset.id };
+  });
   const source = {
     project: document.name,
     globalStyle: stylePrompt,
@@ -235,17 +256,25 @@ export async function optimizeShotPrompt(cwd: string, providerId: string, modelI
     shot: {
       number: shot.number, duration: shot.duration, shotSize: shot.shotSize, cameraAngle: shot.cameraAngle, cameraMovement: shot.cameraMovement,
       description: shot.description, action: shot.action, positions: shot.positions, expressions: shot.expressions,
-      dialogue: shot.dialogue, ambientSound: shot.ambientSound, generalPrompt: shot.videoPrompt, h3Prompt: shot.h3VideoPrompt,
+      dialogue: shot.dialogue, ambientSound: shot.ambientSound, generalPrompt: shot.videoPrompt, h3Prompt: shot.h3VideoPrompt, happywanPrompt: shot.happywanVideoPrompt,
     },
-    shots: targetShots.map(item => ({ number: item.number, duration: item.duration, shotSize: item.shotSize, cameraAngle: item.cameraAngle, cameraMovement: item.cameraMovement, description: item.description, action: item.action, positions: item.positions, expressions: item.expressions, dialogue: item.dialogue, ambientSound: item.ambientSound, generalPrompt: item.videoPrompt, h3Prompt: item.h3VideoPrompt })),
+    shots: targetShots.map(item => ({ number: item.number, duration: item.duration, shotSize: item.shotSize, cameraAngle: item.cameraAngle, cameraMovement: item.cameraMovement, description: item.description, action: item.action, positions: item.positions, expressions: item.expressions, dialogue: item.dialogue, ambientSound: item.ambientSound, generalPrompt: item.videoPrompt, h3Prompt: item.h3VideoPrompt, happywanPrompt: item.happywanVideoPrompt })),
     taskDuration: targetShots.reduce((sum, item) => sum + item.duration, 0),
     locations: targetLocations.map(item => ({ name: item.name, prompt: item.imagePrompt || "", description: item.description, lighting: item.lighting, colorPalette: item.colorPalette, timeOfDay: item.timeOfDay, atmosphere: item.atmosphere })),
-    characters, props, userInstructions: input.instructions ?? "",
+    characters, props, references, userInstructions: input.instructions ?? "",
   };
+  if (input.mode === "happywan" && source.taskDuration > 45) throw Object.assign(new Error("HappyWan 单个多镜合生任务不得超过 45 秒"), { status: 400 });
   const prompt = input.mode === "h3"
-    ? `你是 H3 全参考视频提示词引擎。根据以下镜头资料，输出可直接交给 H3 视频模型的完整中文提示词。必须保留参考角色、场景和道具的一致性；必须使用明确的主体定义和参考关系；对白原文不能改写。输出结构必须包含：subject_definitions、summary、retention_analysis、detailed_description、overall_soundscape、non_diegetic_music。不要输出 Markdown 代码围栏或解释。\n\n镜头资料：\n${JSON.stringify(source, null, 2)}`
-    : `你是短剧视频提示词优化引擎。根据以下镜头资料，输出一段可直接用于视频生成的最终中文提示词。必须整合全局画风、角色形象、音色动作、场景、道具、景别、机位、运镜、动作、表情、对白、环境音和连续性；不要输出解释、标题或 Markdown。\n\n镜头资料：\n${JSON.stringify(source, null, 2)}`;
-  const raw = await generateText(providerId, modelId, input.mode === "h3" ? "你是严谨的 H3 视频提示词设计师，只输出最终提示词。" : "你是短剧导演和视频提示词设计师，只输出最终提示词。", prompt, signal, "提示词优化失败");
+    ? `你是 H3 全参考视频提示词引擎。根据以下镜头资料，输出可直接交给 H3 视频模型的完整中文提示词。必须保留参考角色、场景和道具的一致性；必须使用明确的主体定义和参考关系；参考图按 references 的 h3Label 编号；对白原文不能改写。输出结构必须包含：subject_definitions、summary、retention_analysis、detailed_description、overall_soundscape、non_diegetic_music。不要输出 Markdown 代码围栏或解释。\n\n镜头资料：\n${JSON.stringify(source, null, 2)}`
+    : input.mode === "happywan"
+      ? `你是 HappyWan 多镜合生视频提示词引擎。根据以下镜头资料，输出可直接交给 HappyWan 的最终中文提示词。严禁混用 H3 的六段式结构（subject_definitions、summary、retention_analysis 等），严禁输出 <Picture N>、@图片N 或 @ImageN；参考图必须严格按 references 的 happywanLabel 使用“图1、图2……”编号，首帧、尾帧不参与编号。\n\n必须遵守：\n1. 首句交代项目画风、画幅、镜头总数、相邻镜头硬切衔接，并逐一点名参考图中的人物、场景、道具和构图作用；若挂入整张分镜宫格，写明它用于各镜头构图参考。\n2. 按时间分段组织全部镜头，格式为“(0:00 - 0:07) 镜头1，……”，区间首尾连续且末段结束时刻等于总时长 ${source.taskDuration} 秒；每段只写一个镜头的景别、机位、运镜、动作、表情和台词。\n3. 对白原文不能改写，紧跟说话人的开口动作写“用某声线说道：‘逐字台词’”；画外音要写明画面人物嘴唇闭合。\n4. 声音与配乐另起一段，逐镜写环境声和音效；无配乐写“无背景音乐”，无需字幕写“画面中不出现字幕”。\n5. 只输出最终提示词，不输出解释、标题或 Markdown 代码围栏。\n\n镜头资料：\n${JSON.stringify(source, null, 2)}`
+      : `你是短剧视频提示词优化引擎。根据以下镜头资料，输出一段可直接用于视频生成的最终中文提示词。必须整合全局画风、角色形象、音色动作、场景、道具、景别、机位、运镜、动作、表情、对白、环境音和连续性；不要输出解释、标题或 Markdown。\n\n镜头资料：\n${JSON.stringify(source, null, 2)}`;
+  const systemPrompt = input.mode === "h3"
+    ? "你是严谨的 H3 视频提示词设计师，只输出最终提示词。"
+    : input.mode === "happywan"
+      ? "你是严谨的 HappyWan 多镜合生视频提示词设计师，只输出最终提示词，绝不套用 H3 格式。"
+      : "你是短剧导演和视频提示词设计师，只输出最终提示词。";
+  const raw = await generateText(providerId, modelId, systemPrompt, prompt, signal, "提示词优化失败");
   const finalPrompt = applyProjectStyle(raw.trim(), stylePrompt);
   return { prompt: finalPrompt, mode: input.mode, raw };
 }

@@ -56,7 +56,7 @@ import { locale, t, translate } from "@solodrama/i18n/vue";
 import { computed, inject, ref, shallowRef, watch } from "vue";
 import { IconArrowUp, IconMicrophone, IconPaperclip, IconPhoto, IconPlayerStopFilled } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
-import { getReadableFileMimeType, readableFileAccept } from "@solodrama/server/documentFormats";
+import { getReadableFileMimeType, maxTextAttachmentBytes, readableFileAccept } from "@solodrama/server/documentFormats";
 import type { AgentContext, AgentMention, AgentStats } from "@solodrama/server/agent/types";
 import type { CanvasContext } from "@solodrama/tool-canvas/runtime";
 import modelPopover from "@/components/modelPopover.vue";
@@ -411,8 +411,8 @@ function addAttachments(files: File[]) {
       ElMessage.warning("附件不能为空且不能超过 100 MB");
       continue;
     }
-    if (mimeType === "text/plain" && file.size > 400000) {
-      ElMessage.warning("文本附件不能超过 400 KB（400000 字节），请缩减内容后重试。");
+    if (mimeType === "text/plain" && file.size > maxTextAttachmentBytes) {
+      ElMessage.warning(`文本附件不能超过 ${maxTextAttachmentBytes} 字节，请缩减内容后重试。`);
       continue;
     }
     if (draftAttachments.value.length >= 20) {

@@ -133,6 +133,7 @@ import solodramaComfyCloudSource from "@solodrama/providers/media/solodramaComfy
 import solodramaTelaSource from "@solodrama/providers/media/solodramaTela?raw";
 import solodramaRunningHubSource from "@solodrama/providers/media/solodramaRunningHub?raw";
 import solodramaRunningHubClosedSource from "@solodrama/providers/media/solodramaRunningHubClosed?raw";
+import solodramaZhenzhenSource from "@solodrama/providers/media/solodramaZhenzhen?raw";
 import type { MediaProvider } from "@solodrama/provider-web/types";
 import { providerPrompt } from "./providerPrompt";
 import { modelChoices, saveSettings } from "@/stores/settings";
@@ -142,7 +143,7 @@ import { actualPlatform } from "@/lib/platform";
 const { mode = "custom", provider } = defineProps<{ mode?: "builtin" | "custom"; provider?: MediaProvider }>();
 const visible = defineModel<boolean>({ default: false });
 const emit = defineEmits<{ added: [provider: MediaProvider]; saved: [provider: MediaProvider] }>();
-const providerSources: Record<string, string> = { chenyu: chenyuSource, solodramaComfy: solodramaComfySource, solodramaComfyCloud: solodramaComfyCloudSource, solodramaTela: solodramaTelaSource, solodramaRunningHub: solodramaRunningHubSource, solodramaRunningHubClosed: solodramaRunningHubClosedSource, compshare: compshareSource };
+const providerSources: Record<string, string> = { chenyu: chenyuSource, solodramaComfy: solodramaComfySource, solodramaComfyCloud: solodramaComfyCloudSource, solodramaTela: solodramaTelaSource, solodramaRunningHub: solodramaRunningHubSource, solodramaRunningHubClosed: solodramaRunningHubClosedSource, solodramaZhenzhen: solodramaZhenzhenSource, compshare: compshareSource };
 const selectableProviders = mediaProviders.filter(provider => provider.id !== "solodramaComfyHub").map(provider => ({ ...provider, icon: "icon" in provider ? provider.icon : undefined }));
 const selectedProvider = ref<string>(selectableProviders[0]?.id ?? "");
 const activeProvider = computed(() => selectableProviders.find(provider => provider.id === selectedProvider.value));

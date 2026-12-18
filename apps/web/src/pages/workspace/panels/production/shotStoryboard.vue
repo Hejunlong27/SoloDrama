@@ -39,9 +39,10 @@
             <el-select v-model="videoResolution" size="small" aria-label="视频分辨率"><el-option v-for="resolution in videoResolutionOptions" :key="resolution" :label="resolution" :value="resolution" /></el-select>
           </label>
           <div class="capabilityFoot">
+            <el-tag size="small" effect="plain">{{ selectedVideoCapability.label }}</el-tag>
             <el-tag size="small" effect="plain">单段上限 {{ maxSegmentDuration }} 秒</el-tag>
             <el-tag size="small" type="success" effect="plain">{{ referenceModeLabel }}</el-tag>
-            <small>{{ usesWholeGridReference ? "整张宫格参考；无总图时回退组内首帧" : "使用组内逐镜首帧，参考图上限 9 张" }}</small>
+            <small>{{ referenceModeHint }}</small>
           </div>
         </section>
         <section class="capabilitySection">
@@ -130,11 +131,13 @@
           <div class="artifactActions"><el-checkbox v-model="options.useBlockingReference">作为视频参考</el-checkbox><el-button size="small" :disabled="!options.blockingEnabled" :loading="artifactBusy('blocking')" @click="generateArtifact('blocking')">生成站位参考</el-button></div>
         </section>
       </aside>      <main class="promptColumn">
-        <div class="promptColumnHeader"><div><strong>视频 / 分镜提示词</strong><span>当前视频任务组统一使用这份提示词生成分镜参考、首帧和视频</span></div><div class="promptActions"><el-button size="small" @click="emit('analyzeEpisode', currentEpisode?.id || episode.id)">解析本集分镜</el-button><el-button size="small" :loading="optimizing === 'general'" @click="optimize('general')">通用优化</el-button><el-button size="small" type="primary" plain :loading="!!optimizing" @click="optimizeForModel">按当前模型重写提示词</el-button></div></div>
+        <div class="promptColumnHeader"><div><strong>视频 / 分镜提示词</strong><span>{{ selectedVideoCapability.label }} · 当前视频任务组统一使用这份提示词生成分镜参考、首帧和视频</span></div><div class="promptActions"><el-button size="small" @click="emit('analyzeEpisode', currentEpisode?.id || episode.id)">解析本集分镜</el-button><el-button v-if="selectedVideoCapability.family === 'general'" size="small" :loading="optimizing === 'general'" @click="optimize('general')">通用优化</el-button><el-button size="small" type="primary" plain :loading="!!optimizing" @click="optimizeForModel">按当前模型重写提示词</el-button></div></div>
         <div class="promptEditor"><el-input v-model="commonPrompt" class="promptFullInput" type="textarea" maxlength="100000" resize="none" showWordLimit @input="emit('dirty')" /></div>
         <div class="generationBar">
-          <label class="continuationToggle"><el-switch v-model="continueFromPreviousShot" @change="updateContinuation" /><span>长视频接缝</span></label>
+          <label v-if="!isHappyWanVideoModel" class="continuationToggle"><el-switch v-model="continueFromPreviousShot" @change="updateContinuation" /><span>长视频接缝</span></label>
+          <span v-else class="continuationHint">HappyWan 使用多镜时间分段衔接，不启用 H3 尾帧续接</span>
           <el-button @click="continuityDialogVisible = true">整集接缝</el-button>
+          <el-button v-if="selectedVideoModel?.rules?.length" @click="videoParametersVisible = true">模型参数</el-button>
           <el-button type="primary" :loading="generating" @click="generateVideo">生成当前镜头</el-button>
         </div>
       </main>
@@ -153,20 +156,26 @@
     <el-dialog v-model="continuityDialogVisible" class="storyboardDialog" width="min(1680px, 97vw)" top="1vh" alignCenter appendToBody destroyOnClose>
       <continuityStudio v-if="continuityDialogVisible" :key="episode.id" :directory="directory" :document="document" :videoModels="videoModels" :initialEpisodeId="episode.id" @changed="onChildDocumentChanged" @dirty="emit('dirty')" />
     </el-dialog>
+    <el-dialog v-model="videoParametersVisible" :title="`${selectedVideoModel?.label || '视频模型'} · 模型参数`" width="min(560px, 94vw)" alignCenter appendToBody destroyOnClose>
+      <el-alert type="info" :closable="false" showIcon title="参数只作用于当前视频任务组，例如单任务 CNY 上限、是否允许费用未知提交或种子；不会改动供应商全局配置。" />
+      <modelForm v-model="groupVideoOther" :rules="selectedVideoModel?.rules" :disabled="generating" />
+    </el-dialog>
   </section>
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import type { ProductionCharacter, ProductionDocument, ProductionEpisode, ProductionLocation, ProductionProp, ProductionScene, ProductionShot, ShotTake } from "@solodrama/production";
+import { groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, type ProductionCharacter, type ProductionDocument, type ProductionEpisode, type ProductionLocation, type ProductionProp, type ProductionScene, type ProductionShot, type ShotTake, type VideoPromptMode } from "@solodrama/production";
 import { IconBox, IconBuilding, IconMap, IconPhoto, IconUser, IconVideo } from "@tabler/icons-vue";
 import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
+import modelForm from "@solodrama/node-shared/modelForm";
+import type { NodeMediaModel } from "@solodrama/nodes-scaffold/runtime";
 import http from "@/lib/http";
 import continuityStudio from "./continuityStudio.vue";
 import episodeVideoLab from "./episodeVideoLab.vue";
 import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
-type Model = { providerId: string; providerLabel?: string; modelId: string; label: string; type?: "image" | "video" | "audio"; category?: string; imageSizes?: string[]; imageRatios?: string[]; durationResolutionMap?: { duration: number[]; resolution: string[] }[] };
+type Model = { providerId: string; providerLabel?: string; modelId: string; label: string; type?: "image" | "video" | "audio"; category?: string; imageSizes?: string[]; imageRatios?: string[]; durationResolutionMap?: { duration: number[]; resolution: string[] }[]; rules?: NodeMediaModel["rules"] };
 type ShotOption = { id: string; label: string; sceneTitle: string; episodeId?: string; episodeNumber?: number; episodeTitle?: string; shotNumber?: number };
 type ShotGroup = { id: string; label: string; episodeNumber: number; shots: ShotOption[] };
 type VideoTaskGroup = { key: string; label: string; start: number; end: number; duration: number; prompt: string; shots: ProductionShot[]; regeneratePrompt?: boolean };
@@ -189,10 +198,11 @@ const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.
 const promptModelKey = ref("");
 const videoModelKey = ref("");
 const imageModelKey = ref("");
-const optimizing = ref<"general" | "h3" | "">("");
+const optimizing = ref<VideoPromptMode | "">("");
 const sheetDialogVisible = ref(false);
 const continuityDialogVisible = ref(false);
 const generationSettingsExpanded = ref(false);
+const videoParametersVisible = ref(false);
 const imageModels = computed(() => filterGenerationModels(props.mediaModels.filter(model => model.type === "image")));
 const videoModels = computed(() => filterGenerationModels(props.mediaModels.filter(model => model.type === "video")));
 const shotOptionLabel = computed(() => `${props.scene.number}-${props.shot.number}`);
@@ -214,7 +224,7 @@ const currentEpisodeShots = computed(() => currentEpisode.value?.scenes.slice().
 const formalVideoTaskGroups = computed<VideoTaskGroup[]>(() => {
   const groups = new Map<string, VideoTaskGroup>();
   for (const shot of currentEpisodeShots.value) {
-    const prompt = shot.h3VideoPrompt || shot.videoPrompt || "";
+    const prompt = shotPromptForMode(shot, "h3");
     const match = prompt.split(/\r?\n/)[0]?.match(/^(G\d+)｜对应镜(\d+)-(\d+)镜｜([\d.]+)s/);
     const key = match?.[1] || `SHOT-${shot.number}`;
     const start = Number(match?.[2] || shot.number);
@@ -228,6 +238,7 @@ const formalVideoTaskGroups = computed<VideoTaskGroup[]>(() => {
   return [...groups.values()].sort((left, right) => left.start - right.start);
 });
 const selectedVideoModel = computed(() => pickModel(videoModels.value, videoModelKey.value));
+const selectedVideoCapability = computed(() => resolveVideoModelCapability(selectedVideoModel.value));
 const selectedImageModel = computed(() => pickModel(imageModels.value, imageModelKey.value));
 const uniqueValues = (values: string[]) => [...new Set(values.filter(Boolean))];
 const videoResolutionOptions = computed(() => uniqueValues((selectedVideoModel.value?.durationResolutionMap ?? []).flatMap(item => item.resolution)));
@@ -235,11 +246,12 @@ const videoRatioOptions = computed(() => uniqueValues(selectedVideoModel.value?.
 const imageSizeOptions = computed(() => uniqueValues(selectedImageModel.value?.imageSizes ?? []));
 const imageRatioOptions = computed(() => uniqueValues(selectedImageModel.value?.imageRatios ?? []));
 const preferredVideoResolution = computed(() => {
+  const capability = selectedVideoCapability.value;
   const label = selectedVideoModel.value?.label || "";
   if (selectedVideoModel.value?.providerId === "solodramaTela" && videoResolutionOptions.value.includes("768P")) return "768P";
-  if (/happy\s*wan|happywan/i.test(label) && videoResolutionOptions.value.includes("480p")) return "480p";
-  if (/h3|minimax/i.test(label) && /均衡版/.test(label) && videoResolutionOptions.value.includes("0.5MP")) return "0.5MP";
-  if (/h3|minimax/i.test(label) && videoResolutionOptions.value.includes("0.8MP")) return "0.8MP";
+  if (capability.family === "happywan" && videoResolutionOptions.value.includes("480p")) return "480p";
+  if (capability.family === "h3" && /均衡版/.test(label) && videoResolutionOptions.value.includes("0.5MP")) return "0.5MP";
+  if (capability.family === "h3" && videoResolutionOptions.value.includes("0.8MP")) return "0.8MP";
   if (videoResolutionOptions.value.includes("1080p")) return "1080p";
   return videoResolutionOptions.value[0] || "";
 });
@@ -279,66 +291,79 @@ const imageRatio = computed({
   get: () => options.value.imageRatio && imageRatioOptions.value.includes(options.value.imageRatio) ? options.value.imageRatio : preferredImageRatio.value,
   set: (value: string) => setShotGenerationOption("imageRatio", value),
 });
-const isH3VideoModel = computed(() => /h3|minimax/i.test(selectedVideoModel.value?.label || ""));
+const isH3VideoModel = computed(() => selectedVideoCapability.value.family === "h3");
+const isHappyWanVideoModel = computed(() => selectedVideoCapability.value.family === "happywan");
+const usesWholeGridReference = computed(() => selectedVideoCapability.value.referenceMode === "wholeGrid");
 const maxSegmentDuration = computed(() => {
-  const durations = (selectedVideoModel.value?.durationResolutionMap ?? []).flatMap(item => item.duration).filter(value => Number.isFinite(value) && value > 0);
-  let modelMax = 15;
-  if (durations.length) modelMax = Math.max(...durations);
-  else if (/happy\s*wan|happywan|wan2\.?[25]/i.test(selectedVideoModel.value?.label || "")) modelMax = 45;
+  const capability = selectedVideoCapability.value;
+  if (capability.family === "happywan") return capability.maxDurationSeconds;
   const preferred = Number(props.segmentDuration);
-  return Number.isFinite(preferred) && preferred > 0 ? Math.min(modelMax, preferred) : modelMax;
+  return capability.family === "h3" && Number.isFinite(preferred) && preferred > 0 ? Math.min(capability.maxDurationSeconds, preferred) : capability.maxDurationSeconds;
 });
-const usesWholeGridReference = computed(() => !isH3VideoModel.value && /happy\s*wan|happywan|wan2\.?[25]/i.test(selectedVideoModel.value?.label || ""));
+function buildHappyWanVideoTaskGroups(): VideoTaskGroup[] {
+  const units = currentEpisodeShots.value.map(shot => ({ shot, sceneId: shot.sceneId, duration: shot.duration }));
+  return groupVideoShots(units, selectedVideoCapability.value).map((items, index) => {
+    const shots = items.map(item => item.shot);
+    const prompts = shots.map(shot => shot.generationOptions?.videoPromptMode === "happywan" ? shot.happywanVideoPrompt?.trim() ?? "" : "");
+    const ready = prompts.length > 0 && prompts.every(Boolean) && prompts.every(prompt => prompt === prompts[0]);
+    const groupNumber = String(index + 1).padStart(2, "0");
+    return {
+      key: `HW${groupNumber}`,
+      label: `HW${groupNumber}`,
+      start: shots[0]?.number ?? 0,
+      end: shots.at(-1)?.number ?? 0,
+      duration: shots.reduce((sum, shot) => sum + shot.duration, 0),
+      prompt: ready ? prompts[0]! : "",
+      regeneratePrompt: !ready,
+      shots,
+    };
+  });
+}
+function buildGeneralVideoTaskGroups(): VideoTaskGroup[] {
+  return currentEpisodeShots.value.map((shot, index) => {
+    const prompt = shot.generationOptions?.videoPromptMode === "general" ? shot.videoPrompt?.trim() ?? "" : "";
+    const groupNumber = String(index + 1).padStart(2, "0");
+    return {
+      key: `S${groupNumber}`,
+      label: `S${groupNumber}`,
+      start: shot.number,
+      end: shot.number,
+      duration: shot.duration,
+      prompt,
+      regeneratePrompt: !prompt,
+      shots: [shot],
+    };
+  });
+}
 const videoTaskGroups = computed<VideoTaskGroup[]>(() => {
+  if (isHappyWanVideoModel.value) return buildHappyWanVideoTaskGroups();
+  if (!isH3VideoModel.value) return buildGeneralVideoTaskGroups();
   const formal = formalVideoTaskGroups.value;
   if (!formal.length) return [];
   const formalShotCount = formal.filter(group => /^G\d+$/i.test(group.key)).reduce((sum, group) => sum + group.shots.length, 0);
   if (formalShotCount < Math.max(2, Math.ceil(currentEpisodeShots.value.length * 0.5))) return autoGroupVideoTasks(currentEpisodeShots.value);
-  if (isH3VideoModel.value) return formal.map(group => {
+  return formal.map(group => {
     const compatible = group.shots.every(shot => (shot.generationOptions?.videoPromptMode ?? "h3") === "h3");
     return compatible ? group : { ...group, prompt: "", regeneratePrompt: true };
   });
-  const combined: VideoTaskGroup[] = [];
-  let bucket: VideoTaskGroup[] = [];
-  let duration = 0;
-  const flush = () => {
-    if (!bucket.length) return;
-    const shots = bucket.flatMap(group => group.shots);
-    const generalReady = shots.every(shot => shot.generationOptions?.videoPromptMode === "general" && shot.videoPrompt.trim());
-    combined.push({
-      key: bucket.length === 1 ? bucket[0]!.key : `${bucket[0]!.key}-${bucket.at(-1)!.key}`,
-      label: bucket.length === 1 ? bucket[0]!.label : `${bucket[0]!.label}-${bucket.at(-1)!.label}`,
-      start: bucket[0]!.start,
-      end: bucket.at(-1)!.end,
-      duration: bucket.reduce((sum, group) => sum + group.duration, 0),
-      prompt: generalReady ? shots[0]?.videoPrompt || "" : "",
-      regeneratePrompt: !generalReady,
-      shots,
-    });
-    bucket = [];
-    duration = 0;
-  };
-  for (const group of formal) {
-    if (bucket.length && duration + group.duration > maxSegmentDuration.value + 0.05) flush();
-    bucket.push(group);
-    duration += group.duration;
-  }
-  flush();
-  return combined;
-});function autoGroupVideoTasks(shots: ProductionShot[]) {
+});
+function autoGroupVideoTasks(shots: ProductionShot[]) {
   const groups: VideoTaskGroup[] = [];
   let bucket: ProductionShot[] = [];
   let duration = 0;
   const flush = () => {
     if (!bucket.length) return;
     const groupNumber = groups.length + 1;
+    const prompts = bucket.map(shot => shotPromptForMode(shot, "h3"));
+    const h3Ready = prompts.every(Boolean) && bucket.every(shot => (shot.generationOptions?.videoPromptMode ?? "h3") === "h3");
     groups.push({
       key: `V${String(groupNumber).padStart(2, "0")}`,
       label: `V${String(groupNumber).padStart(2, "0")}`,
       start: bucket[0]!.number,
       end: bucket.at(-1)!.number,
       duration: bucket.reduce((sum, shot) => sum + shot.duration, 0),
-      prompt: [...new Set(bucket.map(shot => shot.h3VideoPrompt || shot.videoPrompt).filter(Boolean))].join("\n\n---\n\n"),
+      prompt: h3Ready ? [...new Set(prompts)].join("\n\n---\n\n") : "",
+      regeneratePrompt: !h3Ready,
       shots: bucket,
     });
     bucket = [];
@@ -357,7 +382,9 @@ const videoTaskGroups = computed<VideoTaskGroup[]>(() => {
     if (previous.duration + last.duration <= maxSegmentDuration.value + 0.05) {
       previous.end = last.end;
       previous.duration += last.duration;
-      previous.prompt = [previous.prompt, last.prompt].filter(Boolean).join("\n\n---\n\n");
+      const mergedReady = !previous.regeneratePrompt && !last.regeneratePrompt && !!previous.prompt && !!last.prompt;
+      previous.prompt = mergedReady ? [previous.prompt, last.prompt].join("\n\n---\n\n") : "";
+      previous.regeneratePrompt = !mergedReady;
       previous.shots = [...previous.shots, ...last.shots];
     } else {
       groups.push(last);
@@ -378,8 +405,8 @@ const generationSettingsButtonLabel = computed(() => {
   const resolution = videoResolution.value || "默认";
   const model = selectedVideoModel.value;
   if (model?.providerId === "solodramaTela") return `${resolution} · Tela H3`;
-  const label = model?.label || "未选模型";
-  return `${resolution} · ${label.length > 12 ? `${label.slice(0, 12)}…` : label}`;
+  const label = selectedVideoCapability.value.label;
+  return `${resolution} · ${label.length > 14 ? `${label.slice(0, 14)}…` : label}`;
 });
 const groupShots = computed(() => currentVideoTask.value?.shots ?? [props.shot]);
 const groupTakeEntries = computed<GroupTake[]>(() => groupShots.value.flatMap(shot => shot.takes.map(take => ({ take, ownerShotId: shot.id }))));
@@ -394,13 +421,49 @@ const groupFrameItems = computed(() => groupShots.value.map(shot => ({ shot, url
   if (props.defaultImageModelKey) imageModelKey.value = props.defaultImageModelKey;
 }, { immediate: true });
 watch(() => props.shot, shot => ensureOptions(shot), { immediate: true, flush: "sync" });
-const groupReferenceText = computed(() => groupShots.value.map(shot => [shot.h3VideoPrompt, shot.videoPrompt, shot.description, shot.action, shot.positions, shot.expressions].filter(Boolean).join(" ")).join(" "));
+const groupReferenceText = computed(() => groupShots.value.map(shot => [shotPromptForMode(shot, selectedVideoCapability.value.promptMode), shot.description, shot.action, shot.positions, shot.expressions].filter(Boolean).join(" ")).join(" "));
 const characterRefs = computed(() => [...new Set(groupShots.value.flatMap(shot => shot.characterIds))].flatMap(id => props.document.characters.filter(item => item.id === id)).map(item => characterReference(item, groupReferenceText.value)));
 const locationRef = computed(() => { const location = props.scene.locationId ? props.document.locations.find(item => item.id === props.scene.locationId) : undefined; return location ? locationReference(location) : undefined; });
 const propRefs = computed(() => [...new Set(groupShots.value.flatMap(shot => shot.propIds))].flatMap(id => props.document.props.filter(item => item.id === id)).map(item => propReference(item)));
+function currentGroupSharedPrompt(mode: VideoPromptMode) {
+  const prompts = groupShots.value.map(shot => {
+    const storedMode = shot.generationOptions?.videoPromptMode;
+    if (storedMode && storedMode !== mode) return "";
+    return shotPromptForMode(shot, mode);
+  });
+  if (!prompts.length || !prompts.every(Boolean)) return "";
+  return prompts.every(prompt => prompt === prompts[0]) ? prompts[0]! : "";
+}
 const commonPrompt = computed({
-  get: () => currentVideoTask.value?.regeneratePrompt && !currentVideoTask.value?.prompt ? "" : currentVideoTask.value?.prompt || props.shot.h3VideoPrompt || props.shot.videoPrompt || "",
-  set: (value: string) => { for (const shot of groupShots.value) { shot.videoPrompt = value; shot.h3VideoPrompt = value; } },
+  get: () => {
+    const task = currentVideoTask.value;
+    if (task?.prompt && !task.regeneratePrompt) return task.prompt;
+    if (task?.regeneratePrompt && !task.prompt) return "";
+    const capability = selectedVideoCapability.value;
+    if (capability.family === "general") return groupShots.value.length === 1 ? shotPromptForMode(groupShots.value[0]!, "general") : "";
+    return currentGroupSharedPrompt(capability.promptMode);
+  },
+  set: (value: string) => {
+    const mode = selectedVideoCapability.value.promptMode;
+    for (const shot of groupShots.value) {
+      shot.generationOptions ??= defaults();
+      shot.generationOptions.videoPromptMode = mode;
+      setShotPromptForMode(shot, mode, value);
+    }
+  },
+});
+const groupVideoOther = computed({
+  get: () => {
+    const stored = groupShots.value.map(shot => shot.generationOptions?.videoOther).find(value => value && typeof value === "object") as Record<string, unknown> | undefined;
+    return modelParameterValues(selectedVideoModel.value?.rules, stored);
+  },
+  set: (value: Record<string, unknown>) => {
+    for (const shot of groupShots.value) {
+      shot.generationOptions ??= defaults();
+      shot.generationOptions.videoOther = { ...(value ?? {}) } as NonNullable<ProductionShot["generationOptions"]>["videoOther"];
+    }
+    emit("dirty");
+  },
 });
 const continueFromPreviousShot = computed({ get: () => options.value.continueFromPreviousShot, set: (value: boolean) => { options.value.continueFromPreviousShot = value; } });
 const selectedTake = computed(() => selectedTakeEntry.value?.take);
@@ -415,7 +478,18 @@ const storyboardCellCount = computed(() => storyboardRows.value * storyboardColu
 const storyboardGridLabel = computed(() => `${storyboardRows.value} × ${storyboardColumns.value}`);
 const storyboardResolutionLabel = computed(() => storyboardCellCount.value === 9 ? "1080P" : "4K");
 const storyboardCardTitle = computed(() => `${storyboardResolutionLabel.value} ${storyboardGridLabel.value} ${storyboardCellCount.value === 9 ? "九宫格参考分镜" : "25 宫格执行分镜"}`);
-const referenceModeLabel = computed(() => usesWholeGridReference.value ? "整张分镜宫格参考" : "逐镜首帧参考");
+const referenceModeLabel = computed(() => {
+  const capability = selectedVideoCapability.value;
+  if (capability.family === "happywan") return "HappyWan 整张宫格参考";
+  if (capability.family === "h3") return "H3 逐镜首帧参考";
+  return "通用逐镜参考";
+});
+const referenceModeHint = computed(() => {
+  const capability = selectedVideoCapability.value;
+  if (capability.family === "happywan") return "整张宫格优先；按时间分段一次生成最多 45 秒，不套用 H3 六段式提示词";
+  if (capability.family === "h3") return "使用组内逐镜首帧与 H3 六段式提示词，参考图上限 9 张";
+  return "按镜头独立生成，使用通用提示词";
+});
 function storyboardCellLabel(shot: ProductionShot) { const sheet = props.document.storyboardSheets.find(item => item.id === shot.storyboardSheetId); const cells = sheet ? sheet.rows * sheet.columns : storyboardCellCount.value; return `${cells}宫格 ${(shot.storyboardCellIndex ?? 0) + 1}`; }
 function modelKey(model: Model) { return JSON.stringify([model.providerId, model.modelId]); }
 function pickModel(models: Model[], key: string) { try { const value = JSON.parse(key); return models.find(model => model.providerId === value[0] && model.modelId === value[1]); } catch { return undefined; } }
@@ -434,10 +508,10 @@ function characterReference(item: ProductionCharacter, context = "") {
   const preferredId = candidates[0]?.score ? candidates[0].assetId : item.masterImageAssetId || item.referenceImages[0]?.assetId;
   const image = preferredId ? assetUrls.value[preferredId] : referenceImage(item.referenceImages.map(reference => reference.assetId));
   const variantLabel = candidates[0]?.score ? candidates[0].name.replace(item.name, "").replace(/^[_\s·・-]+/, "") : "";
-  return { id: item.id, name: item.name, voice: [item.voice.providerId, item.voice.voiceId].filter(Boolean).join(" · "), visual: [variantLabel ? `当前变体：${variantLabel}` : "", item.visualDescription || [item.appearance, item.visualProfile.face, item.visualProfile.hair].filter(Boolean).join("，")].filter(Boolean).join(" · "), image };
+  return { id: item.id, assetId: preferredId, name: item.name, voice: [item.voice.providerId, item.voice.voiceId].filter(Boolean).join(" · "), visual: [variantLabel ? `当前变体：${variantLabel}` : "", item.visualDescription || [item.appearance, item.visualProfile.face, item.visualProfile.hair].filter(Boolean).join("，")].filter(Boolean).join(" · "), image };
 }
-function locationReference(item: ProductionLocation) { return { id: item.id, name: item.name, description: [item.description, item.lighting, item.colorPalette].filter(Boolean).join(" · "), image: referenceImage(item.referenceImages.map(reference => reference.assetId)) }; }
-function propReference(item: ProductionProp) { return { id: item.id, name: item.name, description: item.description, image: referenceImage(item.referenceImages.map(reference => reference.assetId)) }; }
+function locationReference(item: ProductionLocation) { return { id: item.id, assetId: item.masterImageAssetId || item.referenceImages[0]?.assetId, name: item.name, description: [item.description, item.lighting, item.colorPalette].filter(Boolean).join(" · "), image: referenceImage(item.referenceImages.map(reference => reference.assetId)) }; }
+function propReference(item: ProductionProp) { return { id: item.id, assetId: item.masterImageAssetId || item.referenceImages[0]?.assetId, name: item.name, description: item.description, image: referenceImage(item.referenceImages.map(reference => reference.assetId)) }; }
 function compact(value: string, max: number) { return value.length > max ? `${value.slice(0, max)}…` : value; }
 function selectTaskSlider(value: number | number[]) {
   if (typeof value !== "number") return;
@@ -459,26 +533,67 @@ function artifactReferences() {
   ]).filter((id): id is string => !!id);
   return [...new Set(ids)].slice(0, 9);
 }
+function videoReferences() {
+  const capability = selectedVideoCapability.value;
+  const ids: string[] = [];
+  if (usesWholeGridReference.value && currentStoryboardSheet.value?.assetId) {
+    ids.push(currentStoryboardSheet.value.assetId);
+  } else {
+    for (const shot of groupShots.value) {
+      if (options.value.useStoryboardReference) {
+        const id = shot.firstFrameAssetId || shot.storyboardAssetId;
+        if (id) ids.push(id);
+      }
+      if (options.value.useShotImageReference && shot.shotImageAssetId) ids.push(shot.shotImageAssetId);
+      if (options.value.useBlockingReference && shot.blockingAssetId) ids.push(shot.blockingAssetId);
+    }
+  }
+  for (const item of characterRefs.value) if (item.assetId) ids.push(item.assetId);
+  if (locationRef.value?.assetId) ids.push(locationRef.value.assetId);
+  for (const item of propRefs.value) if (item.assetId) ids.push(item.assetId);
+  return [...new Set(ids)].slice(0, capability.maxImageReferences);
+}
 function artifactPrompt(targetType: "blocking" | "shotImage") { if (targetType === "blocking") return ["俯视站位图，平面构图，标清人物、场景和机位关系", props.shot.positions, props.shot.action, props.shot.description].filter(Boolean).join("\n"); return [props.shot.firstFramePrompt, props.shot.description, props.shot.positions, props.shot.expressions].filter(Boolean).join("\n"); }
 function generateVideo() {
   const model = pickModel(videoModels.value, videoModelKey.value);
   if (!model) return ElMessage.warning("请选择视频模型");
+  const capability = selectedVideoCapability.value;
   const targetShot = groupShots.value[0] ?? props.shot;
   const firstFrameShot = groupShots.value.find(shot => shot.firstFrameLocked && shot.firstFrameAssetId) ?? targetShot;
-  const duration = currentVideoTask.value?.duration || groupShots.value.reduce((sum, shot) => sum + shot.duration, 0);
+  const groupDuration = currentVideoTask.value?.duration || groupShots.value.reduce((sum, shot) => sum + shot.duration, 0);
+  const prompt = commonPrompt.value.trim();
+  const references = videoReferences();
+  if (capability.family === "happywan") {
+    if (!prompt) return ElMessage.warning("请先按 HappyWan 重写当前视频任务组提示词，不能复用 H3 提示词");
+    if (!references.length) return ElMessage.warning("HappyWan 参考生视频至少需要一张参考图，请先生成分镜首帧或绑定角色、场景参考资产");
+    if (groupDuration > capability.maxDurationSeconds + 0.05) return ElMessage.warning(`HappyWan 单个视频任务上限 ${capability.maxDurationSeconds} 秒，请调整当前视频任务组`);
+  } else if (capability.family === "general" && !prompt) {
+    return ElMessage.warning("请先按通用视频模型重写当前镜头提示词，不能复用 H3 或 HappyWan 提示词");
+  }
+  const duration = normalizeVideoTaskDuration(groupDuration, capability);
+  const other = groupVideoOther.value;
   emit("generateShot", {
     targetType: "shot", targetId: targetShot.id, mediaType: "video", providerId: model.providerId, modelId: model.modelId,
-    duration, prompt: commonPrompt.value || undefined,
+    duration, prompt: prompt || undefined,
+    ...(Object.keys(other).length ? { other } : {}),
     ratio: videoRatio.value || undefined, resolution: videoResolution.value || undefined,
-    firstFrameAssetId: firstFrameShot.firstFrameLocked ? firstFrameShot.firstFrameAssetId : undefined,
-    referenceAssetIds: artifactReferences(), continueFromPreviousShot: options.value.continueFromPreviousShot,
+    firstFrameAssetId: capability.family === "happywan" ? undefined : (firstFrameShot.firstFrameLocked ? firstFrameShot.firstFrameAssetId : undefined),
+    referenceAssetIds: references,
+    continueFromPreviousShot: capability.family === "happywan" ? false : options.value.continueFromPreviousShot,
   });
 }
 function generateArtifact(targetType: "blocking" | "shotImage") { const model = pickModel(imageModels.value, imageModelKey.value); if (!model) return ElMessage.warning("请选择图片模型"); emit("generateArtifact", { targetType, targetId: props.shot.id, mediaType: "image", providerId: model.providerId, modelId: model.modelId, prompt: artifactPrompt(targetType), referenceAssetIds: artifactReferences(), ratio: imageRatio.value || undefined, size: imageSize.value || undefined }); }
 function selectGroupTake(takeId: string) { const entry = groupTakeEntries.value.find(item => item.take.id === takeId); if (entry) emit("selectGroupTake", entry.ownerShotId, takeId); }function onChildDocumentChanged(document: ProductionDocument) { emit("changed", document); }
-async function optimize(mode: "general" | "h3") {
+async function optimize(mode: VideoPromptMode) {
+  if (mode !== selectedVideoCapability.value.promptMode) return ElMessage.warning("请先切换到对应视频模型，再按该模型重写提示词");
   const model = pickModel(props.languageModels, promptModelKey.value);
   if (!model) return ElMessage.warning("请选择提示词优化模型");
+  const taskDuration = currentVideoTask.value?.duration || groupShots.value.reduce((sum, shot) => sum + shot.duration, 0);
+  const instructions = mode === "happywan"
+    ? `按 HappyWan 多镜合生节奏重写当前视频任务组提示词：共 ${groupShots.value.length} 个镜头、${taskDuration} 秒。必须按时间分段并使用图N参考编号，不要套用 H3 六段式、<Picture N> 或旧 H3 提示词。`
+    : mode === "h3"
+      ? `按 H3 全参考六段式重写当前视频任务组提示词：共 ${groupShots.value.length} 个镜头、${taskDuration} 秒。必须使用 subject_definitions 等 H3 结构，不要把旧的 HappyWan 或通用提示词直接拼接汇总。`
+      : `按通用逐镜视频节奏重写当前视频任务组提示词：共 ${groupShots.value.length} 个镜头、${taskDuration} 秒。不要套用 H3 六段式或 HappyWan 时间分段格式。`;
   optimizing.value = mode;
   try {
     const result = await http<{ prompt: string }>({
@@ -486,13 +601,15 @@ async function optimize(mode: "general" | "h3") {
       data: {
         directory: props.directory, providerId: model.providerId, modelId: model.modelId,
         shotId: props.shot.id, shotIds: groupShots.value.map(shot => shot.id), mode,
-        instructions: `请根据当前模型重新编写本视频任务组的独立提示词，任务总时长 ${currentVideoTask.value?.duration || groupShots.value.reduce((sum, shot) => sum + shot.duration, 0)} 秒。不要把旧的 H3 提示词直接拼接汇总。`,
+        referenceAssetIds: videoReferences(),
+        instructions,
       },
       timeout: 5 * 60 * 1000,
     });
     for (const shot of groupShots.value) {
       shot.generationOptions ??= defaults();
       shot.generationOptions.videoPromptMode = mode;
+      setShotPromptForMode(shot, mode, result.prompt);
     }
     commonPrompt.value = result.prompt;
     emit("dirty");
@@ -501,7 +618,7 @@ async function optimize(mode: "general" | "h3") {
   } finally { optimizing.value = ""; }
 }
 function optimizeForModel() {
-  void optimize(isH3VideoModel.value ? "h3" : "general");
+  void optimize(selectedVideoCapability.value.promptMode);
 }
 </script>
 <style scoped lang="scss">
@@ -518,6 +635,7 @@ function optimizeForModel() {
 .infoBlock { margin-top: 8px; padding: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-bg-color-overlay); }.infoSplit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }.blockTitle { justify-content: space-between; margin-bottom: 8px; color: var(--el-text-color-secondary); font-size: 12px; }.blockTitle strong { color: var(--el-text-color-primary); font-size: 13px; }.castRow { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; margin-bottom: 9px; }.castThumb, .sceneThumb, .propThumb { display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: var(--el-fill-color); color: var(--el-text-color-placeholder); }.castThumb { width: 64px; height: 54px; }.castThumb img, .sceneThumb img, .propThumb img { width: 100%; height: 100%; object-fit: contain; }.castMain { min-width: 0; padding: 8px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; background: var(--el-fill-color-light); }.castMain strong, .castMain span, .sceneRow strong, .sceneRow span, .propRow strong, .propRow span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.castMain strong, .sceneRow strong, .propRow strong { font-size: 13px; }.castMain span, .sceneRow span, .propRow span { margin-top: 3px; color: var(--el-text-color-secondary); font-size: 11px; }.voiceRow { display: flex; grid-column: 2; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: 6px; background: var(--el-fill-color-light); color: var(--el-text-color-secondary); font-size: 11px; }.sceneRow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; }.sceneThumb { width: 96px; height: 60px; }.propRow { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; margin-top: 7px; }.propThumb { width: 48px; height: 40px; }.emptyHint { color: var(--el-text-color-placeholder); font-size: 12px; }
 .artifactPreview { display: grid; min-height: 160px; flex: 1; place-items: center; overflow: hidden; padding: 0; border: 1px dashed var(--el-border-color); border-radius: 8px; background: repeating-conic-gradient(var(--el-fill-color-light) 0 25%, var(--el-fill-color-lighter) 0 50%) 50% / 20px 20px; color: var(--el-text-color-placeholder); }.artifactPreview img { width: 100%; height: 100%; object-fit: contain; }.artifactPreview span { display: grid; place-items: center; gap: 7px; padding: 16px; font-size: 12px; text-align: center; }.artifactMeta { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; color: var(--el-text-color-secondary); font-size: 11px; }.artifactActions { justify-content: space-between; gap: 8px; margin-top: 9px; }.artifactModelCard { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--el-border-color-lighter); }.artifactModelCard > div { display: grid; min-width: 0; gap: 3px; }.artifactModelCard span { color: var(--el-text-color-secondary); font-size: 11px; }.artifactModelCard strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }.artifactModelCard > small { flex: 0 0 auto; color: var(--el-text-color-secondary); font-size: 11px; }
 .promptColumn { display: flex; flex-direction: column; height: 840px; }.promptColumnHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 15px 17px; border-bottom: 1px solid var(--el-border-color-lighter); }.promptColumnHeader > div:first-child { display: grid; gap: 4px; }.promptColumnHeader strong { font-size: 16px; }.promptColumnHeader span { color: var(--el-text-color-secondary); font-size: 12px; }.promptActions { display: flex; gap: 7px; }.promptEditor { display: flex; min-height: 0; flex: 1; padding: 16px; }.promptFullInput { display: flex; width: 100%; height: 100%; }.promptFullInput :deep(.el-textarea) { display: flex; width: 100%; height: 100%; }.promptFullInput :deep(.el-textarea__inner) { min-height: 0 !important; height: 100%; font: 15px/1.8 ui-monospace, SFMono-Regular, Consolas, monospace; resize: none; }.generationBar { flex-wrap: wrap; gap: 9px; padding: 13px 15px; border-top: 1px solid var(--el-border-color-lighter); background: var(--el-fill-color-lighter); }.videoModel { width: 260px; }.continuationToggle { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.continuationHint { color: var(--el-color-warning); font-size: 12px; }
 .outputColumn { display: flex; flex-direction: column; height: 840px; padding: 13px; }.outputTabs { display: flex; gap: 4px; margin-bottom: 8px; }.outputPreview { display: grid; min-height: 250px; flex: 1; place-items: center; overflow: hidden; border: 1px dashed var(--el-border-color); border-radius: 8px; background: repeating-conic-gradient(var(--el-fill-color-light) 0 25%, var(--el-fill-color-lighter) 0 50%) 50% / 20px 20px; color: var(--el-text-color-placeholder); text-align: center; }.videoPreview { position: relative; display: grid; min-height: 390px; flex: 1; place-items: center; overflow: hidden; border-radius: 10px; background: repeating-conic-gradient(var(--el-fill-color-light) 0 25%, var(--el-fill-color-lighter) 0 50%) 50% / 20px 20px; }.videoPreview video { width: 100%; height: 100%; max-height: 620px; object-fit: contain; background: #000; }.videoPreview > div { display: grid; place-items: center; gap: 8px; color: var(--el-text-color-secondary); text-align: center; }
 .videoPreview .previewNotice { position: absolute; left: 18px; top: 18px; display: block; padding: 5px 9px; border-radius: 6px; color: #fff; background: #000000a8; font-size: 11px; }.videoPreview span { font-size: 14px; }.videoPreview small { color: var(--el-text-color-placeholder); font-size: 11px; }.selectedVideoMeta { display: grid; gap: 3px; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--el-fill-color-lighter); font-size: 12px; }.selectedVideoMeta span, .selectedVideoMeta small { overflow: hidden; color: var(--el-text-color-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .takeStrip { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--el-border-color-lighter); }.takeList { display: grid; max-height: 210px; overflow: auto; gap: 8px; }.takeCard { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; }.takeCard.selected { border-color: var(--el-color-success); background: var(--el-color-success-light-9); }.takeCard strong, .takeCard small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.takeCard strong { display: flex; align-items: center; gap: 6px; font-size: 13px; }.takeCard small { display: block; }.takeCard small { margin-top: 2px; color: var(--el-text-color-secondary); font-size: 10px; }.takeCard > small, .takeActions { grid-column: 1 / -1; }.takeActions { display: flex; gap: 6px; }
