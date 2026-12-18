@@ -475,7 +475,7 @@ const storyboardPrompt = computed(() => studioKind.value === "comic"
   ? "请使用漫画工作室流程，根据当前漫画剧本拆分章节、页面和画格，补齐页面布局、对白、旁白和拟声词；不要创建短剧分集分镜。"
   : "请使用短剧工作室流程，根据当前剧本拆分镜头，并建立分镜故事板。");
 function sceneLabelOf(scene: StudioSkillScene) {
-  return ({ script: "剧本创作", assets: "制作资产库", storyboard: "画格/分镜", director: "3D导演", production: "剪辑与成片", comic: "漫画工作室" } as Record<StudioSkillScene, string>)[scene];
+  return ({ script: "剧本创作", assets: "制作资产库", storyboard: "画格/分镜", director: "3D导演", production: "剪辑与成片", promotion: "宣发", comic: "漫画工作室" } as Record<StudioSkillScene, string>)[scene];
 }
 function studioContextFor(scene: StudioSkillScene) {
   const studio = studioKind.value === "comic" ? "当前项目是漫画工作室。请始终使用 漫剧编剧台、章节、页面、画格、对白、旁白和拟声词的漫画工作流，不要引导用户去创作短剧剧本。" : "当前项目是短剧工作室。请使用剧本、分集、场次、镜头、分镜和 Take 的短剧工作流。";

@@ -33,7 +33,8 @@
     "./videoModelCapabilities": "./src/videoModelCapabilities.ts",
     "./studioCatalog": "./src/studioCatalog.ts",
     "./studioSkills": "./src/studioSkills.ts",
-    "./studioTasks": "./src/studioTasks.ts"
+    "./studioTasks": "./src/studioTasks.ts",
+    "./interactiveDrama": "./src/interactiveDrama.ts"
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit"

@@ -5,7 +5,7 @@ export type StudioSkillSource = "soloDramaSkill";
 export type StudioSkillExecutionKind = "agentPrompt" | "localSkill";
 export type StudioSkillParameterType = "text" | "textarea" | "number" | "select";
 export type StudioSkillOutputKind = "text" | "productionPatch" | "assetSet" | "storyboard" | "video" | "audio" | "mixed";
-export type StudioSkillScene = "script" | "assets" | "storyboard" | "director" | "production" | "comic";
+export type StudioSkillScene = "script" | "assets" | "storyboard" | "director" | "production" | "promotion" | "comic";
 
 export type StudioSkillParameter = {
   key: string;
@@ -75,6 +75,12 @@ const comicParameters: StudioSkillParameter[] = [
   { key: "chapterCount", label: "目标章节数", type: "number", defaultValue: 1 },
 ];
 
+const editingParameters: StudioSkillParameter[] = [
+  { key: "brief", label: "剪辑要求", type: "textarea", required: true, placeholder: "说明素材范围、节奏、情绪、字幕、音乐和输出目标。" },
+  { key: "duration", label: "目标时长（秒）", type: "number", defaultValue: 60 },
+  { key: "format", label: "交付格式", type: "select", defaultValue: "mp4", options: [{ label: "MP4", value: "mp4" }, { label: "剪映草稿", value: "jianying" }, { label: "仅剪辑方案", value: "plan" }] },
+];
+
 export const studioSkillRegistry: StudioSkillRegistryEntry[] = [{
   id: "shortDrama:v118workflow",
   name: "v118workflow",
@@ -113,6 +119,44 @@ export const studioSkillRegistry: StudioSkillRegistryEntry[] = [{
     persistTo: [".solodrama/production.json"],
   },
   toolPermissions: ["getProduction", "canvas", "listCreativeModels", "startProductionGeneration", "productionExport"],
+}, {
+  id: "shortDrama:promotionStudio",
+  name: "promotionStudio",
+  displayName: "宣发素材",
+  description: "从已确认剧集、角色和成片中提炼卖点、钩子、封面、海报、切片、预告和宣发文案；不执行发布。",
+  category: "宣发",
+  studioKinds: ["shortDrama"],
+  source: "soloDramaSkill",
+  execution: "localSkill",
+  localSkillName: "promotionStudio",
+  sceneScopes: ["promotion"],
+  version: "1.0.0",
+  parameters: editingParameters,
+  outputContract: {
+    kind: "mixed",
+    description: "输出宣发文案、素材清单和真实媒体任务结果。",
+    persistTo: [".solodrama/production.json"],
+  },
+  toolPermissions: ["getProduction", "canvas", "listCreativeModels", "startProductionGeneration", "productionExport"],
+}, {
+  id: "shortDrama:videoDubbingStudio",
+  name: "videoDubbingStudio",
+  displayName: "视频配音",
+  description: "读取视频原声或手动台词，使用项目音频 Provider 生成可回填时间线的配音资产。",
+  category: "配音",
+  studioKinds: ["shortDrama"],
+  source: "soloDramaSkill",
+  execution: "localSkill",
+  localSkillName: "videoDubbingStudio",
+  sceneScopes: ["production"],
+  version: "1.0.0",
+  parameters: editingParameters,
+  outputContract: {
+    kind: "audio",
+    description: "输出真实配音任务、音频资产和音频时间线片段。",
+    persistTo: [".solodrama/production.json"],
+  },
+  toolPermissions: ["getProduction", "transcribeAudio", "ttsProvider", "startProductionGeneration", "syncProductionGeneration"],
 }];
 
 export function studioSkillsFor(kind: StudioKind, scene?: StudioSkillScene) {

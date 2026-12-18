@@ -20,7 +20,7 @@ const inputSchema = z.object({
   resendFrom: z.string().min(1).max(128).optional(),
   streamingBehavior: z.enum(["steer", "followUp"]).optional(),
   studioKind: z.enum(["shortDrama", "comic"]).optional(),
-  studioScene: z.enum(["script", "assets", "storyboard", "director", "production", "comic"]).optional(),
+  studioScene: z.enum(["script", "assets", "storyboard", "director", "production", "promotion", "comic"]).optional(),
   canvas: z.strictObject({
     // 允许空 id：尚未打开画布时前端仍会带上画布上下文，Agent 可据此调用 addCanvas/getCanvas。
     id: z.string().max(256),
