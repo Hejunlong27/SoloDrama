@@ -525,7 +525,15 @@ async function executeFileAction(action: FileAction, item: FileTreeItem, target?
     return;
   }
   const files = useWorkspaceFiles(directory);
-  if (action === "reveal") return files.reveal(item.path);
+  if (action === "reveal") {
+    await files.reveal(item.path);
+    const separator = directory.includes("\\") ? "\\" : "/";
+    const targetPath = item.path
+      ? `${directory.replace(/[\\/]+$/, "")}${separator}${item.path.replaceAll("/", separator)}`
+      : directory;
+    ElMessage.success(`已在资源管理器中打开：${targetPath}`);
+    return;
+  }
   if (action === "create") return files.write(item.path, "", true);
   if (action === "mkdir") return files.mkdir(item.path);
   if (changingFiles) throw new Error("文件操作尚未完成，请稍后再试");

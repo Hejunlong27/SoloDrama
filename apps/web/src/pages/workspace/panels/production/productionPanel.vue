@@ -14,6 +14,10 @@
             <el-tag v-if="document" effect="plain" size="small">修订 {{ document.revision }}</el-tag>
           </div>
           <p class="summary">{{ document?.synopsis || studioFallbackSummary }}</p>
+          <button v-if="props.directory" class="projectPath" type="button" :title="'点击打开项目文件夹：' + props.directory" @click="openProjectFolder">
+            <icon-folder-open :size="12" aria-hidden="true" />
+            <span>{{ props.directory }}</span>
+          </button>
         </div>
       </div>
       <div class="headerActions">
@@ -44,6 +48,7 @@
               <el-dropdown-item v-if="studioKind === 'shortDrama'" command="cost" :icon="IconReceipt">成本台账</el-dropdown-item>
               <el-dropdown-item v-if="studioKind === 'shortDrama'" command="review" :icon="IconCheck">提审包</el-dropdown-item>
               <el-dropdown-item command="refresh" :icon="IconRefresh" divided>刷新</el-dropdown-item>
+              <el-dropdown-item command="openFolder" :icon="IconFolderOpen">打开项目文件夹</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -317,7 +322,7 @@
 import { computed, nextTick, onMounted, onScopeDispose, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { IconArrowLeft, IconCheck, IconCpu, IconDots, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconReceipt, IconRefresh, IconSparkles, IconVector } from "@tabler/icons-vue";
+import { IconArrowLeft, IconCheck, IconCpu, IconDots, IconFolderOpen, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconReceipt, IconRefresh, IconSparkles, IconVector } from "@tabler/icons-vue";
 import { episodeScriptPath, groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type ScriptUnderstanding, type VideoModelCapability, type VideoPromptMode } from "@solodrama/production";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { dimensionsFor, projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
@@ -630,6 +635,16 @@ function handleMoreCommand(command: string) {
   else if (command === "style") globalStyleVisible.value = true;
   else if (command === "overview" || command === "canvas" || command === "cost" || command === "review") activeTab.value = command;
   else if (command === "refresh") void load();
+  else if (command === "openFolder") void openProjectFolder();
+}
+async function openProjectFolder() {
+  if (!props.directory) return;
+  try {
+    await useWorkspaceFiles(props.directory).reveal("");
+    ElMessage.success(`已在资源管理器中打开：${props.directory}`);
+  } catch (cause) {
+    ElMessage.error(cause instanceof Error ? cause.message : "无法打开项目文件夹");
+  }
 }
 function applyCaptureSelection(selection?: { episodeNumber?: number; shotNumber?: number; entityName?: string }) {
   if (!selection || !document.value) return;
@@ -1782,6 +1797,9 @@ defineExpose({ flushSave: () => save(true), reload: load, syncExternal });
     h1 { min-width: 0; overflow: hidden; margin: 0; font-size: 21px; line-height: 1.2; letter-spacing: -.025em; text-overflow: ellipsis; white-space: nowrap; }
     .eyebrow { flex: 0 0 auto; margin: 0; color: var(--el-color-primary); font-size: 9px; font-weight: 700; letter-spacing: .14em; }
     .summary { overflow: hidden; max-width: min(72vw, 800px); margin: 5px 0 0; color: var(--studioMuted); font-size: 12px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+    .projectPath { display: inline-flex; max-width: min(60vw, 760px); align-items: center; gap: 5px; margin-top: 3px; padding: 0; border: 0; color: var(--studioMuted); background: transparent; font: inherit; font-size: 11px; line-height: 1.3; text-align: left; cursor: pointer; }
+    .projectPath span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .projectPath:hover { color: var(--el-color-primary); }
     .headerActions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
   }
 
@@ -1920,6 +1938,7 @@ defineExpose({ flushSave: () => save(true), reload: load, syncExternal });
     .studioMode { align-self: flex-start; }
     .productionHeader .projectTitleRow { flex-wrap: wrap; }
     .productionHeader .summary { max-width: 100%; white-space: normal; }
+    .productionHeader .projectPath { max-width: 100%; }
     .productionHeader .headerActions { flex-wrap: wrap; }
     .productionTabs { display: block; min-height: auto; }
     .productionTabs :deep(.el-tabs__content) { overflow: visible; padding-bottom: 20px; }
