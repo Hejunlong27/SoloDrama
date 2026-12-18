@@ -5,7 +5,7 @@ export type StudioSkillSource = "soloDramaSkill";
 export type StudioSkillExecutionKind = "agentPrompt" | "localSkill";
 export type StudioSkillParameterType = "text" | "textarea" | "number" | "select";
 export type StudioSkillOutputKind = "text" | "productionPatch" | "assetSet" | "storyboard" | "video" | "audio" | "mixed";
-export type StudioSkillScene = "script" | "assets" | "storyboard" | "director" | "production";
+export type StudioSkillScene = "script" | "assets" | "storyboard" | "director" | "production" | "comic";
 
 export type StudioSkillParameter = {
   key: string;
@@ -69,6 +69,12 @@ const scriptParameters: StudioSkillParameter[] = [
   { key: "episodeCount", label: "目标集数", type: "number", defaultValue: 1 },
 ];
 
+const comicParameters: StudioSkillParameter[] = [
+  { key: "brief", label: "漫画任务", type: "textarea", required: true, placeholder: "说明本次漫画任务、章节、页面、画格、对白和风格要求。" },
+  { key: "source", label: "剧本或故事素材", type: "textarea", placeholder: "粘贴故事、剧本或章节梗概。" },
+  { key: "chapterCount", label: "目标章节数", type: "number", defaultValue: 1 },
+];
+
 export const studioSkillRegistry: StudioSkillRegistryEntry[] = [{
   id: "shortDrama:v118workflow",
   name: "v118workflow",
@@ -88,6 +94,25 @@ export const studioSkillRegistry: StudioSkillRegistryEntry[] = [{
     persistTo: [".solodrama/production.json"],
   },
   toolPermissions: ["getProduction", "canvas", "listCreativeModels", "startProductionGeneration", "syncProductionGeneration", "syncProductionProjectFiles"],
+}, {
+  id: "comic:comicStudio",
+  name: "comicStudio",
+  displayName: "漫画工作室底座",
+  description: "漫画工作室唯一内置底座技能：负责漫剧编剧台、章节页面、画格、气泡和动态漫画的通用制作流程。",
+  category: "漫画工作流",
+  studioKinds: ["comic"],
+  source: "soloDramaSkill",
+  execution: "localSkill",
+  localSkillName: "comicStudio",
+  sceneScopes: ["comic"],
+  version: "1.0.0",
+  parameters: comicParameters,
+  outputContract: {
+    kind: "storyboard",
+    description: "输出漫画章节、页面、画格、文本和交付结构。",
+    persistTo: [".solodrama/production.json"],
+  },
+  toolPermissions: ["getProduction", "canvas", "listCreativeModels", "startProductionGeneration", "productionExport"],
 }];
 
 export function studioSkillsFor(kind: StudioKind, scene?: StudioSkillScene) {

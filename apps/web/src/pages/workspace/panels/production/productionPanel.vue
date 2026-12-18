@@ -6,10 +6,10 @@
         <div class="projectMeta">
           <div class="projectTitleRow">
             <h1>{{ document?.name || studioFallbackName }}</h1>
-            <span class="episodeBadge">{{ currentEpisodeLabel }}</span>
+            <span v-if="studioKind === 'shortDrama'" class="episodeBadge">{{ currentEpisodeLabel }}</span>
             <span class="studioMode">
               <strong>{{ studioTitle }}</strong>
-              <small>{{ shortDramaModeLabel }}</small>
+              <small v-if="studioKind === 'shortDrama'">{{ shortDramaModeLabel }}</small>
             </span>
             <el-tag v-if="document" effect="plain" size="small">修订 {{ document.revision }}</el-tag>
           </div>
@@ -23,7 +23,7 @@
       <div class="headerActions">
         <el-button v-if="props.openTasks" size="small" :icon="IconReceipt" @click="props.openTasks?.()">任务</el-button>
         <el-button v-if="props.openAgent" size="small" :icon="IconMessageChatbot" @click="props.openAgent?.()">Agent</el-button>
-        <el-dropdown trigger="click" @command="handleAiCommand">
+        <el-dropdown v-if="studioKind === 'shortDrama'" trigger="click" @command="handleAiCommand">
           <el-button size="small" :icon="IconSparkles">AI 工具</el-button>
           <template #dropdown>
             <el-dropdown-menu>
@@ -41,12 +41,12 @@
             <el-dropdown-menu>
               <el-dropdown-item command="syncDocuments" :icon="IconRefresh" :disabled="syncDocumentLoading">同步项目文档</el-dropdown-item>
               <el-dropdown-item v-if="props.syncToCanvas" command="syncCanvas" :icon="IconVector" :disabled="canvasSyncLoading">同步到画布</el-dropdown-item>
-              <el-dropdown-item command="models" :icon="IconCpu">项目默认生成模型</el-dropdown-item>
-              <el-dropdown-item command="style" :icon="IconPalette">全局画风</el-dropdown-item>
+              <el-dropdown-item command="models" :icon="IconCpu">通用生成模型</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind !== 'comic'" command="style" :icon="IconPalette">全局画风</el-dropdown-item>
               <el-dropdown-item command="overview" :icon="IconLayoutDashboard" divided>项目总览</el-dropdown-item>
-              <el-dropdown-item command="canvas" :icon="IconVector">画布来源</el-dropdown-item>
-              <el-dropdown-item command="cost" :icon="IconReceipt">成本台账</el-dropdown-item>
-              <el-dropdown-item command="review" :icon="IconCheck">提审包</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind === 'shortDrama'" command="canvas" :icon="IconVector">画布来源</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind === 'shortDrama'" command="cost" :icon="IconReceipt">成本台账</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind === 'shortDrama'" command="review" :icon="IconCheck">提审包</el-dropdown-item>
               <el-dropdown-item command="refresh" :icon="IconRefresh" divided>刷新</el-dropdown-item>
               <el-dropdown-item command="openFolder" :icon="IconFolderOpen">打开项目文件夹</el-dropdown-item>
             </el-dropdown-menu>
@@ -62,7 +62,7 @@
     </div>
     <div v-else-if="document" class="studioShell">
       <aside class="studioRail" aria-label="短剧工作室导航">
-        <template>
+        <template v-if="studioKind === 'shortDrama'">
           <div class="railHeading">导航</div>
           <nav class="studioStageNav directStages" aria-label="制作阶段">
             <button v-for="stage in shortDramaStages" :key="stage.value" type="button" class="studioStageButton" :class="{ active: isStageActive(stage), done: stage.done }" @click="selectStage(stage)">
@@ -91,7 +91,7 @@
             <el-button class="oneClickButton" type="primary" :icon="IconSparkles" :loading="oneClickGenerating" :disabled="oneClickDisabled" title="补齐角色、场景、道具参考图、分镜图和视频提示词" @click="runOneClickGeneration">
               一键生成（资产/分镜）
             </el-button>
-            <el-button class="modelButton" plain :icon="IconCpu" @click="modelSettingsVisible = true">项目默认生成模型</el-button>
+            <el-button class="modelButton" plain :icon="IconCpu" @click="modelSettingsVisible = true">AI 大模型</el-button>
             <dl>
               <div><dt>画面比例</dt><dd><el-select v-model="projectAspectRatio" size="small" class="configSelect" aria-label="画面比例"><el-option v-for="item in aspectRatioOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select></dd></div>
               <div><dt>每段时长</dt><dd><el-select v-model="segmentDuration" size="small" class="configSelect" aria-label="每段时长（分镜任务组）" title="仅作用于分镜页的视频任务分组；单镜批量生成仍按镜头原始时长"><el-option v-for="item in segmentDurationOptions" :key="item" :label="`${item} 秒/段`" :value="item" /></el-select></dd></div>
@@ -100,6 +100,37 @@
               <div><dt>视频风格</dt><dd class="clickableValue" :title="projectStyleLabel" @click="globalStyleVisible = true">{{ projectStyleLabel }}<small>调整</small></dd></div>
             </dl>
           </section>
+        </template>
+        <template v-else>
+          <header class="studioRailHeader">
+            <span>COMIC STUDIO</span>
+            <strong>{{ studioTitle }}</strong>
+            <small>从剧本、角色、画格到动态漫画与成片</small>
+          </header>
+          <nav class="studioStageNav" aria-label="创作阶段">
+            <section v-for="group in stageGroups" :key="group.label" class="studioStageGroup">
+              <span class="studioGroupLabel">{{ group.label }}</span>
+              <button v-for="item in group.items" :key="item.value" type="button" :class="{ active: activeTab === item.value }" @click="activeTab = item.value">
+                <span class="studioStageIndex">{{ item.index }}</span>
+                <span>{{ item.label }}</span>
+              </button>
+            </section>
+          </nav>
+          <section class="studioSnapshot" aria-label="即梦连接状态">
+            <div class="studioSnapshotHead">
+              <span class="studioStatusDot" :class="{ active: dreaminaStatus?.available && dreaminaStatus?.authenticated }" />
+              <div>
+                <strong>{{ dreaminaStatusLabel }}</strong>
+                <small>{{ dreaminaAccountHint }}</small>
+              </div>
+              <button type="button" :disabled="dreaminaStatusLoading" @click="loadDreaminaStatus">刷新</button>
+            </div>
+            <p>{{ dreaminaCanvasHint }}</p>
+          </section>
+          <div class="studioLaunchActions">
+            <button type="button" :disabled="!props.openAgent" @click="props.openAgent?.()">打开漫画 Agent</button>
+            <button type="button" @click="emit('openCanvas')">打开漫画画布</button>
+          </div>
         </template>
       </aside>
 
@@ -118,7 +149,7 @@
               :directory="directory"
               :document="document"
               :saving="saving"
-              title="故事剧本"
+              :title="studioKind === 'comic' ? '漫画剧本' : '故事剧本'"
               :initialEpisodeNumber="captureSelection?.episodeNumber"
               @analyze="openScriptAnalysis"
               @change="applyEpisodeScript"
@@ -126,7 +157,11 @@
           </template>
 
           <template v-else-if="activeTab === 'assets'">
-            <nav class="assetModuleBar compactAssetBar" aria-label="资产视图">
+            <nav v-if="studioKind === 'comic'" class="assetModuleBar" aria-label="资产视图">
+              <button type="button" :class="{ active: assetView === 'design' }" @click="assetView = 'design'">资产设计</button>
+              <button type="button" :class="{ active: assetView === 'creation' }" @click="assetView = 'creation'">创作记录</button>
+            </nav>
+            <nav v-else class="assetModuleBar compactAssetBar" aria-label="资产视图">
               <div>
                 <button type="button" :class="{ active: assetView === 'design' }" @click="assetView = 'design'">资产设计</button>
                 <button type="button" :class="{ active: assetView === 'creation' }" @click="assetView = 'creation'">创作记录</button>
@@ -139,6 +174,7 @@
                 :directory="directory"
                 :selectedId="designerId"
                 :kind="assetKind"
+                :showToolbar="studioKind === 'comic'"
                 @update:kind="assetKind = $event"
                 @design="openAssetDesigner"
                 @add="addAssetEntity"
@@ -150,6 +186,15 @@
           </template>
 
           <template v-else-if="activeTab === 'storyboard'">
+            <comicWorkspace
+              v-if="studioKind === 'comic'"
+              :directory="directory"
+              :document="document"
+              :styleName="projectSettings?.comic?.styleName"
+              :genres="projectSettings?.comic?.genreIds"
+              :audience="projectSettings?.comic?.audience"
+              @dirty="markDirty" />
+            <template v-else>
               <header class="stageHeader">
                 <div>
                   <p class="eyebrow">STORYBOARD & VIDEO</p>
@@ -195,6 +240,7 @@
                 <el-empty v-else class="workspaceCard" description="选择一个镜头" />
               </div>
               <creationProcess v-else :directory="directory" :document="document" section="storyboard" />
+            </template>
           </template>
 
           <productionTimeline
@@ -286,6 +332,7 @@ import assetOverview from "./assetOverview.vue";
 import assetDesigner from "./assetDesigner.vue";
 import globalStyleDialog from "./globalStyleDialog.vue";
 import shotStoryboard from "./shotStoryboard.vue";
+import comicWorkspace from "./comicWorkspace.vue";
 import productionTimeline from "./productionTimeline.vue";
 import creationProcess from "./creationProcess.vue";
 import scriptReader from "./scriptReader.vue";
@@ -303,6 +350,15 @@ type MediaModel = { providerId: string; providerLabel: string; modelId: string; 
 type GenerationResult = { itemId: string; taskId: string };
 type ExportResult = { outputPath: string; bytes: number; assetId: string };
 type JianyingResult = { draftPath: string; metaPath: string; readmePath: string; durationSeconds: number; clips: number; subtitles: number; hasNarration: boolean; hasBgm: boolean };
+type DreaminaStatus = {
+  available: boolean;
+  authenticated: boolean;
+  version?: { version?: string; edition?: string };
+  account?: { displayName?: string; availableCredits?: string; isVip?: boolean };
+  currentCanvas?: { currentCanvas?: { canvas?: { projectId?: string; name?: string } } };
+  errors?: string[];
+};
+
 const props = defineProps<{
   directory: string;
   focusNode?: (canvasPath: string, nodeId: string) => Promise<void>;
@@ -320,7 +376,8 @@ const router = useRouter();
 const activeTab = ref(props.standalone ? "script" : "overview");
 const assetKind = ref<AssetKind>("character");
 const captureReady = ref(false);
-const studioTitle = "短剧工作室";
+const studioKind = computed<"shortDrama" | "comic">(() => projectSettings.value?.studioKind === "comic" ? "comic" : "shortDrama");
+const studioTitle = computed(() => studioKind.value === "comic" ? "漫画工作室" : "短剧工作室");
 const shortDramaMode = computed(() => projectSettings.value?.shortDrama?.creationMode ?? "scriptCreation");
 const shortDramaModeLabel = computed(() => ({
   scriptCreation: "剧本创作",
@@ -328,9 +385,35 @@ const shortDramaModeLabel = computed(() => ({
   canvas: "短剧画布",
 })[shortDramaMode.value]);
 const storyboardGenerationModeLabel = computed(() => shortDramaMode.value === "scriptCreation" ? "标准生成（1 次 LLM）" : shortDramaModeLabel.value);
-const studioFallbackName = "AI 短剧制作引擎";
-const studioFallbackSummary = "从故事创意、角色场景、分镜到配音和成片的可追踪生产线。";
+const studioFallbackName = computed(() => studioKind.value === "comic" ? "AI 漫画制作引擎" : "AI 短剧制作引擎");
+const studioFallbackSummary = computed(() => studioKind.value === "comic"
+  ? "从故事创意、角色设定、画格分镜到动态漫画与成片的可追踪生产线。"
+  : "从故事创意、角色场景、分镜到配音和成片的可追踪生产线。");
+const stageGroups = [
+  { label: "项目", items: [{ label: "项目总览", value: "overview", index: "01" }] },
+  { label: "创作", items: [{ label: "漫画剧本", value: "script", index: "02" }, { label: "角色与场景", value: "assets", index: "03" }] },
+  { label: "制作", items: [{ label: "画格与分镜", value: "storyboard", index: "04" }, { label: "画布来源", value: "canvas", index: "05" }] },
+  { label: "后期", items: [{ label: "动态漫画", value: "timeline", index: "06" }] },
+  { label: "交付", items: [{ label: "成本台账", value: "cost", index: "07" }, { label: "提审包", value: "review", index: "08" }] },
+];
+const dreaminaStatus = ref<DreaminaStatus>();
+const dreaminaStatusLoading = ref(false);
 const directorCreating = ref(false);
+const dreaminaStatusLabel = computed(() => {
+  if (dreaminaStatusLoading.value) return "正在连接即梦";
+  if (dreaminaStatus.value?.available && dreaminaStatus.value.authenticated) return "即梦已连接";
+  if (dreaminaStatus.value?.available) return "即梦未授权";
+  return "即梦未连接";
+});
+const dreaminaAccountHint = computed(() => {
+  const account = dreaminaStatus.value?.account;
+  if (!account?.displayName) return dreaminaStatus.value?.errors?.[0] || "点击刷新检查 CLI 与账号";
+  return `${account.displayName}${account.isVip ? " · 会员" : ""}${account.availableCredits ? ` · ${account.availableCredits} 积分` : ""}`;
+});
+const dreaminaCanvasHint = computed(() => {
+  const canvas = dreaminaStatus.value?.currentCanvas?.currentCanvas?.canvas;
+  return canvas?.name ? `当前画布：${canvas.name}` : "尚未选择即梦画布";
+});
 const assetView = ref<"design" | "creation">("design");
 const storyboardModule = ref<"shot" | "creation">("shot");
 const globalStyleVisible = ref(false);
@@ -1568,6 +1651,21 @@ async function exportMovie() {
   finally { exporting.value = false; }
 }
 
+async function loadDreaminaStatus() {
+  dreaminaStatusLoading.value = true;
+  try {
+    dreaminaStatus.value = await http<DreaminaStatus>({ method: "GET", url: "/api/dreamina/status", timeout: 90_000 });
+  } catch (cause) {
+    dreaminaStatus.value = {
+      available: false,
+      authenticated: false,
+      errors: [cause instanceof Error ? cause.message : "即梦状态读取失败"],
+    };
+  } finally {
+    dreaminaStatusLoading.value = false;
+  }
+}
+
 async function openDirectorStage() {
   if (!props.createNode) {
     ElMessage.warning("请先打开画布");
@@ -1598,6 +1696,7 @@ onScopeDispose(() => {
 onMounted(() => {
   window.addEventListener("solodrama:canvas-mutated", scheduleCanvasProjectSync);
   void load();
+  void loadDreaminaStatus();
 });
 watch(() => props.directory, load);
 watch([() => props.initialSection, () => props.captureSelection], async ([section, selection]) => {

@@ -47,7 +47,7 @@ type AgentOptions = {
   streamingBehavior?: "steer" | "followUp";
   canvas?: CanvasContext;
   question?: QuestionContext;
-  studioKind?: "shortDrama";
+  studioKind?: "shortDrama" | "comic";
   studioScene?: string;
   signal?: AbortSignal;
   onCancel?: () => void;

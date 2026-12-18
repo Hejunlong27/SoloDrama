@@ -8,7 +8,7 @@ import { directory, isEnabled } from "@/utils/skills/files";
 import { isWithin, lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 
 export type StudioSkillAccessScope = {
-  studioKind?: "shortDrama";
+  studioKind?: "shortDrama" | "comic";
   studioScene?: string;
 };
 

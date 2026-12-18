@@ -18,7 +18,7 @@ async function readProductionMetadata(files: ReturnType<typeof useWorkspaceFiles
   return files.readJson<ProductionMetadata>(".solodrama/production.json");
 }
 
-async function ensureProjectMetadata(directory: string, name?: string) {
+async function ensureProjectMetadata(directory: string, name?: string, studioKind?: "shortDrama" | "comic") {
   const files = useWorkspaceFiles(directory);
   const root = await files.list().catch(() => ({ entries: [] as { name: string; type: "file" | "directory" }[] }));
   const hasSolodramaDirectory = root.entries.some(entry => entry.name === ".solodrama" && entry.type === "directory");
@@ -29,10 +29,11 @@ async function ensureProjectMetadata(directory: string, name?: string) {
   if (hasProjectFile) settings = await files.readJson<SoloDramaProjectSettings>(projectSettingsPath);
   if (!settings) {
     const projectName = name?.trim() || production?.name?.trim() || directory.split(/[\/]/).filter(Boolean).at(-1) || "SoloDrama";
+    const kind = studioKind ?? (production?.studioKind === "comic" ? "comic" : "shortDrama");
     const output = production?.output;
     const setup: ProjectSetupValue = {
       name: projectName,
-      studioKind: "shortDrama",
+      studioKind: kind,
       aspectRatio: output?.aspectRatio || "9:16",
       resolution: "1080P",
       width: Number(output?.width) || 1080,
@@ -41,11 +42,11 @@ async function ensureProjectMetadata(directory: string, name?: string) {
       stylePrompt: "",
       language: "zh-CN",
       directorSkill: "",
-      episodeCount: Array.isArray(production?.episodes) && production.episodes.length ? production.episodes.length : 1,
-      episodeSeconds: 90,
+      episodeCount: Array.isArray(production?.episodes) && production.episodes.length ? production.episodes.length : kind === "comic" ? 10 : 1,
+      episodeSeconds: kind === "comic" ? 0 : 90,
       fps: Number(output?.fps) || 30,
       tts: { voice: "default", speed: 1 },
-      shortDrama: { creationMode: "scriptCreation" as const },
+      ...(kind === "comic" ? { comic: { styleId: "", styleName: "", audience: "general" as const, genreIds: [], chapterCount: 10 } } : { shortDrama: { creationMode: "scriptCreation" as const } }),
     };
     settings = buildProjectSettings(setup);
     if (production?.id) settings.id = production.id;
@@ -59,7 +60,7 @@ async function ensureProjectMetadata(directory: string, name?: string) {
     settings = {
       ...settings,
       id: settings.id || production?.id || crypto.randomUUID(),
-      studioKind: "shortDrama",
+      studioKind: settings.studioKind ?? (production?.studioKind === "comic" ? "comic" : studioKind ?? "shortDrama"),
       updatedAt: new Date().toISOString(),
     };
     await files.writeJson(projectSettingsPath, settings);
@@ -73,14 +74,14 @@ export async function openStudioProject(projectId: string): Promise<Project> {
   const project = workspaceStore.projectList.find(item => item.id === projectId);
   if (!project) throw new Error("项目不存在、未注册，或当前工作区不可访问。");
   await workspaceStore.openProject(project.directory);
-  await ensureProjectMetadata(project.directory, project.name);
+  await ensureProjectMetadata(project.directory, project.name, project.studioKind);
   return project;
 }
 
 export async function enterStudioProject(directory: string, name?: string) {
   const workspaceStore = useWorkspaceStore();
   const opened = await workspaceStore.openProject(directory, directory, undefined, name);
-  await ensureProjectMetadata(opened.directory, opened.name);
+  await ensureProjectMetadata(opened.directory, opened.name, opened.studioKind);
   await workspaceStore.discoverProjects();
   return workspaceStore.projectList.find(item => item.directory === opened.directory) ?? opened;
 }

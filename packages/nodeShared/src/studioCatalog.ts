@@ -480,6 +480,343 @@ export const shortDramaStyles: StudioStyleOption[] = [
   }
 ];
 
+export const comicStudioStyleCategories = [
+  "日漫赛璐璐",
+  "美漫与复古印刷",
+  "绘本与卡通",
+  "厚涂与奇幻CG",
+  "国风与民俗",
+  "韩漫与唯美",
+  "梦核与实验风格",
+] as const;
+
+export const comicStudioStyles: StudioStyleOption[] = [
+  {
+    "id": "comic_style_01_01_npr_cel",
+    "title": "哑光三渲二风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_02_02_us_action_silhouette",
+    "title": "美式剪影插画风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_03_03_retro_crime_comic",
+    "title": "复古红绿漫画风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_04_04_eu_picturebook_silhouette",
+    "title": "欧美墨绿插画风格",
+    "category": "绘本与卡通",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_05_05_jojo_araki",
+    "title": "日式雕塑彩漫风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_06_06_eastern_dark_geo",
+    "title": "东方暗调插画风格",
+    "category": "厚涂与奇幻CG",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_07_07_junji_ito_bw",
+    "title": "密线黑白恐怖风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_08_08_retro_grotesque_comic",
+    "title": "复古怪诞连环画风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_09_09_cn_grotesque_gongbi",
+    "title": "国风怪诞工笔风格",
+    "category": "国风与民俗",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_10_10_yaoguai_ink",
+    "title": "国风水墨志怪风格",
+    "category": "国风与民俗",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_11_11_vagabond_inoue",
+    "title": "钢笔排线水墨风格",
+    "category": "国风与民俗",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_12_12_eu_modern_cartoon",
+    "title": "黄绿色调欧美卡通风格",
+    "category": "绘本与卡通",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_13_13_19days_oldxian",
+    "title": "暖橙国漫平涂风格",
+    "category": "国风与民俗",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_14_14_frieren_anime",
+    "title": "日式奇幻漫画风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_15_15_jjk_anime",
+    "title": "日式少年热血漫画风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_16_16_eva_90s_cel",
+    "title": "90年代日式硬边风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_17_17_2d_impasto_red_rim",
+    "title": "2D亮红描边厚涂风格",
+    "category": "厚涂与奇幻CG",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_18_18_2d_impasto_purple_gold",
+    "title": "洋红珠光厚涂风格",
+    "category": "厚涂与奇幻CG",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_19_19_retro_pixel_art",
+    "title": "街机像素卡通风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_20_20_aot_2d_cel",
+    "title": "日式硬派赛璐璐风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_21_21_kyoani_anime",
+    "title": "复古日式京都漫画风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_22_01_dorohedoro_3d_npr",
+    "title": "冷灰三渲二风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_23_02_3d_toon_npr_cel_v2",
+    "title": "清透三渲二风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_24_03_grim_adventures_flat",
+    "title": "粗线粉绿卡通风格",
+    "category": "绘本与卡通",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_25_04_real_monsters_ink",
+    "title": "锯齿墨线卡通风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_26_05_courage_billy_cel",
+    "title": "柔光怪趣剪影风格",
+    "category": "绘本与卡通",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_27_06_naruto_storm_npr_v2",
+    "title": "热血三渲二风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_28_07_bojack_flat",
+    "title": "美式幽默漫画风格",
+    "category": "绘本与卡通",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_29_08_dark_fantasy_impasto",
+    "title": "暗黑数字厚涂风格",
+    "category": "厚涂与奇幻CG",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_30_09_bojack_screenprint",
+    "title": "复古幽默漫画风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_31_10_french_bd_after_midnight",
+    "title": "法式几何平涂风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_32_11_handpainted_comic_cover",
+    "title": "硬朗手绘彩漫风格",
+    "category": "厚涂与奇幻CG",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_33_12_rough_impasto_cobalt",
+    "title": "钴蓝粗笔厚涂风格",
+    "category": "厚涂与奇幻CG",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_34_13_black_block_ink_impasto",
+    "title": "暗角重墨厚涂风格",
+    "category": "厚涂与奇幻CG",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_35_14_semireal_silk_hair_2d",
+    "title": "2D数字绘画风格",
+    "category": "韩漫与唯美",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_36_15_silhouette_mist_cover",
+    "title": "蓝调平面剪影风格",
+    "category": "梦核与实验风格",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_37_16_cardcaptor_watercolor",
+    "title": "淡彩少女漫画风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_38_17_soft_tint_cool_lavender",
+    "title": "冷色柔染漫画风格",
+    "category": "韩漫与唯美",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_39_18_glossy_gradient_comic",
+    "title": "油亮黑发漫画风格",
+    "category": "韩漫与唯美",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_40_19_indigo_glow_soft_comic",
+    "title": "靛蓝泛光漫画风格",
+    "category": "韩漫与唯美",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_41_20_cyan_magenta_silky_comic",
+    "title": "青蓝玫红漫绘风格",
+    "category": "韩漫与唯美",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_42_21_1980s_dreamcore_cel_v2",
+    "title": "80年代中式梦核风格",
+    "category": "梦核与实验风格",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_43_01_kr_comic_cover",
+    "title": "冷色调韩系厚涂风格",
+    "category": "韩漫与唯美",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_44_02_2d_flat_cartoon",
+    "title": "大头圆线卡通风格",
+    "category": "绘本与卡通",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_45_03_ink_flat_halftone",
+    "title": "粗网墨线漫画风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_46_04_sulfur_yellow_neg",
+    "title": "黄调双色套印风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_47_05_crimson_black_woodcut",
+    "title": "红黑双色版画风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_48_06_gta6_poster",
+    "title": "热带色系复古风格",
+    "category": "美漫与复古印刷",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_49_07_memory_bureau_cel",
+    "title": "日式几何化平涂风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  },
+  {
+    "id": "comic_style_50_08_memory_bureau_cel_v2",
+    "title": "暖赭色系赛璐璐风格",
+    "category": "日漫赛璐璐",
+    "modelKey": "AnyDream_2.0"
+  }
+];
+
+export const comicStudioGenres = [
+  { id: "urban", label: "都市" },
+  { id: "military", label: "军事" },
+  { id: "scifi", label: "科幻" },
+  { id: "history", label: "历史" },
+  { id: "fantasy", label: "奇幻" },
+  { id: "wuxia", label: "武侠" },
+  { id: "xianxia", label: "仙侠" },
+  { id: "reality", label: "现实" },
+  { id: "xuanhuan", label: "玄幻" },
+  { id: "game", label: "游戏" },
+  { id: "pureRomance", label: "纯爱" },
+  { id: "romance", label: "言情" },
+  { id: "suspense", label: "悬疑推理" },
+  { id: "supernatural", label: "灵异民俗" },
+  { id: "infinite", label: "诸天无限" },
+] as const;
+
+export const comicAudienceOptions = [
+  { id: "male", label: "男频" },
+  { id: "female", label: "女频" },
+  { id: "general", label: "通用" },
+] as const;
+
 export const shortDramaTopicCategories: StudioTopicCategory[] = [
   {
     id: "popularTrope",
@@ -648,3 +985,18 @@ export const shortDramaAudienceOptions = [
   { id: "female", label: "女频" },
   { id: "general", label: "全年龄" },
 ];
+
+export const comicStudioCreationModes = [
+  { id: "comicWriter", label: "漫剧编剧台" },
+  { id: "uploadScript", label: "上传剧本" },
+] as const;
+
+export const comicStudioDetailSections = [
+  "章节",
+  "目标受众",
+  "故事类型",
+  "核心梗",
+  "故事概览",
+  "七段式故事大纲",
+  "引用剧本改编",
+] as const;

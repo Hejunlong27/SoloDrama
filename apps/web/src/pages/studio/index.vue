@@ -6,15 +6,17 @@
       <nav class="studioNav" aria-label="项目分类">
         <button class="navItem" :class="{ active: projectFilter === 'all' }" type="button" aria-label="全部项目" title="全部项目" :aria-current="projectFilter === 'all' ? 'page' : undefined" @click="projectFilter = 'all'"><icon-layout-grid :size="18" /><span>全部项目</span><b>{{ projectList.length }}</b></button>
         <button class="navItem" :class="{ active: projectFilter === 'shortDrama' }" type="button" aria-label="短剧创作" title="短剧创作" :aria-current="projectFilter === 'shortDrama' ? 'page' : undefined" @click="projectFilter = 'shortDrama'"><icon-movie :size="18" /><span>短剧创作</span><b>{{ shortDramaCount }}</b></button>
+        <button class="navItem" :class="{ active: projectFilter === 'comic' }" type="button" aria-label="漫画工作室" title="漫画工作室" :aria-current="projectFilter === 'comic' ? 'page' : undefined" @click="projectFilter = 'comic'"><icon-book-2 :size="18" /><span>漫画工作室</span><b>{{ comicCount }}</b></button>
       </nav>
       <div class="sidebarSection"><span>创作资产</span><button type="button" aria-label="导入旧项目" title="导入旧项目" @click="soloDramaImportVisible = true"><icon-database-import :size="17" /><span>导入旧项目</span></button><button type="button" aria-label="设置" title="设置" @click="settingsVisible = true"><icon-settings :size="17" /><span>设置</span></button></div>
       <div class="sidebarFooter"><span class="statusDot" /><span>本地工作区</span></div>
     </aside>
     <main class="studioMain">
-      <header class="studioTopbar"><div><span class="eyebrow">SOLO STUDIO</span><h1>我的创作</h1></div><div class="topbarActions"><el-button :icon="IconRefresh" :loading="loadingProjects" @click="loadProjects">刷新</el-button><el-button :icon="IconMovie" type="primary" @click="startCreate()">新建短剧</el-button></div></header>
+      <header class="studioTopbar"><div><span class="eyebrow">SOLO STUDIO</span><h1>我的创作</h1></div><div class="topbarActions"><el-button :icon="IconRefresh" :loading="loadingProjects" @click="loadProjects">刷新</el-button><el-button :icon="activeModule === 'comic' ? IconBook2 : IconMovie" type="primary" @click="startCreate(activeKind)">新建{{ activeModule === 'comic' ? '漫画' : '短剧' }}</el-button></div></header>
       <section class="heroSection homeHero">
-        <div class="heroHeading"><h2>和短剧 Agent 聊聊创作想法</h2><p>从剧本、角色、分镜到成片，在同一套项目资产里持续推进。</p></div>
-        <div class="homeModeBar" role="tablist" aria-label="短剧创作模式">
+        <div class="heroHeading"><h2>{{ heroTitle }}</h2><p>{{ activeModule === "comic" ? "从 漫剧编剧台、角色资产到章节画格，在一个项目里完成漫画创作。" : "从剧本、角色、分镜到成片，在同一套项目资产里持续推进。" }}</p></div>
+        <div class="homeStudioSwitch" role="tablist" aria-label="创作模块"><button type="button" :class="{ active: activeModule === 'shortDrama' }" @click="composerModule = 'shortDrama'; projectFilter = 'shortDrama'"><icon-movie :size="15" />短剧创作</button><button type="button" :class="{ active: activeModule === 'comic' }" @click="composerModule = 'comic'; projectFilter = 'comic'"><icon-book-2 :size="15" />漫画工作室</button></div>
+        <div class="homeModeBar" role="tablist" :aria-label="activeModule === 'comic' ? '漫画创作模式' : '短剧创作模式'">
           <button v-for="mode in homeModes" :key="mode.id" type="button" role="tab" :aria-selected="homeMode === mode.id" :class="{ active: homeMode === mode.id }" @click="selectHomeMode(mode.id)">
             <component :is="mode.icon" :size="16" />
             <span>{{ mode.label }}</span>
@@ -22,11 +24,15 @@
           </button>
         </div>
         <div class="homeComposer">
-          <div class="homeDropZone scriptDropZone" :class="{ hasCreationFile: !!creationFile }" @dragenter.prevent @dragover.prevent @drop.prevent="dropCreationFile">
-            <button type="button" class="dropZoneIntro uploadIntro" @click="creationInput?.click()">
+          <div class="homeDropZone" :class="{ scriptDropZone: activeModule === 'shortDrama', comicDropZone: activeModule === 'comic', hasCreationFile: !!creationFile }" @dragenter.prevent @dragover.prevent @drop.prevent="dropCreationFile">
+            <button v-if="activeModule === 'shortDrama'" type="button" class="dropZoneIntro uploadIntro" @click="creationInput?.click()">
               <div class="dropIllustration"><icon-upload :size="20" /><span>+</span></div>
               <div><strong>上传剧本、小说或素材</strong><small>支持直接拖入文件；也可以在下方输入灵感或粘贴全文。</small></div>
             </button>
+            <div v-else class="dropZoneIntro">
+              <div class="dropIllustration"><icon-sparkles :size="22" /><span>+</span></div>
+              <div><strong>用一句话开启漫画故事</strong><small>描述故事灵感、题材或粘贴剧本，漫剧编剧台 会继续建立章节与画格。</small></div>
+            </div>
             <div v-if="creationFile" class="creationFile"><icon-paperclip :size="16" /><span>{{ creationFile.name }}</span><button type="button" aria-label="移除已上传文件" @click.stop="removeCreationFile">移除<icon-x :size="13" /></button></div>
             <textarea v-model="creationBrief" :placeholder="composerPlaceholder" aria-label="灵感、剧本或小说文本" @keydown.ctrl.enter.prevent="submitHomeCreate" @keydown.meta.enter.prevent="submitHomeCreate" />
             <div class="dropZoneFooter">
@@ -38,27 +44,35 @@
           <div v-if="homeDraftContext" class="homeDraftSummary"><icon-adjustments :size="13" /><span>{{ homeDraftContext }}</span></div>
           <div class="homeComposerFooter">
             <div class="homeComposerTools">
-              <button type="button" @click="creationInput?.click()"><icon-paperclip :size="15" />素材</button>
-              <button type="button" @click="openHomeTool('skills')"><icon-wand :size="15" />技能</button>
-              <button type="button" @click="openHomeTool('style')"><icon-photo :size="15" />风格</button>
-              <button type="button" @click="openHomeTool('genre')"><icon-book-2 :size="15" />题材</button>
-              <button type="button" @click="openHomeTool('topics')"><icon-layout-grid :size="15" />选题库</button>
-              <button type="button" @click="openHomeTool('ratio')"><icon-arrows-maximize :size="15" />画面比例</button>
+              <template v-if="activeModule === 'comic'">
+                <button type="button" @click="openHomeTool('style')"><icon-photo :size="15" />风格</button>
+                <button type="button" @click="openHomeTool('genre')"><icon-book-2 :size="15" />题材</button>
+                <button type="button" @click="openHomeTool('audience')"><icon-user :size="15" />受众</button>
+                <button type="button" @click="openHomeTool('ratio')"><icon-arrows-maximize :size="15" />画面比例</button>
+              </template>
+              <template v-else>
+                <button type="button" @click="creationInput?.click()"><icon-paperclip :size="15" />素材</button>
+                <button type="button" @click="openHomeTool('skills')"><icon-wand :size="15" />技能</button>
+                <button type="button" @click="openHomeTool('style')"><icon-photo :size="15" />风格</button>
+                <button type="button" @click="openHomeTool('genre')"><icon-book-2 :size="15" />题材</button>
+                <button type="button" @click="openHomeTool('topics')"><icon-layout-grid :size="15" />选题库</button>
+                <button type="button" @click="openHomeTool('ratio')"><icon-arrows-maximize :size="15" />画面比例</button>
+              </template>
             </div>
-            <div class="homeComposerRight"><button class="homeLocationButton" type="button" :title="selectedProjectDirectory || '选择新项目在本机的保存位置'" @click="chooseSaveLocation"><icon-folder-open :size="15" /><span>{{ selectedDirectoryName ? "保存到 · " + selectedDirectoryName : "保存位置" }}</span></button><button class="homeSendButton" type="button" :disabled="opening" aria-label="开始短剧创作" @click="submitHomeCreate"><icon-arrow-up-right :size="18" /></button></div>
+            <div class="homeComposerRight"><button class="homeLocationButton" type="button" :title="selectedProjectDirectory || '选择新项目在本机的保存位置'" @click="chooseSaveLocation"><icon-folder-open :size="15" /><span>{{ selectedDirectoryName ? "保存到 · " + selectedDirectoryName : "保存位置" }}</span></button><button class="homeSendButton" type="button" :disabled="opening" :aria-label="activeModule === 'comic' ? '开始漫画创作' : '开始短剧创作'" @click="submitHomeCreate"><icon-arrow-up-right :size="18" /></button></div>
           </div>
         </div>
         <div class="homeSecondaryActions"><button type="button" @click="soloDramaImportVisible = true"><icon-folder-open :size="15" />打开已有目录</button><span>新项目会自动创建项目配置和首张画布。</span></div>
       </section>
       <section class="projectSection">
-        <header class="sectionHeader"><div><h2>{{ filterLabel }}</h2><p>{{ projectFilter === 'all' ? '最近创建或打开的项目。' : '仅显示短剧创作项目。' }}</p></div><div class="filterPills"><button type="button" :class="{ active: projectFilter === 'all' }" @click="projectFilter = 'all'">全部</button><button type="button" :class="{ active: projectFilter === 'shortDrama' }" @click="projectFilter = 'shortDrama'">短剧创作</button></div></header>
+        <header class="sectionHeader"><div><h2>{{ filterLabel }}</h2><p>{{ projectFilter === 'all' ? '最近创建或打开的项目。' : projectFilter === 'comic' ? '仅显示漫画工作室项目。' : '仅显示短剧创作项目。' }}</p></div><div class="filterPills"><button type="button" :class="{ active: projectFilter === 'all' }" @click="projectFilter = 'all'">全部</button><button type="button" :class="{ active: projectFilter === 'shortDrama' }" @click="projectFilter = 'shortDrama'">短剧创作</button><button type="button" :class="{ active: projectFilter === 'comic' }" @click="projectFilter = 'comic'">漫画</button></div></header>
         <div v-if="loadingProjects && !projectList.length" class="emptyState" v-loading="true">正在读取项目</div>
-        <div v-else-if="projects.length" class="projectGrid"><article v-for="project in projects" :key="project.id || project.directory" class="projectCard" :class="{ disabled: opening }" role="button" tabindex="0" :title="project.directory" :aria-label="'打开项目 ' + project.name" @click="!opening && openProject(project)" @keydown.enter.prevent="!opening && openProject(project)"><projectCover :directory="project.directory" /><span class="projectInfo"><span class="projectKind">短剧创作</span><strong>{{ project.name }}</strong><small>最近打开 {{ new Date(project.lastOpenedAt).toLocaleString('zh-CN', { hour12: false }) }}</small></span><button class="projectRename" type="button" :disabled="opening" @click.stop="renameProject(project)">重命名</button></article></div>
-        <div v-else class="emptyState"><icon-folder-plus :size="34" /><strong>还没有项目</strong><p>选择目录创建短剧项目，已有目录也可以直接打开。</p><el-button type="primary" @click="startCreate()">选择项目目录</el-button></div>
+        <div v-else-if="projects.length" class="projectGrid"><article v-for="project in projects" :key="project.id || project.directory" class="projectCard" :class="{ disabled: opening }" role="button" tabindex="0" :title="project.directory" :aria-label="'打开项目 ' + project.name" @click="!opening && openProject(project)" @keydown.enter.prevent="!opening && openProject(project)"><projectCover :directory="project.directory" /><span class="projectInfo"><span class="projectKind">{{ project.studioModule === 'comic' ? '漫画工作室' : '短剧创作' }}</span><strong>{{ project.name }}</strong><small>最近打开 {{ new Date(project.lastOpenedAt).toLocaleString('zh-CN', { hour12: false }) }}</small></span><button class="projectRename" type="button" :disabled="opening" @click.stop="renameProject(project)">重命名</button></article></div>
+        <div v-else class="emptyState"><icon-folder-plus :size="34" /><strong>还没有项目</strong><p>选择目录创建{{ activeModule === 'comic' ? '漫画' : '短剧' }}项目，已有目录也可以直接打开。</p><el-button type="primary" @click="startCreate(activeKind)">选择项目目录</el-button></div>
       </section>
     </main>
     <workspacePicker ref="picker" v-model="selectedProjectDirectory" hideTrigger :preferBrowser="!actualPlatform.isLocalDesktop" />
-    <projectSetupDialog v-model="setupVisible" :directory="pendingCreate?.directory ?? ''" :suggestedName="pendingCreate?.suggestedName" :initialCreationMode="pendingCreate?.creationMode" :initialDraft="pendingCreate?.draft" @confirm="confirmCreate" />
+    <projectSetupDialog v-model="setupVisible" :directory="pendingCreate?.directory ?? ''" :suggestedName="pendingCreate?.suggestedName" :initialStudioKind="pendingCreate?.studioKind" :initialCreationMode="pendingCreate?.creationMode" :initialDraft="pendingCreate?.draft" @confirm="confirmCreate" />
     <el-dialog v-model="toolDialogVisible" :title="homeToolTitle" width="min(880px, 94vw)" class="creatorToolDialog" modalClass="creatorToolOverlay" alignCenter appendToBody destroyOnClose>
       <div class="creatorToolContent">
         <p class="creatorToolIntro">{{ homeToolDescription }}</p>
@@ -126,7 +140,7 @@ import solodramaImportDialog from "@/pages/home/solodramaImportDialog.vue";
 import settings from "@/components/settings/index.vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { actualPlatform } from "@/lib/platform";
-import { shortDramaAudienceOptions, shortDramaTopicCategories, studioTopicFramework } from "@solodrama/node-shared/studioCatalog";
+import { comicAudienceOptions, comicStudioGenres, shortDramaAudienceOptions, shortDramaTopicCategories, studioTopicFramework, type StudioKind } from "@solodrama/node-shared/studioCatalog";
 import { stylePreviewImages, stylePreviewStyle } from "@/lib/stylePreviews";
 
 const route = useRoute();
@@ -138,8 +152,9 @@ const settingsVisible = ref(false);
 const soloDramaImportVisible = ref(false);
 const opening = ref(false);
 const loadingProjects = ref(false);
-const projectFilter = ref<"all" | "shortDrama">("all");
-const homeMode = ref<"scriptCreation" | "novel">("scriptCreation");
+const projectFilter = ref<"all" | "shortDrama" | "comic">("all");
+const composerModule = ref<"shortDrama" | "comic">("shortDrama");
+const homeMode = ref("scriptCreation");
 const creationBrief = ref("");
 const creationFile = ref<File>();
 const importedCreationText = ref("");
@@ -150,20 +165,30 @@ type HomeDraft = { skillId: string; styleKey: string; genre: string; topic: stri
 const activeHomeTool = ref<HomeCreatorTool>();
 const homeDraft = reactive<HomeDraft>({ skillId: "", styleKey: "", genre: "", topic: "", topicPrompt: "", audience: "", aspectRatio: "9:16", preference: "" });
 const toolDialogVisible = computed({ get: () => !!activeHomeTool.value, set: (value: boolean) => { if (!value) activeHomeTool.value = undefined; } });
-const pendingCreate = ref<{ directory: string; suggestedName: string; creationMode: string; creationBrief: string; draftContext: string; draft: HomeDraft }>();
+const pendingCreate = ref<{ directory: string; suggestedName: string; studioKind: StudioKind; creationMode: string; creationBrief: string; draftContext: string; draft: HomeDraft }>();
 const projectList = computed(() => workspaceStore.projectList);
-const shortDramaCount = computed(() => projectList.value.length);
-const projects = computed(() => [...projectList.value].filter(project => projectFilter.value === "all" || project.studioModule === "shortDrama").sort((left, right) => right.lastOpenedAt - left.lastOpenedAt));
-const filterLabel = computed(() => projectFilter.value === "shortDrama" ? "我的短剧" : "最近项目");
-const homeModes = [
+const activeModule = computed(() => projectFilter.value === "all" ? composerModule.value : projectFilter.value);
+const activeKind = computed<StudioKind>(() => activeModule.value === "comic" ? "comic" : "shortDrama");
+const projectModule = (project: Project) => project.studioModule ?? (project.studioKind === "comic" ? "comic" : "shortDrama");
+const shortDramaCount = computed(() => projectList.value.filter(project => projectModule(project) === "shortDrama").length);
+const comicCount = computed(() => projectList.value.filter(project => projectModule(project) === "comic").length);
+const projects = computed(() => [...projectList.value].filter(project => projectFilter.value === "all" || projectModule(project) === projectFilter.value).sort((left, right) => right.lastOpenedAt - left.lastOpenedAt));
+const filterLabel = computed(() => projectFilter.value === "comic" ? "我的漫画" : projectFilter.value === "shortDrama" ? "我的短剧" : "最近项目");
+const heroTitle = computed(() => activeModule.value === "comic" ? "和漫画 Agent 聊聊创作想法" : "和短剧 Agent 聊聊创作想法");
+const homeModes = computed(() => activeModule.value === "comic" ? [
+  { id: "comicScript" as const, label: "漫剧编剧台", icon: IconSparkles, isNew: false },
+  { id: "comicStoryboard" as const, label: "章页画格", icon: IconArrowsMaximize, isNew: true },
+  { id: "comicAssets" as const, label: "角色与场景", icon: IconBook2, isNew: false },
+  { id: "comicTimeline" as const, label: "动态漫画", icon: IconMovie, isNew: true },
+] : [
   { id: "scriptCreation" as const, label: "剧本创作", icon: IconSparkles, isNew: true },
   { id: "novel" as const, label: "小说改编", icon: IconFileText, isNew: false },
-];
-const homeSkillScene = computed<StudioSkillScene>(() => "script");
-const homeSkills = computed(() => studioSkillsFor("shortDrama", homeSkillScene.value));
+]);
+const homeSkillScene = computed<StudioSkillScene>(() => activeModule.value === "comic" ? "comic" : "script");
+const homeSkills = computed(() => studioSkillsFor(activeKind.value, homeSkillScene.value));
 const selectedHomeSkill = computed(() => homeSkills.value.find(skill => skill.id === homeDraft.skillId));
 const selectedHomeStyle = computed(() => styleByKey.get(homeDraft.styleKey));
-const selectedDirectoryName = computed(() => selectedProjectDirectory.value.split(/[\/]/).filter(Boolean).at(-1) || "");
+const selectedDirectoryName = computed(() => selectedProjectDirectory.value.split(/[\\/]/).filter(Boolean).at(-1) || "");
 const homeToolTitle = computed(() => ({
   skills: "选择创作技能",
   style: "选择画风",
@@ -174,7 +199,7 @@ const homeToolTitle = computed(() => ({
   preference: "选择创作偏好",
 } as Record<HomeCreatorTool, string>)[activeHomeTool.value ?? "skills"]);
 const homeToolDescription = computed(() => ({
-  skills: "选择本次短剧创作使用的制作技能；当前只保留长篇短剧制作技能。",
+  skills: activeModule.value === "comic" ? "选择本次漫画创作使用的技能。" : "选择本次短剧创作使用的制作技能；当前只保留长篇短剧制作技能。",
   style: "项目创建后会继承这里的统一画风，后续图片、视频和分镜仍可在节点中单独覆盖。",
   genre: "题材会写入项目配置，并作为剧本、角色和分镜创作的默认方向。",
   topics: "从选题库选择本次创作的切入口，也可以留空后直接输入自己的想法。",
@@ -193,10 +218,14 @@ const homeToolSelectionSummary = computed(() => {
   if (activeHomeTool.value === "ratio") return "当前比例：" + homeDraft.aspectRatio;
   return "";
 });
-const homeGenreGroups = computed(() => [{ label: "短剧题材", items: (shortDramaTopicCategories.find(group => group.id === "storyBackground")?.items ?? []).map(item => ({ id: item, label: item })) }]);
-const homeAudienceOptions = computed(() => shortDramaAudienceOptions);
+const homeGenreGroups = computed(() => activeModule.value === "comic"
+  ? [{ label: "漫画题材", items: comicStudioGenres.map(item => ({ id: item.id, label: item.label })) }]
+  : [{ label: "短剧题材", items: (shortDramaTopicCategories.find(group => group.id === "storyBackground")?.items ?? []).map(item => ({ id: item, label: item })) }]);
+const homeAudienceOptions = computed(() => activeModule.value === "comic" ? comicAudienceOptions : shortDramaAudienceOptions);
 const homePreferenceOptions = ["剧情紧凑", "强反转", "开头强 Hook", "主角成长", "情感张力", "高质感画面"];
-const homeTopicGroups = computed(() => shortDramaTopicCategories.map(group => ({ label: group.label, items: group.items.map(item => ({ id: item, label: item })) })));
+const homeTopicGroups = computed(() => activeModule.value === "comic"
+  ? [{ label: "漫画选题", items: comicStudioGenres.map(item => ({ id: item.id, label: item.label })) }]
+  : shortDramaTopicCategories.map(group => ({ label: group.label, items: group.items.map(item => ({ id: item, label: item })) })));
 const homeStylePreviewImages = stylePreviewImages;
 const homeDraftContext = computed(() => [
   selectedHomeSkill.value ? "技能：" + selectedHomeSkill.value.displayName : "",
@@ -207,15 +236,26 @@ const homeDraftContext = computed(() => [
   homeDraft.preference ? "偏好：" + homeDraft.preference : "",
   homeDraft.aspectRatio ? "画面比例：" + homeDraft.aspectRatio : "",
 ].filter(Boolean).join("；"));
-const submissionMode = computed(() => homeMode.value === "novel" ? "scriptCreation" : homeMode.value);
+const submissionMode = computed(() => activeModule.value === "comic" ? homeMode.value : homeMode.value === "novel" ? "scriptCreation" : homeMode.value);
 const composerPlaceholder = computed(() => {
+  if (activeModule.value === "comic") return "例如：帮我创作一部都市悬疑漫画，女主能听见案发现场的最后十秒声音，共 12 章，冷峻韩漫风。";
   if (homeMode.value === "novel") return "粘贴小说原文或输入故事梗概，Agent 会完成原文分析、分集、剧本、资产和分镜。";
   return "直接输入一句灵感、故事梗概，或粘贴完整剧本、小说文本……";
 });
 watch(homeSkillScene, () => {
   if (homeDraft.skillId && !homeSkills.value.some(skill => skill.id === homeDraft.skillId)) homeDraft.skillId = "";
 });
-function selectHomeMode(mode: "scriptCreation" | "novel") {
+watch(activeModule, module => {
+  activeHomeTool.value = undefined;
+  if (!homeModes.value.some(mode => mode.id === homeMode.value)) homeMode.value = module === "comic" ? "comicScript" : "scriptCreation";
+  homeDraft.skillId = "";
+  homeDraft.genre = "";
+  homeDraft.topic = "";
+  homeDraft.audience = module === "comic" ? "male" : "";
+  homeDraft.topicPrompt = "";
+});
+watch(projectFilter, value => { if (value !== "all") composerModule.value = value; });
+function selectHomeMode(mode: string) {
   homeMode.value = mode;
   activeHomeTool.value = undefined;
 }
@@ -239,9 +279,9 @@ function clearHomeToolSelection() {
   else if (activeHomeTool.value === "style") homeDraft.styleKey = "";
   else if (activeHomeTool.value === "genre") homeDraft.genre = "";
   else if (activeHomeTool.value === "topics") homeDraft.topic = "";
-  else if (activeHomeTool.value === "audience") homeDraft.audience = "";
+  else if (activeHomeTool.value === "audience") homeDraft.audience = activeModule.value === "comic" ? "male" : "";
   else if (activeHomeTool.value === "preference") homeDraft.preference = "";
-  else if (activeHomeTool.value === "ratio") homeDraft.aspectRatio = "9:16";
+  else if (activeHomeTool.value === "ratio") homeDraft.aspectRatio = activeModule.value === "comic" ? "4:3" : "9:16";
 }
 function homeRatioStyle(value: string) {
   const [width = 1, height = 1] = value.split(":").map(Number);
@@ -266,7 +306,7 @@ function selectCreationFile(event: Event) {
   if (!file) return;
   creationFile.value = file;
   importedCreationText.value = "";
-  if (/.(?:txt|md)$/i.test(file.name)) void file.text().then(text => {
+  if (/\.(?:txt|md)$/i.test(file.name)) void file.text().then(text => {
     if (creationFile.value !== file) return;
     importedCreationText.value = text.slice(0, 100000);
     if (!creationBrief.value.trim()) creationBrief.value = importedCreationText.value;
@@ -278,7 +318,7 @@ function dropCreationFile(event: DragEvent) {
   if (!file) return;
   creationFile.value = file;
   importedCreationText.value = "";
-  if (/.(?:txt|md)$/i.test(file.name)) void file.text().then(text => {
+  if (/\.(?:txt|md)$/i.test(file.name)) void file.text().then(text => {
     if (creationFile.value !== file) return;
     importedCreationText.value = text.slice(0, 100000);
     if (!creationBrief.value.trim()) creationBrief.value = importedCreationText.value;
@@ -296,7 +336,7 @@ async function pasteCreationText() {
   } catch { ElMessage.warning("无法读取剪贴板，请直接粘贴到输入区"); }
 }
 function submitHomeCreate() {
-  void startCreate(submissionMode.value, creationBrief.value);
+  void startCreate(activeKind.value, submissionMode.value, creationBrief.value);
 }
 async function loadProjects() {
   loadingProjects.value = true;
@@ -304,11 +344,11 @@ async function loadProjects() {
   catch (error) { ElMessage.error(error instanceof Error ? error.message : "读取项目失败"); }
   finally { loadingProjects.value = false; }
 }
-async function enterStudio(project: Project, targetSection = "script") {
+async function enterStudio(project: Project, targetSection = project.studioKind === "comic" ? "assets" : "script") {
   if (project.id) { await router.push("/studio/project/" + project.id + "/" + targetSection); return; }
   await router.push("/legacy/workspace");
 }
-async function startCreate(creationMode = "scriptCreation", brief = "", directory = selectedProjectDirectory.value) {
+async function startCreate(kind: StudioKind = "shortDrama", creationMode = kind === "comic" ? "comicScript" : "scriptCreation", brief = "", directory = selectedProjectDirectory.value) {
   const path = directory || await picker.value?.chooseDirectory();
   if (!path) return;
   try {
@@ -317,7 +357,8 @@ async function startCreate(creationMode = "scriptCreation", brief = "", director
     if (!empty) { await enterStudio(await enterStudioProject(normalizedDirectory)); return; }
     pendingCreate.value = {
       directory: normalizedDirectory,
-      suggestedName: normalizedDirectory.split(/[\/]/).filter(Boolean).at(-1) || "SoloDrama",
+      suggestedName: normalizedDirectory.split(/[\\/]/).filter(Boolean).at(-1) || "SoloDrama",
+      studioKind: kind,
       creationMode,
       creationBrief: brief,
       draftContext: homeDraftContext.value,
@@ -336,17 +377,19 @@ async function confirmCreate(value: ProjectSetupValue) {
     const files = useWorkspaceFiles(pending.directory);
     const attachments: AgentAttachment[] = [];
     if (creationFile.value) {
-      const extension = creationFile.value.name.match(/.[a-zA-Z0-9]{1,10}$/)?.[0].toLowerCase() || "";
-      const fileName = creationFile.value.name.replace(/.[^.]*$/, "").replace(/[^w一-龥-]+/g, "_").slice(0, 60) || "剧本原稿";
+      const extension = creationFile.value.name.match(/\.[a-zA-Z0-9]{1,10}$/)?.[0].toLowerCase() || "";
+      const fileName = creationFile.value.name.replace(/\.[^.]*$/, "").replace(/[^\w\u4e00-\u9fa5-]+/g, "_").slice(0, 60) || "\u5267\u672C\u539F\u7A3F";
       const path = "assets/" + fileName + "-" + Date.now() + extension;
       await files.write(path, creationFile.value, true);
       attachments.push({ name: creationFile.value.name, path, mimeType: creationFile.value.type || "application/octet-stream" });
     }
     const brief = pending.creationBrief.trim();
-    const scene = pending.creationMode === "canvas" ? "assets" : "script";
-    const sceneContext = pending.creationMode === "canvas"
-      ? "当前项目是短剧工作室的画布场景。请围绕剧本节点、角色、场景、分镜和画布组织继续执行。"
-      : "当前项目是短剧工作室。请使用剧本、分集、场次、镜头、分镜和 Take 的短剧工作流。";
+    const scene = pending.studioKind === "comic" ? "comic" : pending.creationMode === "canvas" ? "assets" : "script";
+    const sceneContext = pending.studioKind === "comic"
+      ? "当前项目是漫画工作室。请只使用 漫剧编剧台、章节、页面、画格、对白、旁白、拟声词和动态漫画流程，不要引导用户去创作短剧剧本。"
+      : pending.creationMode === "canvas"
+        ? "当前项目是短剧工作室的画布场景。请围绕剧本节点、角色、场景、分镜和画布组织继续执行。"
+        : "当前项目是短剧工作室。请使用剧本、分集、场次、镜头、分镜和 Take 的短剧工作流。";
     const request = [
       sceneContext,
       brief ? "用户创作想法：" + brief : "",
@@ -367,7 +410,7 @@ async function confirmCreate(value: ProjectSetupValue) {
     creationBrief.value = "";
     creationFile.value = undefined;
     selectedProjectDirectory.value = "";
-    await enterStudio(opened, scene);
+    await enterStudio(opened, pending.studioKind === "comic" || pending.creationMode !== "canvas" ? "script" : "assets");
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "创建项目失败"); }
   finally { opening.value = false; }
 }
@@ -403,7 +446,8 @@ async function finishImport(result: { directory: string; name: string }) {
 }
 onMounted(async () => {
   await loadProjects();
-  if (route.params.kind === "shortDrama") await startCreate("scriptCreation");
+  const kind = route.params.kind;
+  if (kind === "shortDrama" || kind === "comic") await startCreate(kind);
 });
 </script>
 
@@ -446,9 +490,6 @@ onMounted(async () => {
 .homeModeBar button.active { color: #111318; background: #fff; box-shadow: 0 3px 12px rgb(20 28 42 / 8%), inset 0 0 0 1px #e3e7ed; }
 .homeModeBar button b { padding: 2px 4px; border-radius: 4px; color: #4e8fdc; background: #e9f3ff; font-size: 8px; font-weight: 650; }
 .homeComposer { margin: 22px auto 0; overflow: hidden; border: 1px solid #e8ebf0; border-radius: 22px; background: #fff; box-shadow: 0 16px 42px rgb(39 52 78 / 7%); }
-.ecommerceEntryCards { display: flex; gap: 10px; padding: 18px 18px 4px; }
-.ecommerceEntryCards button { position: relative; display: grid; width: 92px; height: 82px; place-items: center; border: 1px solid #edf0f4; border-radius: 12px; color: #2f3238; background: #f7f8fa; cursor: pointer; }
-.ecommerceEntryCards button:hover { border-color: #cdd9e8; background: #f2f6fb; }
 .entryBadge { position: absolute; top: 8px; left: 8px; padding: 3px 6px; border-radius: 5px; color: #fff; background: #25262b; font-size: 9px; }
 .homeDropZone { display: flex; min-height: 230px; flex-direction: column; gap: 12px; margin: 16px; padding: 20px 22px 16px; border: 1px dashed #dfe3e9; border-radius: 16px; background: #fcfcfd; transition: border-color .16s, background .16s; }
 .homeDropZone:focus-within { border-color: #b9cde1; background: #fff; }
@@ -476,7 +517,6 @@ onMounted(async () => {
 .homeDropZone.scriptDropZone textarea { grid-column: 2; grid-row: 2; min-height: 122px; padding-top: 2px; }
 .homeDropZone.scriptDropZone:not(.hasCreationFile) textarea { grid-row: 1 / 3; }
 .homeDropZone.scriptDropZone .dropZoneFooter { grid-column: 2; grid-row: 3; }
-.homeDropZone.ecommerceDropZone { border-color: #dbe4ee; background: linear-gradient(135deg, #fbfcfe, #f7fafc); }
 .homeDropZone.comicDropZone { border-color: #e2e5ee; background: linear-gradient(135deg, #fcfcfe, #f8f8fb); }.creatorOptionsPanel { display: grid; max-height: 330px; gap: 12px; overflow: auto; margin: 0 16px 14px; padding: 14px; border: 1px solid #e6e9ef; border-radius: 12px; background: #f8f9fb; }.creatorOptionsPanel > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.creatorOptionsPanel > header strong { color: #343840; font-size: 12px; }.creatorOptionsPanel > header button { display: grid; width: 24px; height: 24px; place-items: center; border: 0; border-radius: 6px; color: #7e838c; background: transparent; cursor: pointer; }.creatorOptionsPanel > header button:hover { color: #22252b; background: #eceff3; }.creatorOptionList { display: grid; gap: 6px; }.creatorOptionList > button { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; border: 1px solid #e5e8ee; border-radius: 9px; color: #3c4048; background: #fff; text-align: left; cursor: pointer; }.creatorOptionList > button:hover, .creatorOptionList > button.active { border-color: #b8cce0; background: #f2f7fc; }.creatorOptionList > button span { display: grid; gap: 3px; min-width: 0; }.creatorOptionList > button strong { font-size: 11px; }.creatorOptionList > button small { overflow: hidden; color: #8b9099; font-size: 10px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }.creatorOptionList > button b { flex: 0 0 auto; color: #8397ac; font-size: 9px; font-weight: 500; }.creatorOptionGroups { display: grid; gap: 13px; }.creatorOptionGroups > section { display: grid; gap: 7px; }.creatorOptionGroups > section > strong { color: #6f747e; font-size: 10px; }.creatorChipGrid { display: flex; flex-wrap: wrap; gap: 6px; }.creatorChipGrid > button { min-height: 30px; padding: 0 10px; border: 1px solid #e1e5eb; border-radius: 8px; color: #5c626c; background: #fff; font: inherit; font-size: 10px; cursor: pointer; }.creatorChipGrid > button:hover, .creatorChipGrid > button.active { border-color: #b5c9dc; color: #1e2933; background: #edf5fc; }.creatorChipGrid > button span { margin-right: 5px; color: #8a9aac; font-size: 8px; }.creatorOptionEmpty { margin: 0; padding: 16px; color: #959aa3; font-size: 10px; text-align: center; }.homeComposerRight { display: flex; align-items: center; gap: 8px; }.homeLocationButton { display: inline-flex; max-width: 210px; min-height: 30px; align-items: center; gap: 5px; padding: 0 9px; border: 1px solid #e2e6ec; border-radius: 8px; color: #737983; background: #fff; font: inherit; font-size: 9px; cursor: pointer; }.homeLocationButton:hover { border-color: #bccbda; color: #343941; background: #f6f9fc; }.homeLocationButton span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.homeDraftSummary { display: flex; align-items: center; gap: 6px; margin: 0 16px 9px; padding: 7px 9px; border-radius: 7px; color: #6f7c8b; background: #f3f6f9; font-size: 9px; line-height: 1.5; }.homeDraftSummary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.homeComposerFooter { display: flex; min-height: 58px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px 10px; }
 .homeComposerTools { display: flex; flex-wrap: wrap; gap: 4px; }
 .homeComposerTools button { display: inline-flex; min-height: 28px; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: 7px; color: #70757f; background: transparent; font: inherit; font-size: 10px; cursor: pointer; }

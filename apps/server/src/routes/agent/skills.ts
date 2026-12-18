@@ -6,9 +6,9 @@ import u from "@/utils";
 import { validateFields } from "@/lib/middleware";
 import { success } from "@/lib/responseFormat";
 
-export default Router().get("/", validateFields({ directory: z.string().min(1).max(4096), studioKind: z.literal("shortDrama").optional(), studioScene: z.string().min(1).max(40).optional() }, "query"), async (req, res) => {
+export default Router().get("/", validateFields({ directory: z.string().min(1).max(4096), studioKind: z.enum(["shortDrama", "comic"]).optional(), studioScene: z.string().min(1).max(40).optional() }, "query"), async (req, res) => {
   const cwd = await u.workspace.resolveWorkspace(req, req.query.directory as string);
-  const { skills } = u.agent.loadAgentSkills(cwd, undefined, { studioKind: req.query.studioKind as "shortDrama" | undefined, studioScene: req.query.studioScene as string | undefined });
+  const { skills } = u.agent.loadAgentSkills(cwd, undefined, { studioKind: req.query.studioKind as "shortDrama" | "comic" | undefined, studioScene: req.query.studioScene as string | undefined });
   const items = await Promise.all(skills.map(async ({ name, description, filePath }) => {
     const { frontmatter } = parseFrontmatter(await readFile(filePath, "utf8"));
     const metadata = frontmatter.metadata && typeof frontmatter.metadata === "object" && !Array.isArray(frontmatter.metadata)
