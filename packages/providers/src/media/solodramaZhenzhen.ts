@@ -526,7 +526,7 @@ function confirmedMaxCost(request: ImageRequest | VideoRequest | AudioRequest, m
   // ACT: 音频模型单次文本最多 5000 字符、单次成本低于 1 元；调用方未传上限时按 5 元封顶，仍以预估价拦截。
   const value = raw === undefined || raw === null || raw === "" ? (mediaType === "audio" ? 5 : Number.NaN) : Number(raw);
   if (!Number.isFinite(value) || value <= 0) {
-    throw new Error("这是付费任务。请先在节点配置中填写单任务 CNY 上限（confirmedMaxCost）；未设置上限不会提交。");
+    throw new Error("这是付费任务，但本次请求缺少有效的单任务 CNY 上限（other.confirmedMaxCost 未设置或为 0），已拒绝提交。请在图片/视频生成节点的预算栏填写大于 0 的 CNY 上限，或在调用参数 other.confirmedMaxCost 中传入大于 0 的数值后重试。");
   }
   if (mediaType === "image" && value > 100) throw new Error("图片单任务 CNY 上限过高，请核对后重试");
   if (mediaType === "video" && value > 10_000) throw new Error("视频单任务 CNY 上限过高，请核对后重试");
@@ -579,7 +579,7 @@ export default {
   label: "真真 AI",
   version: "1.1.0",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3QgeD0iNCIgeT0iNCIgd2lkdGg9IjU2IiBoZWlnaHQ9IjU2IiByeD0iMTQiIGZpbGw9IiMxMDE3MjgiLz48cGF0aCBkPSJNMTggMjJoMjh2MjBIMTh6IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZjg2NjQiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjMyIiBjeT0iMzIiIHI9IjYiIGZpbGw9IiM1M2RjYzQiLz48L3N2Zz4=",
-  readme: "真真 AI 先调用 estimate，再核对模型设置中的单任务 CNY 上限；报价缺失或超过上限都不会提交。视频参数会按上游要求归一化；MiniMax H3 ComfyUI Max 与文戏按图片、视频和音频参考顺序传入，文戏支持 5–15 秒、7 档分辨率和 5 种比例；HappyWan Standard / Prime 支持 2–45 秒多镜合生、最多 50 张参考图、10 段参考视频和 10 段参考音频，按 480p / 720p / 1080p 输出。任务接单后保存 taskId，取消只停止本地等待，重新打开节点可通过 taskId 继续查询。新增 qwen/qwen3-tts-1.7b 语音合成：9 个预置音色、10 种语言、只输出 24 kHz WAV，按字符计费，不支持复刻音色与 instructions。",
+  readme: "真真 AI 先调用 estimate，再核对本次请求的单任务 CNY 上限（未指定时按模型规则默认值）；报价缺失或超过上限都不会提交。视频参数会按上游要求归一化；MiniMax H3 ComfyUI Max 与文戏按图片、视频和音频参考顺序传入，文戏支持 5–15 秒、7 档分辨率和 5 种比例；HappyWan Standard / Prime 支持 2–45 秒多镜合生、最多 50 张参考图、10 段参考视频和 10 段参考音频，按 480p / 720p / 1080p 输出。任务接单后保存 taskId，取消只停止本地等待，重新打开节点可通过 taskId 继续查询。新增 qwen/qwen3-tts-1.7b 语音合成：9 个预置音色、10 种语言、只输出 24 kHz WAV，按字符计费，不支持复刻音色与 instructions。",
   rules,
   models: [
     {

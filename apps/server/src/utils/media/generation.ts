@@ -3,6 +3,7 @@ import { mkdir, readFile, realpath, stat, unlink } from "@solodrama/file";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { mediaProviders, type Provider, type ProviderSubmissionState, type ProviderTaskData } from "@solodrama/providers";
+import { modelRuleDefaults } from "@solodrama/production";
 import type { GeneratedMedia, MediaGenerationRequest, MediaModel, MediaReference } from "@solodrama/tools-scaffold/runtime";
 import conf from "@/utils/conf";
 import { getMediaProvider, listMediaProviders, loadMediaProviderSource } from "@/utils/media/provider";
@@ -65,6 +66,25 @@ function requireGenerationMode(task?: MediaGenerationTask) {
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+// ACT: 与节点/工作台表单一致，在缺少模型规则对应字段时补齐模型声明的默认值（如 Zhenzhen 的 confirmedMaxCost）；
+// 调用方显式传入的值（包括 0）保持不变，避免绕过用户清空预算上限的意图。
+function withModelRuleDefaults(request: MediaGenerationRequest, rules: unknown, modelLabel = ""): MediaGenerationRequest {
+  const list = Array.isArray(rules) ? rules : [];
+  const defaults = modelRuleDefaults(list);
+  if (!Object.keys(defaults).length) return request;
+  const other: Record<string, unknown> = { ...defaults };
+  for (const [field, value] of Object.entries(request.other ?? {})) {
+    if (value !== undefined && value !== null) other[field] = value;
+  }
+  // ACT: 模型规则声明付费上限时，缺省直接用规则默认值；只有调用方显式传入无效值才拒绝，且不引导用户去不存在的模型设置字段。
+  const requiresCost = list.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "confirmedMaxCost");
+  if (requiresCost && !(Number(other.confirmedMaxCost) > 0)) {
+    const fallback = Number(defaults.confirmedMaxCost) > 0 ? "；删除该字段可回退到模型默认值 " + String(defaults.confirmedMaxCost) + " CNY" : "";
+    throw Object.assign(new Error("模型" + (modelLabel ? "「" + modelLabel + "」" : "") + "需要大于 0 的单任务 CNY 上限，但本次请求的 other.confirmedMaxCost 为无效值（" + String(other.confirmedMaxCost ?? "空") + "）" + fallback + "。"), { status: 400, notSubmitted: true });
+  }
+  return { ...request, other };
 }
 
 function imageOptions(value: unknown, pattern: RegExp) {
@@ -280,10 +300,11 @@ async function configuredProvider(request: MediaGenerationRequest, mediaType: "i
     return { provider, request: { ...request, providerId: provider.id, modelId: upstream.upstreamModelId } };
   }
   const info = await getMediaProvider(request.providerId);
-  if (!resume && !info.models.some(model => model.id === request.modelId && model.type === mediaType)) invalid("所选媒体模型不存在或类型不匹配，请重新选择");
+  const model = info.models.find(model => model.id === request.modelId && model.type === mediaType);
+  if (!resume && !model) invalid("所选媒体模型不存在或类型不匹配，请重新选择");
   const configurations = record(conf.get("settings", {}).mediaProviderConfigs);
   const provider = await loadMediaProviderSource(info.source, record(configurations[info.id]), signal, undefined, directory, saveTaskData);
-  return { provider, request };
+  return { provider, request: model ? withModelRuleDefaults(request, model.rules, model.label) : request };
 }
 
 async function preparePriceRequest(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal) {
@@ -307,9 +328,9 @@ export async function getMediaPrice(directory: string | undefined, mediaType: "i
     const quote = await modelGateway.quoteRequest(mediaType, request.providerId, request.modelId, request);
     return { ...quote, price: `${quote.amount} ${quote.currency}`, tips: translateMessage("平台售价，按实际用量结算") };
   }
-  const { provider } = await configuredProvider(request, mediaType, signal, directory);
+  const { provider, request: resolvedRequest } = await configuredProvider(request, mediaType, signal, directory);
   if (!provider.getPrice) return null;
-  const prepared = await preparePriceRequest(directory, mediaType, request, signal);
+  const prepared = await preparePriceRequest(directory, mediaType, resolvedRequest, signal);
   signal?.throwIfAborted();
   return getProviderPrice(provider, prepared);
 }
@@ -332,10 +353,10 @@ export async function generateMedia(
     });
   } catch (cause) {
     // ACT: 供应商显式标记的预提交失败，以及宿主在调用供应商前标记的失败，才能证明未提交。
+    const info = cause && typeof cause === "object" ? cause as { notSubmitted?: boolean } : null;
     const failure = cause instanceof Error ? cause : new Error(String(cause));
-    if (task && (!submitted || (cause && typeof cause === "object" && (cause as { notSubmitted?: boolean }).notSubmitted === true))) {
-      notSubmittedFailures.add(failure);
-    }
+    if (info?.notSubmitted === true && failure !== cause) Object.assign(failure, { notSubmitted: true });
+    if (task && (!submitted || info?.notSubmitted === true)) notSubmittedFailures.add(failure);
     throw failure;
   }
 }

@@ -394,9 +394,11 @@ async function execute(task: MediaTask, resume: boolean) {
     try {
       await locked(task.key, async () => {
         if (record.state !== "running") return;
-        const notSubmitted = isMediaNotSubmitted(cause);
+        const notSubmitted = isMediaNotSubmitted(cause)
+          || (!!cause && typeof cause === "object" && (cause as { notSubmitted?: boolean }).notSubmitted === true);
         const taskFailed = (cause as { code?: string } | null)?.code === "MEDIA_TASK_FAILED";
         record.state = notSubmitted || taskFailed ? "failed" : "interrupted";
+        if (notSubmitted) record.checkpoint.submissionState = "submitting";
         const result = errorFromCause(cause);
         const accepted = !!record.checkpoint.providerData || record.checkpoint.assetCount !== undefined
           || !!record.checkpoint.files?.length || record.checkpoint.submissionState === "accepted";
