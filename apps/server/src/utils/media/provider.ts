@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { createContext, SourceTextModule } from "node:vm";
 import type { AudioConvertOptions, Provider, ProviderTaskData, ProviderTools } from "@solodrama/providers";
 import { annotateProviderError } from "@solodrama/providers/errors";
+import { canonicalMediaProviderId, mediaProviderConfig } from "@solodrama/tools-scaffold/mediaCompat";
 import { assertProviderUrl } from "@/utils/media/providerUrl";
 import { parse, parseExpression } from "@babel/parser";
 import { z } from "zod";
@@ -367,6 +368,16 @@ export async function getMediaProvider(id: string) {
   return { ...metadata(current.fileName, current.source), source: current.source };
 }
 
+export async function getMediaProviderRuntime(id: string) {
+  const canonicalId = canonicalMediaProviderId(id);
+  try {
+    return await getMediaProvider(canonicalId);
+  } catch (error) {
+    if (canonicalId === id || (error as { status?: unknown } | null)?.status !== 404) throw error;
+    return getMediaProvider(id);
+  }
+}
+
 export async function getMediaProviderSource(fileName: string) {
   if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
   if (fileName.toLowerCase() === "solodrama.ts") invalid("SoloDrama 供应商由账号与余额管理，请在账号页刷新");
@@ -382,7 +393,7 @@ export async function listMediaProviders() {
   const path = await directory();
   if (!path) return [];
   const files = await readdir(path, { withFileTypes: true });
-  return Promise.all(files.filter(file => file.isFile() && mediaProviderFileSchema.safeParse(file.name).success)
+  const providers = await Promise.all(files.filter(file => file.isFile() && mediaProviderFileSchema.safeParse(file.name).success)
     .sort((left, right) => left.name.localeCompare(right.name)).map(async file => {
       let current: { fileName: string; id: string; source: string; revision: string; apiKeyOptional?: boolean } = { fileName: file.name, id: file.name.slice(0, -3), source: "", revision: "", apiKeyOptional: false };
       try {
@@ -394,12 +405,20 @@ export async function listMediaProviders() {
         return { ...file, label: current.id, version: "", readme: "", rules: [], models: [], loadError: translateMessage(error instanceof Error ? error.message : "供应商文件无法读取") };
       }
     }));
+  // ACT: 旧版自定义供应商 ID 已被同名内置供应商替代时，目录只保留内置目标；底层仍可解析旧 ID。
+  const availableIds = new Set(providers.map(provider => provider.id));
+  return providers.filter(provider => {
+    const canonicalId = canonicalMediaProviderId(provider.id);
+    return canonicalId === provider.id || !availableIds.has(canonicalId);
+  });
 }
 
 export async function addMediaProvider(source: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const result = validateMediaProviderSource(source);
   if (result.id.toLowerCase() === "solodrama") invalid("SoloDrama 供应商由账号与余额管理，请登录后刷新");
+  const canonicalId = canonicalMediaProviderId(result.id);
+  if (canonicalId !== result.id) invalid(`旧供应商 ID「${result.id}」已由内置供应商「${canonicalId}」替代，请直接使用内置供应商，不要重复安装旧文件。`, 409);
   const { fileName } = result;
   const path = join((await directory(true))!, fileName);
   const release = lockWorkspaceFiles([path]);
@@ -480,7 +499,7 @@ export async function saveMediaProvider(fileName: string, content: string | z.in
 }
 
 function getMediaProviderApiKey(id: string) {
-  const value: unknown = conf.get(`settings.mediaProviderConfigs.${id}.apiKey`);
+  const value: unknown = mediaProviderConfig(conf.get("settings", {}).mediaProviderConfigs, id).apiKey;
   return typeof value === "string" ? value.trim().replace(/^Bearer(?:\s+|$)/i, "").trim() : "";
 }
 
@@ -488,13 +507,7 @@ export async function probeMediaModel(fileName: string, modelId: string, configO
   if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
   if (fileName.toLowerCase() === "solodrama.ts") invalid("SoloDrama 供应商能力由账号提供，不能在此探测");
   const current = await getMediaProvider(fileName.slice(0, -3));
-  const configs = conf.get("settings", {}).mediaProviderConfigs;
-  const saved = configs && typeof configs === "object" && !Array.isArray(configs)
-    ? (configs as Record<string, unknown>)[current.id] : undefined;
-  const config = {
-    ...(saved && typeof saved === "object" && !Array.isArray(saved) ? saved as Record<string, unknown> : {}),
-    ...configOverride,
-  };
+  const config = { ...mediaProviderConfig(conf.get("settings", {}).mediaProviderConfigs, current.id), ...configOverride };
   const provider = await loadMediaProviderSource(current.source, config, AbortSignal.timeout(30000));
   const fallback = current.models.find(model => model.id === modelId);
   let detected: Record<string, unknown> | undefined;

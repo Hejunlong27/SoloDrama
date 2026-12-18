@@ -87,7 +87,10 @@ const budgetHint = computed(() => costLimitMissing.value || projectBudgetMissing
   : "报价不超过两项上限时可直接生成");
 
 function updateTaskLimit(value: number | undefined) {
-  other.value = { ...other.value, confirmedMaxCost: value && value > 0 ? value : 0 };
+  const rule = (props.model?.rules ?? []).find(item => item && typeof item === "object" && (item as Record<string, unknown>).field === "confirmedMaxCost") as Record<string, unknown> | undefined;
+  const fallback = Number(rule?.value);
+  // ACT: 预算输入被清空时回退到模型规则默认上限，避免把 0 写入节点后导致每次生成都被拦截。
+  other.value = { ...other.value, confirmedMaxCost: value && value > 0 ? value : Number.isFinite(fallback) && fallback > 0 ? fallback : 0 };
 }
 
 function money(value: number) {

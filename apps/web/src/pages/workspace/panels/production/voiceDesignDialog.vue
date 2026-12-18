@@ -43,6 +43,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import type { ProductionCharacter, ProductionDocument } from "@solodrama/production";
 import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
@@ -65,17 +66,30 @@ const currentAsset = computed(() => character.value?.voice.previewAssetId ? asse
 const history = computed(() => props.document.generationJobs.filter(job => job.kind === "voiceDesign" && job.targetId === props.characterId).slice().reverse());
 watch(() => [props.modelValue, props.audioModels, props.characterId] as const, ([open]) => {
   if (!open) return;
-  if (!modelKey.value || !props.audioModels.some(model => modelKeyOf(model) === modelKey.value)) {
+  const selectedKey = resolveModelKey(modelKey.value, props.audioModels);
+  if (!selectedKey) {
     const preferred = props.audioModels.find(model => model.providerId === "solodramaTts") ?? props.audioModels[0];
     modelKey.value = preferred ? modelKeyOf(preferred) : "";
-  }
+  } else if (modelKey.value !== selectedKey) modelKey.value = selectedKey;
   const item = character.value;
   if (!item) return;
   item.voice.designPrompt ||= [item.description, item.personality, item.visualDescription].filter(Boolean).join("；");
   item.voice.previewText ||= item.voice.designPrompt ? "我会把这件事查清楚，也从不会让任何人替我决定结局。" : "这是角色音色试听。";
 }, { immediate: true });
 function modelKeyOf(model: AudioModel) { return JSON.stringify([model.providerId, model.modelId]); }
-function selectedModel() { try { const value = JSON.parse(modelKey.value); return props.audioModels.find(model => model.providerId === value[0] && model.modelId === value[1]); } catch { return undefined; } }
+function resolveModelKey(value: string, models: AudioModel[]) {
+  try {
+    const [providerId, modelId] = JSON.parse(value) as [string, string];
+    const providerIds = new Set(models.map(model => model.providerId));
+    const resolvedProviderId = resolveMediaProviderId(providerId, providerIds);
+    const model = models.find(item => resolveMediaProviderId(item.providerId, providerIds) === resolvedProviderId && item.modelId === modelId);
+    return model ? modelKeyOf(model) : "";
+  } catch { return ""; }
+}
+function selectedModel() {
+  const key = resolveModelKey(modelKey.value, props.audioModels);
+  return props.audioModels.find(model => modelKeyOf(model) === key);
+}
 function generate() {
   const model = selectedModel();
   if (!model) return;

@@ -29,6 +29,7 @@
 import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { transcribeBrowserAudio } from "@solodrama/asr";
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import type { ProductionAsset, ProductionDocument, ProductionGenerationJob } from "@solodrama/production";
 import { useProductionAssetUrls } from "@/pages/workspace/panels/production/useProductionAssetUrls";
 
@@ -50,19 +51,31 @@ const submitting = ref(false);
 const videoAssets = computed(() => props.document.assets.filter((asset): asset is ProductionAsset & { type: "video" } => asset.type === "video"));
 const selectedVideo = computed(() => videoAssets.value.find(asset => asset.id === selectedVideoAssetId.value));
 const audioModels = computed(() => props.audioModels);
-const selectedModel = computed(() => props.audioModels.find(model => modelKeyOf(model) === modelKey.value));
+const selectedModel = computed(() => props.audioModels.find(model => modelKeyOf(model) === resolveModelKey(modelKey.value, props.audioModels)));
 const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets, ["video", "audio"]);
 const videoUrl = computed(() => selectedVideo.value ? assetUrls.value[selectedVideo.value.id] : "");
 const latestJob = computed<ProductionGenerationJob | undefined>(() => [...props.document.generationJobs].filter(job => job.kind === "videoDubbing" && job.targetId === selectedVideoAssetId.value).sort((left, right) => right.updatedAt - left.updatedAt)[0]);
 const latestAudioUrl = computed(() => latestJob.value?.assetId ? assetUrls.value[latestJob.value.assetId] : "");
 const canSubmit = computed(() => !!selectedVideo.value && !!text.value.trim() && !!selectedModel.value && !transcribing.value && !submitting.value);
 watch(() => props.audioModels, models => {
-  if (!models.some(model => modelKeyOf(model) === modelKey.value)) modelKey.value = props.defaultAudioModelKey || (models[0] ? modelKeyOf(models[0]) : "");
+  const next = resolveModelKey(modelKey.value, models)
+    || resolveModelKey(props.defaultAudioModelKey || "", models)
+    || (models[0] ? modelKeyOf(models[0]) : "");
+  if (modelKey.value !== next) modelKey.value = next;
 }, { immediate: true });
 watch(() => props.document.assets, assets => {
   if (!assets.some(asset => asset.id === selectedVideoAssetId.value && asset.type === "video")) selectedVideoAssetId.value = videoAssets.value[0]?.id ?? "";
 }, { immediate: true });
 function modelKeyOf(model: AudioModel) { return JSON.stringify([model.providerId, model.modelId]); }
+function resolveModelKey(value: string, models: AudioModel[]) {
+  try {
+    const [providerId, modelId] = JSON.parse(value) as [string, string];
+    const providerIds = new Set(models.map(model => model.providerId));
+    const resolvedProviderId = resolveMediaProviderId(providerId, providerIds);
+    const model = models.find(item => resolveMediaProviderId(item.providerId, providerIds) === resolvedProviderId && item.modelId === modelId);
+    return model ? modelKeyOf(model) : "";
+  } catch { return ""; }
+}
 async function transcribeVideo() {
   if (!videoUrl.value || transcribing.value) return;
   transcribing.value = true;

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ModelAdapter, ModelExecution } from "@solodrama/multi-tenant-gateway/types";
 import { modelRouteSchema } from "@solodrama/multi-tenant-models/config";
 import type { ModelPrice, ModelRoute } from "@solodrama/multi-tenant-models/config";
+import { canonicalMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { translateMessage } from "@/lib/i18n";
 import { getModelLimits, getModelReasoning, providerSchema } from "@/utils/ai/provider";
 import { getChannel } from "@/utils/channel";
@@ -180,7 +181,8 @@ function restoreMedia(value: unknown, route: ModelRoute): MediaUpstream {
   let metadata: ReturnType<typeof validateMediaProviderSource>;
   try { metadata = validateMediaProviderSource(parsed.data.source); }
   catch { fail("媒体任务路由快照无效", 409); }
-  if (metadata.id !== (parsed.data.cloud ? "solodrama" : route.providerId)) fail("媒体任务路由快照无效", 409);
+  const expectedProviderId = parsed.data.cloud ? "solodrama" : canonicalMediaProviderId(route.providerId);
+  if (metadata.id !== expectedProviderId && metadata.id !== route.providerId) fail("媒体任务路由快照无效", 409);
   const model = metadata.models.find(item => item.id === route.upstreamModelId && item.type === route.type);
   if (!model) fail("媒体任务路由快照无效", 409);
   return { ...parsed.data, model,
@@ -257,10 +259,11 @@ const mediaAdapter: ModelAdapter<MediaUpstream, MediaCapabilities, Cloud> = {
       async resolve(route, resources) {
         if (route.providerId.toLowerCase() === "solodrama") fail("平台模型不能使用个人云端凭据", 503);
         const providers = await resources.providers();
-        const provider = providers.find(item => item.kind === "media" && item.id === route.providerId);
+        const providerId = canonicalMediaProviderId(route.providerId);
+        const provider = providers.find(item => item.kind === "media" && canonicalMediaProviderId(item.id) === providerId);
         if (!provider?.source) fail("平台模型上游配置无效", 503);
         const metadata = validateMediaProviderSource(provider.source);
-        if (metadata.id !== route.providerId) fail("平台模型上游配置无效", 503);
+        if (metadata.id !== provider.id) fail("平台模型上游配置无效", 503);
         const model = metadata.models.find(item => item.id === route.upstreamModelId && item.type === route.type);
         if (!model) fail("平台模型上游不存在", 503);
         return { source: provider.source, config: provider.config, model, upstreamModelId: route.upstreamModelId, cloud: false,

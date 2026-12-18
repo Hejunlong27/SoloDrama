@@ -20,6 +20,7 @@
 </template>
 
 <script setup lang="ts">
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { computed, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
@@ -42,7 +43,13 @@ const project = ref<SoloDramaProjectSettings>();
 const selectedKeys = reactive<Record<ModelKind, string>>({ text: "", image: "", video: "", audio: "" });
 const tabs = [{ label: "生图模型", value: "image" }, { label: "视频模型", value: "video" }, { label: "音频模型", value: "audio" }, { label: "文本模型", value: "text" }] as const;
 useProviderBalances();
-const currentModels = computed(() => kind.value === "text" ? props.languageModels : filterGenerationModels(props.mediaModels.filter(model => model.type === kind.value)));
+function modelsFor(type: ModelKind) {
+  return type === "text" ? props.languageModels : filterGenerationModels(props.mediaModels.filter(model => model.type === type));
+}
+function providerIdsFor(type: ModelKind) {
+  return new Set(modelsFor(type).map(model => model.providerId));
+}
+const currentModels = computed(() => modelsFor(kind.value));
 watch(visible, async value => {
   if (!value || !props.directory) return;
   loading.value = true;
@@ -52,15 +59,22 @@ watch(visible, async value => {
       const name = props.directory.split(/[\/]/).filter(Boolean).at(-1) || "SoloDrama 项目";
       project.value = buildProjectSettings({ name, aspectRatio: "9:16", resolution: "1080P", width: 1080, height: 1920, styleKey: "", stylePrompt: "", language: "zh-CN", directorSkill: "", episodeCount: 1, episodeSeconds: 90, fps: 30, tts: { voice: "", speed: 1 } });
     }
-    for (const tab of tabs) selectedKeys[tab.value] = selectionKey(project.value.generationModels?.[tab.value]);
+    for (const tab of tabs) selectedKeys[tab.value] = selectionKey(project.value.generationModels?.[tab.value], tab.value);
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "读取项目模型设置失败"); }
   finally { loading.value = false; }
 }, { immediate: true });
 
-function modelKey(model: Model) { return JSON.stringify([model.providerId, model.modelId]); }
-function selectionKey(value?: ProjectGenerationModel) { return value ? JSON.stringify([value.providerId, value.modelId]) : ""; }
-function pickModel(key: string) {
-  try { const value = JSON.parse(key); return currentModels.value.find(model => model.providerId === value[0] && model.modelId === value[1]); }
+function modelKey(model: Model) { return JSON.stringify([resolveMediaProviderId(model.providerId, providerIdsFor(kind.value)), model.modelId]); }
+function selectionKey(value: ProjectGenerationModel | undefined, type: ModelKind) {
+  return value ? JSON.stringify([resolveMediaProviderId(value.providerId, providerIdsFor(type)), value.modelId]) : "";
+}
+function pickModel(key: string, type: ModelKind = kind.value) {
+  try {
+    const value = JSON.parse(key);
+    const providerIds = providerIdsFor(type);
+    const providerId = resolveMediaProviderId(value[0], providerIds);
+    return modelsFor(type).find(model => resolveMediaProviderId(model.providerId, providerIds) === providerId && model.modelId === value[1]);
+  }
   catch { return undefined; }
 }
 function capabilityLabel(model: Model) {
@@ -85,7 +99,7 @@ async function save() {
   try {
     const generationModels = { ...(project.value.generationModels ?? {}) };
     for (const tab of tabs) {
-      const model = pickModel(selectedKeys[tab.value]);
+      const model = pickModel(selectedKeys[tab.value], tab.value);
       if (selectedKeys[tab.value] && !model) throw new Error(`请选择有效的${tab.label}`);
       if (model) generationModels[tab.value] = { providerId: model.providerId, modelId: model.modelId };
       else delete generationModels[tab.value];

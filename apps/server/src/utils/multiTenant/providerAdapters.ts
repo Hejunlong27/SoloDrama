@@ -1,5 +1,6 @@
 import { modelProviderSchema, modelProvidersSchema } from "@solodrama/multi-tenant-models/config";
 import type { ManagedModelProvider, ModelProvider } from "@solodrama/multi-tenant-models/config";
+import { mediaProviderConfig } from "@solodrama/tools-scaffold/mediaCompat";
 import conf from "@/utils/conf";
 import { getConfiguredProviders, providerSchema } from "@/utils/ai/provider";
 import { getMediaProvider, listMediaProviders, mediaModelsSchema, replaceMediaProviderModels, validateMediaProviderSource, validateTextProviderSource } from "@/utils/media/provider";
@@ -63,7 +64,7 @@ async function legacy(): Promise<ModelProvider[]> {
   for (const metadata of await listMediaProviders()) {
     if (metadata.id.toLowerCase() === "solodrama" || metadata.loadError) continue;
     const provider = await getMediaProvider(metadata.id);
-    const config = configurations?.[provider.id] ?? {};
+    const config = mediaProviderConfig(configurations, provider.id);
     providers.push({ kind: "media", id: provider.id, label: provider.label, source: provider.source,
       config: modelProviderSchema.shape.config.parse(config) });
   }

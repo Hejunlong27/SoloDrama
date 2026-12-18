@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ToolPlugin, ProductionGenerationRequest } from "@solodrama/tools-scaffold/runtime";
 import { buildImagePromptPreset, scriptUnderstandingSchema, type ProductionDocument, type ScriptUnderstanding } from "@solodrama/production";
 import { projectDimension, readSoloDramaProject } from "@solodrama/tools-scaffold/project";
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 
 const configSchema = z.object({
   width: z.number().int().min(240).max(7680).default(1080),
@@ -294,19 +295,21 @@ const plugin: ToolPlugin = {
       if (!context.media) throw new Error("当前宿主不支持媒体模型调用");
       const models = (await context.media.listModels()).filter(model => model.type === type && !isUpscaleMediaModel(model));
       if (!models.length) throw new Error(`没有可用的${type === "image" ? "图片" : type === "video" ? "视频" : "音频"}模型`);
+      const availableProviderIds = new Set(models.map(model => model.providerId));
       if (providerId || modelId) {
-        const selected = models.find(model => (!providerId || model.providerId === providerId) && (!modelId || model.modelId === modelId));
+        const requestedProviderId = providerId ? resolveMediaProviderId(providerId, availableProviderIds) : undefined;
+        const selected = models.find(model => (!requestedProviderId || model.providerId === requestedProviderId) && (!modelId || model.modelId === modelId));
         if (!selected) throw new Error("指定的媒体模型不存在或类型不匹配");
         return selected;
       }
       const project = await readSoloDramaProject(context);
       const projectModel = project?.generationModels?.[type];
       if (projectModel) {
-        const selected = models.find(model => model.providerId === projectModel.providerId && model.modelId === projectModel.modelId);
+        const selected = models.find(model => model.providerId === resolveMediaProviderId(projectModel.providerId, availableProviderIds) && model.modelId === projectModel.modelId);
         if (selected) return selected;
       }
       const preferred = await context.media.getDefaultModel?.(type);
-      const configured = preferred && models.find(model => model.providerId === preferred.providerId && model.modelId === preferred.modelId);
+      const configured = preferred && models.find(model => model.providerId === resolveMediaProviderId(preferred.providerId, availableProviderIds) && model.modelId === preferred.modelId);
       return configured ?? models[0]!;
     }
     async function imageReference(path: string) {

@@ -74,6 +74,7 @@
 </template>
 
 <script setup lang="ts">
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { computed, onScopeDispose, ref, watch } from "vue";
 import { modelParameterValues, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, type ProductionDocument, type ProductionEpisodeVideoJob, type ProductionShot, type ProductionStoryboardCell } from "@solodrama/production";
 import { IconPhoto } from "@tabler/icons-vue";
@@ -148,7 +149,9 @@ function modelKey(model: MediaModel) { return JSON.stringify([model.providerId, 
 function pickModel(models: MediaModel[], key: string) {
   try {
     const [providerId, modelId] = JSON.parse(key) as [string, string];
-    return models.find(model => model.providerId === providerId && model.modelId === modelId);
+    const providerIds = new Set(models.map(model => model.providerId));
+    const resolvedProviderId = resolveMediaProviderId(providerId, providerIds);
+    return models.find(model => resolveMediaProviderId(model.providerId, providerIds) === resolvedProviderId && model.modelId === modelId);
   } catch { return undefined; }
 }
 function shotLabel(shotId?: string) {

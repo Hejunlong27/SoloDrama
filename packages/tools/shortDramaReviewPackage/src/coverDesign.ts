@@ -1,6 +1,7 @@
 import { readFile } from "@solodrama/file";
 import type { ProductionAsset, ProductionDocument, ProductionShot } from "@solodrama/production";
 import type { MediaModel, ToolContext } from "@solodrama/tools-scaffold/runtime";
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { resolvePlatform } from "./platforms";
 import { coverPlanSchema, type CoverPlan, type CoverPlanRequest, type GenerateCoverRequest, type PluginConfig } from "./types";
 
@@ -313,7 +314,9 @@ export async function generateShortDramaCover(context: ToolContext, config: Plug
   const key = request.modelKey || config.defaultCoverModelKey;
   const parsed = parseModelKey(key);
   const models = (await context.media.listModels()).filter(model => model.type === "image");
-  const model = models.find(item => (!parsed.providerId || item.providerId === parsed.providerId) && (item.modelId === parsed.modelId || item.label === parsed.modelId));
+  const providerIds = new Set(models.map(model => model.providerId));
+  const providerId = parsed.providerId ? resolveMediaProviderId(parsed.providerId, providerIds) : "";
+  const model = models.find(item => (!providerId || resolveMediaProviderId(item.providerId, providerIds) === providerId) && (item.modelId === parsed.modelId || item.label === parsed.modelId));
   if (!model) throw new Error(`没有找到图片模型：${key}。请先从当前可用模型中选择闭源图片模型`);
   if (!isClosedSourceModel(model)) throw new Error(`封面必须使用闭源图生图模型；${model.providerLabel} / ${model.label} 不是闭源模型`);
   const allowUnknownCostSubmit = request.allowUnknownCostSubmit || config.allowUnknownCostSubmit;

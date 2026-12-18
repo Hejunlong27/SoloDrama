@@ -12,6 +12,7 @@ import { getRuntimePlatform } from "@/lib/platform";
 import initializePlugins from "@/utils/plugins/initialize";
 import { languageRequest, setLocaleFallback, translateError, translateMessage } from "@/lib/i18n";
 import { detectLocale, normalizeLocale } from "@solodrama/i18n";
+import { canonicalMediaProviderId, legacyMediaProviderAliases } from "@solodrama/tools-scaffold/mediaCompat";
 
 const autoInstallProviders = ["chenyu.ts", "solodramaComfy.ts", "solodramaComfyCloud.ts", "solodramaComfyHub.ts", "solodramaTela.ts", "solodramaRunningHub.ts", "solodramaRunningHubClosed.ts", "compshare.ts", "solodramaTts.ts", "solodramaQwen3Tts.ts", "solodramaZhenzhen.ts", "solodramaRest.ts"];
 const removedDefaultProviders = ["apiMart.ts", "metaso.ts"];
@@ -75,6 +76,45 @@ export async function createApp({
   // conf 由下方的路由动态加载，必须先确定整个进程共用的数据目录。
   if (dataDirectory) process.env.SOLODRAMA_DATA_DIR = resolve(dataDirectory);
   const { default: conf } = await import("@/utils/conf");
+  // ACT: 升级旧版自定义供应商时，把旧供应商配置与 Agent 默认媒体模型迁移到当前内置 ID；仅复制配置，不删除旧记录。
+  {
+    const settings = conf.get("settings", {}) as Record<string, unknown>;
+    const plainRecord = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+    const configs = plainRecord(settings.mediaProviderConfigs);
+    const agentModels = plainRecord(settings.agentMediaModels);
+    let changed = false;
+    if (configs) {
+      for (const [legacyId, canonicalId] of Object.entries(legacyMediaProviderAliases)) {
+        const legacyConfig = plainRecord(configs[legacyId]);
+        if (!legacyConfig) continue;
+        const currentConfig = plainRecord(configs[canonicalId]);
+        if (configs[canonicalId] !== undefined && !currentConfig) continue;
+        const merged = { ...currentConfig };
+        let copied = false;
+        // ACT: 只补齐内置供应商尚未设置的字段，保留用户已明确清空的配置。
+        for (const [key, value] of Object.entries(legacyConfig)) {
+          if (Object.hasOwn(merged, key)) continue;
+          merged[key] = value;
+          copied = true;
+        }
+        if (copied) { configs[canonicalId] = merged; changed = true; }
+      }
+    }
+    if (agentModels) {
+      for (const [type, value] of Object.entries(agentModels)) {
+        if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+        const selection = value as Record<string, unknown>;
+        if (typeof selection.providerId !== "string") continue;
+        const canonicalId = canonicalMediaProviderId(selection.providerId);
+        if (canonicalId !== selection.providerId) { agentModels[type] = { ...selection, providerId: canonicalId }; changed = true; }
+      }
+    }
+    if (changed) conf.set("settings", {
+      ...settings,
+      ...(configs ? { mediaProviderConfigs: configs } : {}),
+      ...(agentModels ? { agentMediaModels: agentModels } : {}),
+    });
+  }
   const providerDirectory = resolve(dirname(conf.path), "providers");
   const providerDirectoryInfo = await lstat(providerDirectory).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;

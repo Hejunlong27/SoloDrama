@@ -65,6 +65,7 @@
 </template>
 
 <script setup lang="ts">
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { computed, ref, useId, watch } from "vue";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import { modelIcon } from "@solodrama/model-icons";
@@ -92,7 +93,9 @@ function mediaDefaultValue(type: "image" | "video") {
   const value = defaults && typeof defaults === "object" && !Array.isArray(defaults) ? (defaults as Record<string, unknown>)[type] : undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) return "";
   const { providerId, modelId } = value as Record<string, unknown>;
-  return typeof providerId === "string" && typeof modelId === "string" ? JSON.stringify([providerId, modelId]) : "";
+  if (typeof providerId !== "string" || typeof modelId !== "string") return "";
+  const available = (type === "image" ? imageMediaModels.value : videoMediaModels.value).map(model => model.providerId);
+  return JSON.stringify([resolveMediaProviderId(providerId, available), modelId]);
 }
 function setMediaDefault(type: "image" | "video", key: string) {
   const current = settings.value.agentMediaModels;

@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import type { MediaGenerationRequest, MediaModel, ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaEpisode, DramaPlan } from "./types";
 import type { DramaProgress } from "./production";
@@ -50,8 +51,10 @@ export async function resolveOptionalAudioModel(context: ToolContext, key: strin
   if (key?.trim()) {
     const [providerId, explicitModelId] = key.includes("::") ? key.split("::", 2) : ["", key];
     const models = (await context.media.listModels()).filter(item => item.type === "audio");
+    const providerIds = new Set(models.map(item => item.providerId));
+    const resolvedProviderId = providerId ? resolveMediaProviderId(providerId, providerIds) : "";
     const model = explicitModelId
-      ? models.find(item => (!providerId || item.providerId === providerId) && (item.modelId === explicitModelId || item.label === explicitModelId))
+      ? models.find(item => (!resolvedProviderId || resolveMediaProviderId(item.providerId, providerIds) === resolvedProviderId) && (item.modelId === explicitModelId || item.label === explicitModelId))
       : undefined;
     if (!model) throw new Error(`找不到可用的${label}：${key}`);
     return model;

@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
 import { getAssetStylePrompt, styleByKey } from "@solodrama/node-shared/styleLibrary";
 import { extractAssetStyleName, fourViewComposition, propReferenceComposition, sceneReferenceComposition, stripLegacyComposition } from "@solodrama/production";
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import type { LongVideoStartInput, MediaGenerationRequest, MediaModel, MediaReference, ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaPlan, DramaJob } from "./types";
 import { burnEpisodeSubtitles, extractVideoFrame, probeMedia, renderCover, renderEpisodeBase, writeEpisodeSrt, type EpisodeClip } from "./render";
@@ -61,8 +62,10 @@ export async function resolveMediaModel(context: ToolContext, key: string, type:
   const available = (await context.media.listModels()).filter(model => model.type === type);
   const models = options.allowUpscale ? available : filterGenerationModels(available);
   const [providerId, explicitModelId] = normalizedKey.includes("::") ? normalizedKey.split("::", 2) : ["", normalizedKey];
+  const providerIds = new Set(models.map(item => item.providerId));
+  const resolvedProviderId = providerId ? resolveMediaProviderId(providerId, providerIds) : "";
   const model = explicitModelId
-    ? models.find(item => (!providerId || item.providerId === providerId) && (item.modelId === explicitModelId || item.label === explicitModelId))
+    ? models.find(item => (!resolvedProviderId || resolveMediaProviderId(item.providerId, providerIds) === resolvedProviderId) && (item.modelId === explicitModelId || item.label === explicitModelId))
     : undefined;
   if (!model) throw new Error(`找不到可用的${type === "image" ? "图片" : type === "video" ? "视频" : "音频"}工作流：${normalizedKey}`);
   return model;

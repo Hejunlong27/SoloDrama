@@ -1,4 +1,5 @@
 import type { ProductionAsset, ProductionDocument, ScriptUnderstanding } from "@solodrama/production";
+import { canonicalMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { DramaProgress } from "./production";
 import type { BatchConfig, DramaJob, DramaPlan } from "./types";
@@ -249,7 +250,7 @@ export async function syncDramaToWorkbench(context: ToolContext, job: DramaJob, 
           take = {
             id: crypto.randomUUID(), shotId: firstShot.id, number: Math.max(0, ...firstShot.takes.map(item => item.number)) + 1,
             status: "completed" as const, selected: true,
-            providerId: config.videoModel.split("::")[0] || "", modelId: config.videoModel.split("::")[1] || config.videoModel,
+            providerId: canonicalMediaProviderId(config.videoModel.split("::")[0] || ""), modelId: config.videoModel.split("::")[1] || config.videoModel,
             prompt: promptInfo?.text || firstShot.h3VideoPrompt || firstShot.videoPrompt, negativePrompt: "", referenceAssetIds: [],
             parameters: { groupKey, shotNumbers, groupedVideo: true, ...(promptInfo?.group ? { groupPromptFile: promptInfo.group } : {}) },
             outputAssetId: asset.id, createdAt: now, updatedAt: now, completedAt: now,

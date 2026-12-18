@@ -1,4 +1,5 @@
 import { resolveVideoModelCapability, type VideoModelCapability } from "@solodrama/production";
+import { canonicalMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { listMediaModels } from "@/utils/media/generation";
 
 type ProductionVideoModelIdentity = {
@@ -10,6 +11,7 @@ type ProductionVideoModelIdentity = {
 
 export async function resolveProductionVideoCapability(model: ProductionVideoModelIdentity): Promise<VideoModelCapability> {
   const catalog = await listMediaModels().catch(() => []);
-  const found = catalog.find(item => item.providerId === model.providerId && item.modelId === model.modelId && item.type === "video");
+  const providerId = canonicalMediaProviderId(model.providerId ?? "");
+  const found = catalog.find(item => canonicalMediaProviderId(item.providerId) === providerId && item.modelId === model.modelId && item.type === "video");
   return resolveVideoModelCapability(found ?? model);
 }

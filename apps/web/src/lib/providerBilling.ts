@@ -2,6 +2,7 @@ import { translate } from "@solodrama/i18n/vue";
 import axios from "axios";
 import { onScopeDispose, ref, watch } from "vue";
 import type { ProviderBalance } from "@solodrama/providers";
+import { mediaProviderConfig } from "@solodrama/tools-scaffold/mediaCompat";
 import { multiTenantEnabled, settings } from "@/stores/settings";
 import { useWorkspaceStore } from "@/stores/workspace";
 
@@ -88,7 +89,7 @@ export function useProviderBalances() {
     const configs = settings.value.mediaProviderConfigs as Record<string, Record<string, unknown>> | undefined;
     const previousEntries = new Map(providerBalances.value.map(entry => [entry.id, entry]));
     providerBalances.value = providers.filter(item => item.supportsBalance && !hiddenBalanceProviderIds.has(item.id)).map(provider => {
-      const configKey = JSON.stringify(configs?.[provider.id] ?? {});
+      const configKey = JSON.stringify(mediaProviderConfig(configs, provider.id));
       const previous = previousEntries.get(provider.id);
       if (previous?.configKey === configKey) {
         previous.label = provider.label;

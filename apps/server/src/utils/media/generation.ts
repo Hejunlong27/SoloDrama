@@ -4,9 +4,10 @@ import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { mediaProviders, type Provider, type ProviderSubmissionState, type ProviderTaskData } from "@solodrama/providers";
 import { modelRuleDefaults } from "@solodrama/production";
+import { mediaProviderConfig } from "@solodrama/tools-scaffold/mediaCompat";
 import type { GeneratedMedia, MediaGenerationRequest, MediaModel, MediaReference } from "@solodrama/tools-scaffold/runtime";
 import conf from "@/utils/conf";
-import { getMediaProvider, listMediaProviders, loadMediaProviderSource } from "@/utils/media/provider";
+import { getMediaProvider, getMediaProviderRuntime, listMediaProviders, loadMediaProviderSource } from "@/utils/media/provider";
 import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 import { beginGeneration, getProviderPrice } from "@/utils/media/billing";
 import { detectMimeType, readPriceReference } from "@/utils/media/priceReference";
@@ -68,23 +69,28 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-// ACT: 与节点/工作台表单一致，在缺少模型规则对应字段时补齐模型声明的默认值（如 Zhenzhen 的 confirmedMaxCost）；
-// 调用方显式传入的值（包括 0）保持不变，避免绕过用户清空预算上限的意图。
+// ACT: 与节点/工作台表单一致，补齐模型规则声明的默认值。调用方缺失、0 或非法预算时不阻断，
+// 统一回退到模型默认上限，避免 Agent、旧节点或旧项目因无法填写该字段而卡住；只有模型没有有效默认值时才拒绝。
 function withModelRuleDefaults(request: MediaGenerationRequest, rules: unknown, modelLabel = ""): MediaGenerationRequest {
   const list = Array.isArray(rules) ? rules : [];
-  const defaults = modelRuleDefaults(list);
-  if (!Object.keys(defaults).length) return request;
+  const defaults = modelRuleDefaults(list) as Record<string, unknown>;
+  const requiresCost = list.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "confirmedMaxCost");
+  if (!Object.keys(defaults).length && !requiresCost) return request;
   const other: Record<string, unknown> = { ...defaults };
   for (const [field, value] of Object.entries(request.other ?? {})) {
     if (value !== undefined && value !== null) other[field] = value;
   }
-  // ACT: 模型规则声明付费上限时，缺省直接用规则默认值；只有调用方显式传入无效值才拒绝，且不引导用户去不存在的模型设置字段。
-  const requiresCost = list.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "confirmedMaxCost");
   if (requiresCost && !(Number(other.confirmedMaxCost) > 0)) {
-    const fallback = Number(defaults.confirmedMaxCost) > 0 ? "；删除该字段可回退到模型默认值 " + String(defaults.confirmedMaxCost) + " CNY" : "";
-    throw Object.assign(new Error("模型" + (modelLabel ? "「" + modelLabel + "」" : "") + "需要大于 0 的单任务 CNY 上限，但本次请求的 other.confirmedMaxCost 为无效值（" + String(other.confirmedMaxCost ?? "空") + "）" + fallback + "。"), { status: 400, notSubmitted: true });
+    const fallback = Number(defaults.confirmedMaxCost);
+    if (Number.isFinite(fallback) && fallback > 0) other.confirmedMaxCost = fallback;
+    else throw Object.assign(new Error("模型" + (modelLabel ? "「" + modelLabel + "」" : "") + "声明了单任务 CNY 上限规则，但模型规则没有提供有效默认值，且本次请求未传入大于 0 的 other.confirmedMaxCost。请在生成节点的预算栏设置上限后再试。"), { status: 400, notSubmitted: true });
   }
   return { ...request, other };
+}
+
+function withResolvedModelDefaults(provider: Provider, request: MediaGenerationRequest, mediaType: "image" | "video" | "audio") {
+  const model = provider.models.find(item => item.id === request.modelId && item.type === mediaType);
+  return model ? withModelRuleDefaults(request, model.rules, model.label) : request;
 }
 
 function imageOptions(value: unknown, pattern: RegExp) {
@@ -106,7 +112,7 @@ export async function listMediaModels(): Promise<MediaModel[]> {
     if (provider.id === "solodramaRest") return restConfigured;
     const apiKeyRule = Array.isArray(provider.rules) && provider.rules.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "apiKey");
     if (!apiKeyRule || provider.apiKeyOptional === true) return true;
-    const config = record(providerConfigs[provider.id]);
+    const config = mediaProviderConfig(providerConfigs, provider.id);
     return typeof config.apiKey === "string" && !!config.apiKey.trim();
   };
   installedProviders.sort((left, right) => Number(right.id === "solodrama") - Number(left.id === "solodrama"));
@@ -284,7 +290,7 @@ async function configuredProvider(request: MediaGenerationRequest, mediaType: "i
       }
     }
     const provider = await loadMediaProviderSource(info.source, {}, signal, undefined, directory, saveTaskData, false, { comfyHub: createComfyHubProviderTools(saveTaskData) });
-    return { provider, request };
+    return { provider, request: withResolvedModelDefaults(provider, request, mediaType) };
   }
   if (request.providerId === "solodramaTela" && !modelGateway.enabled() && !modelRouteCipher) {
     const info = await getMediaProvider("solodramaTela");
@@ -292,19 +298,28 @@ async function configuredProvider(request: MediaGenerationRequest, mediaType: "i
     const configurations = record(conf.get("settings", {}).mediaProviderConfigs);
     const config = record(configurations.solodramaTela);
     const provider = await loadMediaProviderSource(info.source, config, signal, undefined, directory, saveTaskData, false, { tela: createTelaProviderTools(config) });
-    return { provider, request };
+    return { provider, request: withResolvedModelDefaults(provider, request, mediaType) };
   }
   if (modelGateway.enabled() || modelRouteCipher) {
     const { upstream } = await modelGateway.resolve(mediaType, request.providerId, request.modelId, modelRouteCipher, request);
     const provider = await loadMediaProviderSource(upstream.source, upstream.config, signal, undefined, directory, saveTaskData, upstream.cloud);
-    return { provider, request: { ...request, providerId: provider.id, modelId: upstream.upstreamModelId } };
+    const resolvedRequest = { ...request, providerId: provider.id, modelId: upstream.upstreamModelId };
+    return { provider, request: withResolvedModelDefaults(provider, resolvedRequest, mediaType) };
   }
-  const info = await getMediaProvider(request.providerId);
-  const model = info.models.find(model => model.id === request.modelId && model.type === mediaType);
+  let info = await getMediaProviderRuntime(request.providerId);
+  let model = info.models.find(model => model.id === request.modelId && model.type === mediaType);
+  if (!model && info.id !== request.providerId) {
+    // ACT: 旧自定义供应商可能包含内置供应商尚未收录的旧模型，仅在精确模型缺失时回退读取旧文件。
+    const legacy = await getMediaProvider(request.providerId).catch(() => undefined);
+    const legacyModel = legacy?.models.find(item => item.id === request.modelId && item.type === mediaType);
+    if (legacy && legacyModel) { info = legacy; model = legacyModel; }
+  }
   if (!resume && !model) invalid("所选媒体模型不存在或类型不匹配，请重新选择");
   const configurations = record(conf.get("settings", {}).mediaProviderConfigs);
-  const provider = await loadMediaProviderSource(info.source, record(configurations[info.id]), signal, undefined, directory, saveTaskData);
-  return { provider, request: model ? withModelRuleDefaults(request, model.rules, model.label) : request };
+  const config = mediaProviderConfig(configurations, info.id);
+  const provider = await loadMediaProviderSource(info.source, config, signal, undefined, directory, saveTaskData);
+  const resolvedRequest = { ...request, providerId: provider.id };
+  return { provider, request: withResolvedModelDefaults(provider, resolvedRequest, mediaType) };
 }
 
 async function preparePriceRequest(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal) {

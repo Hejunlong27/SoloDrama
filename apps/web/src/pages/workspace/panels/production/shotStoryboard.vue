@@ -163,6 +163,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, type ProductionCharacter, type ProductionDocument, type ProductionEpisode, type ProductionLocation, type ProductionProp, type ProductionScene, type ProductionShot, type ShotTake, type VideoPromptMode } from "@solodrama/production";
@@ -492,7 +493,14 @@ const referenceModeHint = computed(() => {
 });
 function storyboardCellLabel(shot: ProductionShot) { const sheet = props.document.storyboardSheets.find(item => item.id === shot.storyboardSheetId); const cells = sheet ? sheet.rows * sheet.columns : storyboardCellCount.value; return `${cells}宫格 ${(shot.storyboardCellIndex ?? 0) + 1}`; }
 function modelKey(model: Model) { return JSON.stringify([model.providerId, model.modelId]); }
-function pickModel(models: Model[], key: string) { try { const value = JSON.parse(key); return models.find(model => model.providerId === value[0] && model.modelId === value[1]); } catch { return undefined; } }
+function pickModel(models: Model[], key: string) {
+  try {
+    const value = JSON.parse(key);
+    const providerIds = new Set(models.map(model => model.providerId));
+    const resolvedProviderId = resolveMediaProviderId(value[0], providerIds);
+    return models.find(model => resolveMediaProviderId(model.providerId, providerIds) === resolvedProviderId && model.modelId === value[1]);
+  } catch { return undefined; }
+}
 function referenceImage(ids: string[]) { return ids.map(id => assetUrls.value[id]).find(Boolean) ?? ""; }
 function characterReference(item: ProductionCharacter, context = "") {
   const normalizedContext = context.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");

@@ -278,6 +278,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { computed, onScopeDispose, provide, ref, watch, type Component } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -391,14 +392,8 @@ const episodes = computed(() => [...(productionDocument.value?.episodes ?? [])].
 const comicChapters = computed(() => productionDocument.value?.comic?.chapters ?? []);
 const comicImageModels = computed(() => mediaModels.value.filter((model): model is MediaModel & { type: "image" } => model.type === "image"));
 const comicAudioModels = computed(() => mediaModels.value.filter((model): model is MediaModel & { type: "audio" } => model.type === "audio"));
-const defaultComicImageModelKey = computed(() => {
-  const model = projectSettings.value?.generationModels?.image;
-  return model ? JSON.stringify([model.providerId, model.modelId]) : "";
-});
-const defaultComicAudioModelKey = computed(() => {
-  const model = projectSettings.value?.generationModels?.audio;
-  return model ? JSON.stringify([model.providerId, model.modelId]) : comicAudioModels.value[0] ? JSON.stringify([comicAudioModels.value[0].providerId, comicAudioModels.value[0].modelId]) : "";
-});
+const defaultComicImageModelKey = computed(() => defaultModelKey("image"));
+const defaultComicAudioModelKey = computed(() => defaultModelKey("audio") || (comicAudioModels.value[0] ? modelKey(comicAudioModels.value[0]) : ""));
 const comicGeneratingPanelIds = computed(() => (productionDocument.value?.generationJobs ?? []).filter(job => job.kind === "comicPanelImage" && job.status === "generating").map(job => job.targetId));
 const comicGeneratingBubbleIds = computed(() => (productionDocument.value?.generationJobs ?? []).filter(job => job.kind === "comicVoice" && job.status === "generating").map(job => job.targetId));
 const comicPendingGeneration = computed(() => (productionDocument.value?.generationJobs ?? []).some(job => (job.kind === "comicPanelImage" || job.kind === "comicVoice") && job.status === "generating"));
@@ -434,7 +429,9 @@ function defaultModelKey(type: "image" | "video" | "audio" | "text") {
   const selection: ProjectGenerationModel | undefined = projectSettings.value?.generationModels?.[type];
   if (!selection) return "";
   const models: Array<LanguageModel | MediaModel> = type === "text" ? languageModels.value : mediaModels.value.filter(model => model.type === type);
-  const model = models.find(item => item.providerId === selection.providerId && item.modelId === selection.modelId);
+  const providerIds = new Set(models.map(model => model.providerId));
+  const providerId = resolveMediaProviderId(selection.providerId, providerIds);
+  const model = models.find(item => resolveMediaProviderId(item.providerId, providerIds) === providerId && item.modelId === selection.modelId);
   return model ? modelKey(model) : "";
 }
 function defaultMediaModel(type: "image" | "video" | "audio") {
@@ -661,13 +658,21 @@ async function startGeneration(targetType: string, targetId: string, mediaType: 
   }
 }
 async function handleStudioGenerate(payload: Record<string, unknown>) {
-  const model = mediaModels.value.find(item => item.providerId === payload.providerId && item.modelId === payload.modelId);
+  const providerIds = new Set(mediaModels.value.map(model => model.providerId));
+  const providerId = resolveMediaProviderId(String(payload.providerId ?? ""), providerIds);
+  const model = mediaModels.value.find(item => resolveMediaProviderId(item.providerId, providerIds) === providerId && item.modelId === payload.modelId);
   if (!model) return ElMessage.warning("所选媒体模型不存在，请刷新后重试");
   const { targetType, targetId, mediaType, providerId: _providerId, modelId: _modelId, ...extra } = payload;
   await startGeneration(String(targetType), String(targetId), mediaType as "image" | "video" | "audio", model, extra);
 }
 function pickMediaModel(key?: string) {
-  return key ? mediaModels.value.find(model => modelKey(model) === key) : undefined;
+  if (!key) return undefined;
+  const providerIds = new Set(mediaModels.value.map(model => model.providerId));
+  try {
+    const [providerId, modelId] = JSON.parse(key) as [string, string];
+    const resolvedProviderId = resolveMediaProviderId(providerId, providerIds);
+    return mediaModels.value.find(model => resolveMediaProviderId(model.providerId, providerIds) === resolvedProviderId && model.modelId === modelId);
+  } catch { return undefined; }
 }
 async function generateDesignerReference(kind: AssetKind, id: string, modelKeyValue?: string) {
   const targetType = kind === "character" ? "characterReference" : kind === "location" ? "locationReference" : "propReference";
@@ -767,13 +772,17 @@ function addAssetEntity(kind: AssetKind) {
   markStudioDirty();
 }
 async function generateVideoDubbing(payload: Record<string, unknown>) {
-  const model = audioModels.value.find(item => item.providerId === payload.providerId && item.modelId === payload.modelId);
+  const providerIds = new Set(audioModels.value.map(item => item.providerId));
+  const providerId = resolveMediaProviderId(String(payload.providerId ?? ""), providerIds);
+  const model = audioModels.value.find(item => resolveMediaProviderId(item.providerId, providerIds) === providerId && item.modelId === payload.modelId);
   if (!model) return ElMessage.warning("所选音频模型不存在，请刷新后重试");
   const { providerId: _providerId, modelId: _modelId, ...extra } = payload;
   await startGeneration("videoDubbing", String(payload.targetId), "audio", model, extra);
 }
 async function generateVoiceDesign(payload: Record<string, unknown>) {
-  const model = audioModels.value.find(item => item.providerId === payload.providerId && item.modelId === payload.modelId);
+  const providerIds = new Set(audioModels.value.map(item => item.providerId));
+  const providerId = resolveMediaProviderId(String(payload.providerId ?? ""), providerIds);
+  const model = audioModels.value.find(item => resolveMediaProviderId(item.providerId, providerIds) === providerId && item.modelId === payload.modelId);
   if (!model) return ElMessage.warning("所选语音模型不存在，请刷新后重试");
   if (!voiceDesignerCharacterId.value) return ElMessage.warning("请选择角色");
   const { providerId: _providerId, modelId: _modelId, ...extra } = payload;

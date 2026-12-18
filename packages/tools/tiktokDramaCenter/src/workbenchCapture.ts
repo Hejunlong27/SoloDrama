@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import { writeAtomic } from "@solodrama/file";
+import { canonicalMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import type { ToolContext } from "@solodrama/tools-scaffold/runtime";
 import type { BatchConfig, DramaPlan } from "./types";
 import { ensureImageWithinLimit } from "./mediaLimits";
@@ -36,7 +37,7 @@ function expectedSection(section: CaptureTarget["section"]) {
 function modelKey(value: string | undefined) {
   if (!value?.trim()) return undefined;
   const [providerId, modelId] = value.includes("::") ? value.split("::", 2) : ["", value];
-  return { providerId, modelId };
+  return { providerId: providerId ? canonicalMediaProviderId(providerId) : "", modelId };
 }
 function languageCode(language: BatchConfig["language"]) { return language === "es" ? "es" : language === "en" ? "en" : "zh-CN"; }
 

@@ -24,6 +24,7 @@ import { readDocument } from "@/utils/documents";
 import { createMcpAgentTools } from "@/utils/mcp/servers";
 import { currentIdentity } from "@/utils/multiTenant/context";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
+import { canonicalMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import * as mediaTasks from "@/utils/media/tasks";
 import * as production from "@/utils/production";
 import * as longVideo from "@/utils/longVideo";
@@ -181,7 +182,7 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
         if (!value || typeof value !== "object" || Array.isArray(value)) return null;
         const { providerId, modelId } = value as Record<string, unknown>;
         return typeof providerId === "string" && providerId && typeof modelId === "string" && modelId
-          ? { providerId, modelId } : null;
+          ? { providerId: canonicalMediaProviderId(providerId), modelId } : null;
       },
       generateImage: (request, signal) => generate("image", request, signal),
       generateVideo: (request, signal) => generate("video", request, signal),

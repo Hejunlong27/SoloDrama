@@ -4,6 +4,7 @@ import { createAssistantMessageEventStream, type AssistantMessage, type Context,
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import type { MediaGenerationRequest, MediaModel } from "@solodrama/tools-scaffold/runtime";
 import type { NodeOutput } from "./values";
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { readNodeModels, subscribeNodeModels } from "./modelCatalog";
 export { invalidateNodeModels, readNodeModels, subscribeNodeModels } from "./modelCatalog";
 
@@ -42,14 +43,16 @@ export function findNodeModel<T extends ModelIdentity>(models: readonly T[], sel
   } else identity = selection;
   if (!identity || typeof identity.providerId !== "string" || !identity.providerId
     || typeof identity.modelId !== "string" || !identity.modelId) return;
-  return models.find(model => model.providerId === identity.providerId && (model.modelId === identity.modelId
+  const availableProviderIds = new Set(models.map(model => model.providerId));
+  const providerId = resolveMediaProviderId(identity.providerId, availableProviderIds);
+  return models.find(model => resolveMediaProviderId(model.providerId, availableProviderIds) === providerId && (model.modelId === identity.modelId
     || identity.providerId === "multiTenant" && model.routeId === identity.modelId));
 }
 
 export function useNodeModelSelection<T extends ModelIdentity>(models: MaybeRefOrGetter<readonly T[]>, selection: Ref<string>) {
   const selected = computed(() => findNodeModel(toValue(models), selection.value));
   watch(selected, model => {
-    if (!model || model.providerId !== "multiTenant") return;
+    if (!model) return;
     const key = getNodeModelKey(model);
     if (selection.value !== key) selection.value = key;
   }, { immediate: true, flush: "sync" });

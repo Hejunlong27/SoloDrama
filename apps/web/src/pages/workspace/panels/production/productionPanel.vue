@@ -316,6 +316,7 @@
     <voiceDesignDialog v-if="document" v-model="voiceDesignerVisible" :directory="directory" :document="document" :characterId="voiceDesignerCharacterId" :audioModels="audioModels" @dirty="markDirty" @generate="generateVoiceDesign" />
   </section>
 </template><script setup lang="ts">
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { computed, nextTick, onMounted, onScopeDispose, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -593,7 +594,9 @@ function mediaModelKey(model: MediaModel) {
 function pickModel<T extends LanguageModel | MediaModel>(models: T[], key: string) {
   try {
     const value = JSON.parse(key);
-    return models.find(model => model.providerId === value[0] && model.modelId === value[1]);
+    const providerIds = new Set(models.map(model => model.providerId));
+    const providerId = resolveMediaProviderId(value[0], providerIds);
+    return models.find(model => resolveMediaProviderId(model.providerId, providerIds) === providerId && model.modelId === value[1]);
   } catch { return undefined; }
 }
 
@@ -872,7 +875,9 @@ function defaultModelKey(type: "image" | "video" | "audio" | "text") {
   const selection: ProjectGenerationModel | undefined = projectSettings.value?.generationModels?.[type];
   if (!selection) return "";
   const models = type === "text" ? languageModels.value : mediaModels.value.filter(model => model.type === type);
-  const model = models.find(item => item.providerId === selection.providerId && item.modelId === selection.modelId);
+  const providerIds = new Set(models.map(model => model.providerId));
+  const providerId = resolveMediaProviderId(selection.providerId, providerIds);
+  const model = models.find(item => resolveMediaProviderId(item.providerId, providerIds) === providerId && item.modelId === selection.modelId);
   return model ? modelKey(model) : "";
 }
 function defaultMediaModel(type: "image" | "video" | "audio") {
@@ -1277,9 +1282,10 @@ async function startGeneration(targetType: string, targetId: string, mediaType: 
 }
 
 async function handleStudioGenerate(payload: Record<string, unknown>) {
-  const providerId = String(payload.providerId ?? "");
+  const providerIds = new Set(mediaModels.value.map(model => model.providerId));
+  const providerId = resolveMediaProviderId(String(payload.providerId ?? ""), providerIds);
   const modelId = String(payload.modelId ?? "");
-  const model = mediaModels.value.find(item => item.providerId === providerId && item.modelId === modelId);
+  const model = mediaModels.value.find(item => resolveMediaProviderId(item.providerId, providerIds) === providerId && item.modelId === modelId);
   if (!model) return ElMessage.warning("所选媒体模型不存在，请刷新后重试");
   const { targetType, targetId, mediaType, providerId: _providerId, modelId: _modelId, ...extra } = payload;
   await startGeneration(String(targetType), String(targetId), mediaType as "image" | "video" | "audio", model, extra);
@@ -1310,9 +1316,10 @@ async function generateVoice() {
 }
 
 async function generateVoiceDesign(payload: Record<string, unknown>) {
-  const providerId = String(payload.providerId ?? "");
+  const providerIds = new Set(audioModels.value.map(model => model.providerId));
+  const providerId = resolveMediaProviderId(String(payload.providerId ?? ""), providerIds);
   const modelId = String(payload.modelId ?? "");
-  const model = audioModels.value.find(item => item.providerId === providerId && item.modelId === modelId);
+  const model = audioModels.value.find(item => resolveMediaProviderId(item.providerId, providerIds) === providerId && item.modelId === modelId);
   if (!model) return ElMessage.warning("所选语音模型不存在，请刷新后重试");
   if (!voiceDesignerCharacterId.value) return ElMessage.warning("请选择角色");
   const { providerId: _providerId, modelId: _modelId, ...extra } = payload;

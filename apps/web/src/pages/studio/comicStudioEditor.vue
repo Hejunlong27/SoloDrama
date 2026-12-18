@@ -227,6 +227,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import type { ComicAudioClip, ComicBubble, ComicChapter, ComicDocument, ComicMotionItem, ComicPage, ComicPanel, ComicSubtitleClip, ProductionAsset, ProductionCharacter, ProductionLocation, ProductionProp, ProductionGenerationJob } from "@solodrama/production";
@@ -411,16 +412,20 @@ watch(draft, value => {
   emit("update:comic", cloneComic(value));
 }, { deep: true });
 watch([() => props.imageModels, () => props.defaultImageModelKey], () => {
-  if (imageModelKey.value && props.imageModels.some(model => modelKey(model) === imageModelKey.value)) return;
-  imageModelKey.value = props.defaultImageModelKey || (props.imageModels[0] ? modelKey(props.imageModels[0]) : "");
+  const selected = imageModelKey.value ? parseModelKey(imageModelKey.value) : undefined;
+  if (selected) { imageModelKey.value = modelKey(selected); return; }
+  const preferred = props.defaultImageModelKey ? parseModelKey(props.defaultImageModelKey) : undefined;
+  imageModelKey.value = preferred ? modelKey(preferred) : (props.imageModels[0] ? modelKey(props.imageModels[0]) : "");
 }, { immediate: true });
 watch(imageModelKey, () => {
   if (!imageRatioOptions.value.includes(imageRatio.value)) imageRatio.value = imageRatioOptions.value[0] || "9:16";
   if (!imageSizeOptions.value.includes(imageSize.value)) imageSize.value = imageSizeOptions.value[0] || "";
 }, { immediate: true });
 watch([() => props.audioModels, () => props.defaultAudioModelKey], () => {
-  if (audioModelKey.value && props.audioModels.some(model => modelKey(model) === audioModelKey.value)) return;
-  audioModelKey.value = props.defaultAudioModelKey || (props.audioModels[0] ? modelKey(props.audioModels[0]) : "");
+  const selected = audioModelKey.value ? parseAudioModelKey(audioModelKey.value) : undefined;
+  if (selected) { audioModelKey.value = modelKey(selected); return; }
+  const preferred = props.defaultAudioModelKey ? parseAudioModelKey(props.defaultAudioModelKey) : undefined;
+  audioModelKey.value = preferred ? modelKey(preferred) : (props.audioModels[0] ? modelKey(props.audioModels[0]) : "");
 }, { immediate: true });
 watch(voiceOptions, options => {
   if (options.length && !options.some(option => option.voice === voiceId.value)) voiceId.value = options[0]!.voice;
@@ -437,13 +442,17 @@ function modelKey(model: MediaModel) { return JSON.stringify([model.providerId, 
 function parseAudioModelKey(value: string) {
   try {
     const [providerId, modelId] = JSON.parse(value) as [string, string];
-    return props.audioModels.find(model => model.providerId === providerId && model.modelId === modelId);
+    const providerIds = new Set(props.audioModels.map(model => model.providerId));
+    const resolvedProviderId = resolveMediaProviderId(providerId, providerIds);
+    return props.audioModels.find(model => resolveMediaProviderId(model.providerId, providerIds) === resolvedProviderId && model.modelId === modelId);
   } catch { return undefined; }
 }
 function parseModelKey(value: string) {
   try {
     const [providerId, modelId] = JSON.parse(value) as [string, string];
-    return props.imageModels.find(model => model.providerId === providerId && model.modelId === modelId);
+    const providerIds = new Set(props.imageModels.map(model => model.providerId));
+    const resolvedProviderId = resolveMediaProviderId(providerId, providerIds);
+    return props.imageModels.find(model => resolveMediaProviderId(model.providerId, providerIds) === resolvedProviderId && model.modelId === modelId);
   } catch { return undefined; }
 }
 function selectChapter(id: string) {
