@@ -37,7 +37,7 @@ import axios from "axios";
 import { ElButton, ElMessage, ElTag } from "element-plus";
 import { IconAlertTriangle, IconCheck, IconChecklist, IconClock, IconLoader2, IconRefresh, IconRotateClockwise, IconX } from "@tabler/icons-vue";
 import type { ProductionDocument } from "@solodrama/production";
-import { projectStudioLocalizationTask, projectStudioMediaTask, projectStudioProductionJob, projectStudioSkillRun, sortStudioTasks, type StudioLocalizationTaskRecord, type StudioMediaTaskRecord, type StudioTask, type StudioTaskState } from "@solodrama/node-shared/studioTasks";
+import { projectStudioMediaTask, projectStudioProductionJob, projectStudioSkillRun, sortStudioTasks, type StudioMediaTaskRecord, type StudioTask, type StudioTaskState } from "@solodrama/node-shared/studioTasks";
 import { studioSkillRunsPath, type StudioSkillRun } from "@solodrama/node-shared/studioSkills";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import http from "@/lib/http";
@@ -69,23 +69,14 @@ async function readStudioSkillRuns(directory: string) {
   return Array.isArray(value.runs) ? value.runs : [];
 }
 
-async function readStudioLocalizationTasks(directory: string) {
-  const files = useWorkspaceFiles(directory);
-  const { entries } = await files.list(".solodrama").catch(() => ({ entries: [] as { name: string; type: "file" | "directory" }[] }));
-  if (!entries.some(entry => entry.name === "localizationTasks.json" && entry.type === "file")) return [];
-  const value = await files.readJson<{ tasks?: StudioLocalizationTaskRecord[] }>(".solodrama/localizationTasks.json");
-  return Array.isArray(value.tasks) ? value.tasks : [];
-}
-
 async function load() {
   if (!props.directory || loading.value) return;
   loading.value = true;
   try {
-    const [mediaResponse, production, skillRuns, localizationTasks] = await Promise.all([
+    const [mediaResponse, production, skillRuns] = await Promise.all([
       axios.get<{ code: number; data: StudioMediaTaskRecord[]; message?: string }>("/api/ai/media/tasks/list", { params: { directory: props.directory, limit: 500 }, headers: { "x-solodrama-workspace": "1" } }),
       http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } }),
       readStudioSkillRuns(props.directory),
-      readStudioLocalizationTasks(props.directory),
     ]);
     if (mediaResponse.data.code !== 200 || !Array.isArray(mediaResponse.data.data)) throw new Error(mediaResponse.data.message || "读取媒体任务失败");
     productionRevision.value = production.revision;
@@ -93,7 +84,6 @@ async function load() {
       ...mediaResponse.data.data.map(projectStudioMediaTask),
       ...production.generationJobs.map(projectStudioProductionJob),
       ...skillRuns.map(projectStudioSkillRun),
-      ...localizationTasks.map(projectStudioLocalizationTask),
     ]);
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "读取任务失败"); }
   finally { loading.value = false; }

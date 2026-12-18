@@ -1,4 +1,4 @@
-import type { ComicStudioSettings, ShortDramaStudioSettings, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
+import type { ShortDramaStudioSettings, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import type { StudioKind } from "@solodrama/node-shared/studioCatalog";
 
 export type ProjectSetupValue = Pick<SoloDramaProjectSettings,
@@ -7,7 +7,6 @@ export type ProjectSetupValue = Pick<SoloDramaProjectSettings,
   brief?: string;
   studioKind?: StudioKind;
   shortDrama?: ShortDramaStudioSettings;
-  comic?: ComicStudioSettings;
   tts: Pick<SoloDramaProjectSettings["tts"], "voice" | "speed">;
 };
 
@@ -16,15 +15,11 @@ export function buildProjectSettings(value: ProjectSetupValue, existing?: SoloDr
   const shortDrama = value.shortDrama
     ? { ...(existing?.shortDrama ?? {}), ...value.shortDrama }
     : existing?.shortDrama;
-  const comic = value.comic
-    ? { ...(existing?.comic ?? {}), ...value.comic }
-    : existing?.comic;
   return {
     version: 1,
     id: existing?.id ?? crypto.randomUUID(),
     studioKind: value.studioKind ?? existing?.studioKind ?? "shortDrama",
     ...(shortDrama ? { shortDrama } : {}),
-    ...(comic ? { comic } : {}),
     brief: value.brief ?? existing?.brief,
     name: value.name,
     createdAt: existing?.createdAt ?? now,

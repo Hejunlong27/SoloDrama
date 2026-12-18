@@ -21,14 +21,10 @@ function studioKind(value: unknown) {
   return (value as Record<string, unknown>).studioKind === "comic" ? "comic" as const : "shortDrama" as const;
 }
 
-type StudioModule = "shortDrama" | "ecommerce" | "comic";
+type StudioModule = "shortDrama";
 
-function studioModule(value: unknown): StudioModule {
-  if (studioKind(value) === "comic") return "comic";
-  if (!value || typeof value !== "object" || Array.isArray(value)) return "shortDrama";
-  const shortDrama = (value as Record<string, unknown>).shortDrama;
-  if (!shortDrama || typeof shortDrama !== "object" || Array.isArray(shortDrama)) return "shortDrama";
-  return (shortDrama as Record<string, unknown>).creationMode === "ecommerce" ? "ecommerce" : "shortDrama";
+function studioModule(): StudioModule {
+  return "shortDrama";
 }
 
 function projectId(value: unknown) {
@@ -59,6 +55,7 @@ export default Router().get("/", async (req, res) => {
         readJsonFile(resolve(directory, ".solodrama", "production.json"), maxProductionBytes).catch(() => undefined),
       ]);
       if (!projectFile && !productionFile) continue;
+      if (studioKind(projectFile?.value) === "comic") continue;
       const id = projectId(projectFile?.value) || projectId(productionFile?.value);
       if (!id) continue;
       const directoryInfo = await stat(directory);
@@ -74,7 +71,7 @@ export default Router().get("/", async (req, res) => {
         directory,
         name: projectName(projectFile?.value, projectName(productionFile?.value, entry.name)),
         studioKind: studioKind(projectFile?.value),
-        studioModule: studioModule(projectFile?.value),
+        studioModule: studioModule(),
         lastOpenedAt,
         ...(typeof revisionValue === "number" && Number.isSafeInteger(revisionValue) && revisionValue >= 0 ? { revision: revisionValue } : {}),
       });

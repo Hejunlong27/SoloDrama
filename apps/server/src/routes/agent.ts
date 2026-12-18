@@ -19,8 +19,8 @@ const inputSchema = z.object({
   sessionFile: z.string().regex(/^[\w-]+\.jsonl$/).optional(),
   resendFrom: z.string().min(1).max(128).optional(),
   streamingBehavior: z.enum(["steer", "followUp"]).optional(),
-  studioKind: z.enum(["shortDrama", "comic"]).optional(),
-  studioScene: z.enum(["script", "assets", "storyboard", "director", "production", "promotion", "localization", "ecommerce", "comic"]).optional(),
+  studioKind: z.literal("shortDrama").optional(),
+  studioScene: z.enum(["script", "assets", "storyboard", "director", "production"]).optional(),
   canvas: z.strictObject({
     // 允许空 id：尚未打开画布时前端仍会带上画布上下文，Agent 可据此调用 addCanvas/getCanvas。
     id: z.string().max(256),

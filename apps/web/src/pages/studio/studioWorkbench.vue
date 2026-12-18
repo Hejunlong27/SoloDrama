@@ -8,26 +8,21 @@
     <button type="button" @click="goStudio">返回工作室</button>
   </div>
   <shortDramaWorkbench
-    v-else-if="project && studioKind === 'shortDrama'"
+    v-else-if="project"
     :key="project.id || project.directory"
     :project="project"
     :initialSection="initialSection" />
-  <comicStudioWorkbench v-else-if="project" />
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
-import useWorkspaceFiles from "@/lib/workspaceFiles";
 import shortDramaWorkbench from "./shortDramaWorkbench.vue";
-import comicStudioWorkbench from "./comicStudioWorkbench.vue";
 
 const route = useRoute();
 const router = useRouter();
 const workspaceStore = useWorkspaceStore();
 const project = ref<Project>();
-const studioKind = ref<"shortDrama" | "comic">("shortDrama");
 const loading = ref(true);
 const error = ref("");
 let resolveToken = 0;
@@ -47,19 +42,7 @@ async function resolveProject() {
     await workspaceStore.discoverProjects();
     const found = workspaceStore.projectList.find(item => item.id === String(route.params.projectId || ""));
     if (!found) throw new Error("项目不存在、未注册，或当前工作区不可访问。");
-    let kind: "shortDrama" | "comic" = found.studioKind === "comic" ? "comic" : "shortDrama";
-    if (kind !== "comic") {
-      const files = useWorkspaceFiles(found.directory);
-      const settings = await readSoloDramaProject(files).catch(() => undefined);
-      if (settings?.studioKind === "comic") {
-        kind = "comic";
-      } else if (!settings?.studioKind) {
-        const production = await files.readJson<{ studioKind?: string }>(".solodrama/production.json").catch(() => undefined);
-        if (production?.studioKind === "comic") kind = "comic";
-      }
-    }
     if (token !== resolveToken) return;
-    studioKind.value = kind;
     project.value = found;
   } catch (cause) {
     if (token !== resolveToken) return;

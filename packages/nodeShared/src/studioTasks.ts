@@ -1,7 +1,7 @@
 import type { ProductionGenerationJob } from "@solodrama/production";
 import type { StudioSkillRun } from "./studioSkills";
 
-export type StudioTaskSource = "media" | "production" | "skill" | "localization";
+export type StudioTaskSource = "media" | "production" | "skill";
 export type StudioTaskState = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted" | "needsReview";
 export type StudioTask = {
   id: string;
@@ -41,23 +41,6 @@ export type StudioMediaTaskRecord = {
   result?: { code: number; data: Array<unknown> | null; message: string };
 };
 
-export type StudioLocalizationTaskRecord = {
-  id: string;
-  label: string;
-  kind: string;
-  description?: string;
-  status: "pending" | "queued" | "running" | "completed" | "failed" | "cancelled" | "blocked";
-  providerType?: string;
-  provider?: { providerId: string; modelId: string } | null;
-  sourceVideoPath?: string;
-  sourceLanguage?: string;
-  targetLanguage?: string;
-  error?: string;
-  resultCount?: number;
-  createdAt?: number;
-  updatedAt?: number;
-};
-
 export function mediaTaskState(state: StudioMediaTaskRecord["state"]): StudioTaskState {
   if (state === "running") return "running";
   if (state === "interrupted") return "interrupted";
@@ -86,28 +69,6 @@ export function projectStudioMediaTask(task: StudioMediaTaskRecord): StudioTask 
     updatedAt: task.updatedAt,
     canCancel: task.state === "running",
     canRetry: task.state === "cancelled" || (task.state === "failed" && !["submitted", "accepted", "unknown"].includes(task.submissionState ?? "")),
-  };
-}
-
-export function projectStudioLocalizationTask(task: StudioLocalizationTaskRecord): StudioTask {
-  const state: StudioTaskState = task.status === "queued" ? "queued" : task.status === "running" ? "running" : task.status === "completed" ? "succeeded" : task.status === "cancelled" ? "cancelled" : task.status === "pending" || task.status === "blocked" ? "needsReview" : "failed";
-  return {
-    id: `localization:${task.id}`,
-    taskId: task.id,
-    source: "localization",
-    kind: task.kind,
-    title: task.label,
-    state,
-    mediaType: task.providerType === "video" ? "video" : task.providerType === "audio" ? "audio" : task.providerType === "image" ? "image" : undefined,
-    providerId: task.provider?.providerId,
-    modelId: task.provider?.modelId,
-    prompt: task.description,
-    error: task.error,
-    resultCount: task.resultCount ?? 0,
-    createdAt: task.createdAt ?? Date.now(),
-    updatedAt: task.updatedAt ?? task.createdAt ?? Date.now(),
-    canCancel: false,
-    canRetry: false,
   };
 }
 

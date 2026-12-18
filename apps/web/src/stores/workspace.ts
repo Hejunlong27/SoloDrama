@@ -8,7 +8,7 @@ export type Project = {
   directory: string;
   name: string;
   studioKind?: "shortDrama" | "comic";
-  studioModule?: "shortDrama" | "ecommerce" | "comic";
+  studioModule?: "shortDrama";
   lastOpenedAt: number;
   revision?: number;
 };

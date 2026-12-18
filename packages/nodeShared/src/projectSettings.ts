@@ -28,14 +28,8 @@ export type ComicStudioSettings = {
 };
 
 export type ShortDramaStudioSettings = {
-  creationMode: "scriptCreation" | "uploadScript" | "localization" | "ecommerce" | "canvas";
+  creationMode: "scriptCreation" | "uploadScript" | "canvas";
   segmentDuration?: number;
-  localizationMode?: "redraw" | "translate";
-  sourceLanguage?: string;
-  targetLanguage?: string;
-  sourceVideoPath?: string;
-  outputDirectory?: string;
-  ecommerceEntry?: "remakeVideo" | "product" | "character";
   genre?: string;
   topic?: string;
   topicPrompt?: string;
@@ -44,14 +38,6 @@ export type ShortDramaStudioSettings = {
   scriptEngine?: string;
   transcript?: string;
   skillId?: string;
-  ecommerce?: {
-    template?: string;
-    productName?: string;
-    sellingPoints?: string;
-    hook?: string;
-    creative?: string;
-    preference?: string;
-  };
 };
 
 export type SoloDramaProjectSettings = {

@@ -11,7 +11,7 @@ import type { ThinkingLevel } from "@/lib/modelReasoning";
 
 export async function runDelegatedAgent(options: {
   cwd: string; parentFile?: string; name: string; task: string; message?: AgentPeerMessage;
-  providerId: string; modelId: string; thinkingLevel?: ThinkingLevel; studioKind?: "shortDrama" | "comic"; studioScene?: string;
+  providerId: string; modelId: string; thinkingLevel?: ThinkingLevel; studioKind?: "shortDrama"; studioScene?: string;
   canvas?: CanvasContext; signal?: AbortSignal; send: (event: AgentEvent) => void; onProgress?: (text: string) => void;
   onCanvasCancel?: (reason: Error) => void; onReady?: () => void;
 }) {
