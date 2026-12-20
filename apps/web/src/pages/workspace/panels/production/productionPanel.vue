@@ -321,7 +321,7 @@ import { computed, nextTick, onMounted, onScopeDispose, ref, toRaw, watch } from
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconArrowLeft, IconCheck, IconCpu, IconDots, IconFolderOpen, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconReceipt, IconRefresh, IconSparkles, IconVector } from "@tabler/icons-vue";
-import { episodeScriptPath, groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type ScriptUnderstanding, type VideoModelCapability, type VideoPromptMode } from "@solodrama/production";
+import { episodeScriptPath, groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, summarizeProductionStages, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type StageIssue, type StageStatus, type StageSummary, type ScriptUnderstanding, type VideoModelCapability, type VideoPromptMode } from "@solodrama/production";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { dimensionsFor, projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
 import { styleByKey } from "@solodrama/node-shared/styleLibrary";
@@ -345,7 +345,7 @@ import useWorkspaceFiles from "@/lib/workspaceFiles";
 import type { CanvasImportRequest, CanvasSource, CanvasSourcePreview } from "./canvasSourceTypes";
 
 type AssetKind = "character" | "location" | "prop";
-type ShortDramaStage = { value: string; tab: string; label: string; step: string; count: number; done: boolean; warning: string; assetKind?: AssetKind };
+type ShortDramaStage = { value: string; tab: string; label: string; step: string; count: number; done: boolean; warning: string; status: StageStatus; blockers: StageIssue[]; assetKind?: AssetKind };
 type LanguageModel = { providerId: string; providerLabel: string; modelId: string; label: string };
 type MediaModel = { providerId: string; providerLabel: string; modelId: string; label: string; type: "image" | "video" | "audio"; category?: string; durationResolutionMap?: { duration: number[]; resolution: string[] }[] };
 type GenerationResult = { itemId: string; taskId: string };
@@ -539,23 +539,31 @@ const projectAspectRatio = computed({
   get: () => projectSettings.value?.aspectRatio || document.value?.output.aspectRatio || "9:16",
   set: (value: string) => applyAspectRatio(value),
 });
+function stageWarning(summary: StageSummary) {
+  const issues = [...summary.blockers, ...summary.warnings];
+  if (!issues.length) return "";
+  return issues.length > 1 ? `${issues[0]!.message} 等 ${issues.length} 项` : issues[0]!.message;
+}
 const shortDramaStages = computed<ShortDramaStage[]>(() => {
-  const characters = document.value?.characters ?? [];
-  const propsList = document.value?.props ?? [];
-  const locations = document.value?.locations ?? [];
-  const episodes = document.value?.episodes ?? [];
-  const shots = allShots.value;
-  const timeline = document.value?.timeline ?? [];
+  const current = document.value;
+  if (!current) return [];
+  const summaries = new Map(summarizeProductionStages(current, { expectedEpisodeCount: projectSettings.value?.episodeCount }).map(summary => [summary.stage, summary]));
+  const summary = (stage: StageSummary["stage"]) => summaries.get(stage) ?? { stage, status: "not_started" as const, completedCount: 0, totalCount: 0, blockers: [], warnings: [] };
+  const stage = (value: string, tab: string, label: string, step: string, count: number, item: StageSummary, assetKind?: AssetKind): ShortDramaStage => ({
+    value, tab, label, step, count, done: item.status === "approved", warning: stageWarning(item), status: item.status, blockers: item.blockers, ...(assetKind ? { assetKind } : {}),
+  });
+  const characters = summary("assets:character");
+  const propList = summary("assets:prop");
+  const locations = summary("assets:location");
   return [
-    { value: "script", tab: "script", label: "故事剧本", step: "1", count: episodes.length, done: episodes.some(episode => !!episode.script?.trim()), warning: "" },
-    { value: "assets:character", tab: "assets", assetKind: "character", label: "角色", step: "2", count: characters.length, done: characters.length > 0 && characters.every(item => item.confirmed), warning: characters.some(item => item.referenceImages.length === 0) ? "有角色缺少参考图" : "" },
-    { value: "assets:prop", tab: "assets", assetKind: "prop", label: "道具", step: "3", count: propsList.length, done: propsList.length > 0 && propsList.every(item => item.confirmed), warning: propsList.some(item => item.referenceImages.length === 0) ? "有道具缺少参考图" : "" },
-    { value: "assets:location", tab: "assets", assetKind: "location", label: "场景", step: "4", count: locations.length, done: locations.length > 0 && locations.every(item => item.confirmed), warning: locations.some(item => item.referenceImages.length === 0) ? "有场景缺少参考图" : "" },
-    { value: "storyboard", tab: "storyboard", label: "分镜", step: "5", count: shots.length, done: shots.length > 0 && shots.every(item => !!shotPromptForMode(item.shot, "h3") || !!shotPromptForMode(item.shot, "happywan") || !!shotPromptForMode(item.shot, "general") || item.shot.takes.length > 0), warning: missingPromptCount.value > 0 ? `${missingPromptCount.value} 个镜头缺少提示词` : "" },
-    { value: "timeline", tab: "timeline", label: "合成视频", step: "6", count: timeline.length, done: timeline.length > 0, warning: "" },
+    stage("script", "script", "故事剧本", "1", current.episodes.length, summary("script")),
+    stage("assets:character", "assets", "角色", "2", current.characters.length, characters, "character"),
+    stage("assets:prop", "assets", "道具", "3", current.props.length, propList, "prop"),
+    stage("assets:location", "assets", "场景", "4", current.locations.length, locations, "location"),
+    stage("storyboard", "storyboard", "分镜", "5", allShots.value.length, summary("storyboard")),
+    stage("timeline", "timeline", "合成视频", "6", current.timeline.length, summary("timeline")),
   ];
-});
-const shotOptions = computed(() => allShots.value.map(item => ({ id: item.shot.id, label: `第${item.episode.number}集 · 场${item.scene.number} · 镜头${item.shot.number} · ${item.shot.title || item.shot.description.slice(0, 18)}`, sceneTitle: item.scene.title, episodeId: item.episode.id, episodeNumber: item.episode.number, episodeTitle: item.episode.title, shotNumber: item.shot.number })));
+});const shotOptions = computed(() => allShots.value.map(item => ({ id: item.shot.id, label: `第${item.episode.number}集 · 场${item.scene.number} · 镜头${item.shot.number} · ${item.shot.title || item.shot.description.slice(0, 18)}`, sceneTitle: item.scene.title, episodeId: item.episode.id, episodeNumber: item.episode.number, episodeTitle: item.episode.title, shotNumber: item.shot.number })));
 const selectedShotContext = computed(() => allShots.value.find(item => item.shot.id === selectedShotId.value));
 const selectedShot = computed(() => selectedShotContext.value?.shot);
 const currentEpisode = computed(() => selectedShotContext.value?.episode ?? [...(document.value?.episodes ?? [])].sort((left, right) => left.number - right.number)[0]);
