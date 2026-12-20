@@ -1,4 +1,4 @@
-import type { ReviewPlatformSpec } from "./types";
+import type { ReviewMaterialPolicy, ReviewPlatformSpec } from "./types";
 
 const tiktokEvidenceRequirements = [
   "至少 4 张、最多 20 张。",
@@ -12,6 +12,7 @@ const tiktokRawRequirements = [
 ];
 
 const commonCoverNote = "公开网络未检索到可稳定引用的平台像素硬性规范。默认按主流短剧后台常用的 3:4 剧壳交付 1080×1440；提交前以目标平台当前上传字段提示为准。";
+const commonMaterialPolicy: ReviewMaterialPolicy = { rights: "verified", titleConfirmation: "template" };
 
 export const platformSpecs: Record<ReviewPlatformSpec["id"], ReviewPlatformSpec> = {
   tiktokDramaCenter: {
@@ -25,6 +26,7 @@ export const platformSpecs: Record<ReviewPlatformSpec["id"], ReviewPlatformSpec>
     rawEvidence: { min: 4, max: 20, requirements: tiktokRawRequirements },
     coverVerification: commonCoverNote,
     countVerification: "数量与字段要求来自用户提供的 TikTok 提审后台截图（2026-12-11）；规则可能随后台版本变化。",
+    materialPolicy: commonMaterialPolicy,
     sources: ["用户提供的 TikTok Drama Center 提审页面截图"],
   },
   reelShort: {
@@ -38,6 +40,7 @@ export const platformSpecs: Record<ReviewPlatformSpec["id"], ReviewPlatformSpec>
     rawEvidence: { min: 4, max: 20, requirements: ["使用平台当前提审字段要求的数量与内容。"] },
     coverVerification: commonCoverNote,
     countVerification: "未取得可公开引用的 ReelShort 创作者后台规范；数量按通用提审包范围生成，提交前以后台为准。",
+    materialPolicy: commonMaterialPolicy,
     sources: [],
   },
   dramaBox: {
@@ -51,6 +54,7 @@ export const platformSpecs: Record<ReviewPlatformSpec["id"], ReviewPlatformSpec>
     rawEvidence: { min: 4, max: 20, requirements: ["使用平台当前提审字段要求的数量与内容。"] },
     coverVerification: commonCoverNote,
     countVerification: "未取得可公开引用的 DramaBox 创作者后台规范；数量按通用提审包范围生成，提交前以后台为准。",
+    materialPolicy: commonMaterialPolicy,
     sources: [],
   },
   shortMax: {
@@ -64,6 +68,7 @@ export const platformSpecs: Record<ReviewPlatformSpec["id"], ReviewPlatformSpec>
     rawEvidence: { min: 4, max: 20, requirements: ["使用平台当前提审字段要求的数量与内容。"] },
     coverVerification: commonCoverNote,
     countVerification: "未取得可公开引用的 ShortMax 创作者后台规范；数量按通用提审包范围生成，提交前以后台为准。",
+    materialPolicy: commonMaterialPolicy,
     sources: [],
   },
   generic3x4: {
@@ -77,6 +82,7 @@ export const platformSpecs: Record<ReviewPlatformSpec["id"], ReviewPlatformSpec>
     rawEvidence: { min: 4, max: 20, requirements: ["截图需包含真实文件信息。"] },
     coverVerification: commonCoverNote,
     countVerification: "通用范围：AI 记录与原始文件信息各 4-20 张。",
+    materialPolicy: commonMaterialPolicy,
     sources: ["用户提供的短剧提审页面截图"],
   },
 };

@@ -358,7 +358,7 @@ async function writePackageDocuments(input: {
   width: number;
   height: number;
   rightsPath: string;
-  rightsStatus: "provided" | "unsigned";
+  rightsStatus: "provided" | "unsigned" | "verified";
   rightsEditablePath: string;
   titleConfirmationPath: string;
   titleConfirmationEditablePath: string;
@@ -389,26 +389,36 @@ async function writePackageDocuments(input: {
     ...rawMaterials.map(item => [item.kind, item.name, item.path, item.sourcePath, item.bytes, item.sha256].map(value => `"${String(value).replaceAll('"', '""')}"`).join(",")),
   ].join("\n");
   await writeText(context, pathJoin(tempRoot, "05-原始资料/文件清单.csv"), `${csv}\n`);
-  const requirementsReady = aiFiles.length >= spec.aiEvidence.min && aiFiles.length <= spec.aiEvidence.max
-    && rawInfoFiles.length >= spec.rawEvidence.min && rawInfoFiles.length <= spec.rawEvidence.max;
+  const aiEvidenceReady = aiFiles.length >= spec.aiEvidence.min && aiFiles.length <= spec.aiEvidence.max;
+  const rawEvidenceReady = rawInfoFiles.length >= spec.rawEvidence.min && rawInfoFiles.length <= spec.rawEvidence.max;
+  const countRequirementsReady = aiEvidenceReady && rawEvidenceReady;
+  const rightsReady = spec.materialPolicy.rights !== "verified" || rightsStatus === "verified";
+  const titleReady = spec.materialPolicy.titleConfirmation === "template";
+  const requirementsReady = countRequirementsReady && rightsReady && titleReady;
+  const missing = [
+    aiEvidenceReady ? "" : `AI 创作记录截图需为 ${spec.aiEvidence.min}-${spec.aiEvidence.max} 张`,
+    rawEvidenceReady ? "" : `原始文件信息截图需为 ${spec.rawEvidence.min}-${spec.rawEvidence.max} 张`,
+    rightsReady ? "" : rightsStatus === "unsigned" ? "权利声明尚未签章" : "权利声明已提供但尚未核验",
+    titleReady ? "" : "剧名确认书尚未签章或核验",
+  ].filter(Boolean);
   const manifest = {
     version: 1,
     kind: "solodrama-short-drama-review-package",
     title: document.name,
     platform: spec.id,
     platformLabel: spec.label,
-    cover: { path: finalPath(coverPath), width, height, aspect: "3:4", textRendering: "image-model-baked" },
+    cover: { status: "provided", path: finalPath(coverPath), width, height, aspect: "3:4", textRendering: "image-model-baked" },
     rights: { status: rightsStatus, path: finalPath(rightsPath), ...(rightsEditablePath ? { editablePath: finalPath(rightsEditablePath) } : {}) },
-    titleConfirmation: { path: finalPath(titleConfirmationPath), editablePath: finalPath(titleConfirmationEditablePath) },
-    aiCreation: { count: aiFiles.length, min: spec.aiEvidence.min, max: spec.aiEvidence.max, screenshots: aiFiles.map(file => ({ title: file.title, path: finalPath(file.path), width: file.width, height: file.height, bytes: file.bytes })) },
-    rawMaterials: { files: rawMaterials.map(({ stagePath: _stagePath, previewText: _previewText, ...item }) => item), fileInfoScreenshots: rawInfoFiles.map(file => ({ title: file.title, path: finalPath(file.path), width: file.width, height: file.height, bytes: file.bytes })) },
-    requirements: { ready: requirementsReady, aiEvidence: spec.aiEvidence, rawEvidence: spec.rawEvidence },
+    titleConfirmation: { status: "unsigned", path: finalPath(titleConfirmationPath), editablePath: finalPath(titleConfirmationEditablePath) },
+    aiCreation: { status: aiEvidenceReady ? "provided" : "missing", count: aiFiles.length, min: spec.aiEvidence.min, max: spec.aiEvidence.max, screenshots: aiFiles.map(file => ({ title: file.title, path: finalPath(file.path), width: file.width, height: file.height, bytes: file.bytes })) },
+    rawMaterials: { status: rawEvidenceReady ? "provided" : "missing", files: rawMaterials.map(({ stagePath: _stagePath, previewText: _previewText, ...item }) => item), fileInfoScreenshots: rawInfoFiles.map(file => ({ title: file.title, path: finalPath(file.path), width: file.width, height: file.height, bytes: file.bytes })) },
+    requirements: { ready: requirementsReady, missing, materialPolicy: spec.materialPolicy, aiEvidence: spec.aiEvidence, rawEvidence: spec.rawEvidence },
     verification: { cover: spec.coverVerification, counts: spec.countVerification, sources: spec.sources },
     generatedAt: new Date().toISOString(),
   };
   await writeJson(context, pathJoin(tempRoot, "review-package.json"), manifest);
   await writeJson(context, pathJoin(tempRoot, "平台规格.json"), spec);
-  await writeText(context, pathJoin(tempRoot, "提审包清单.md"), `# 短剧提审包 · ${document.name}\n\n- 平台：${spec.label}\n- 剧壳：\`${coverPath}\`（${width}×${height}，3:4）\n- 权利声明：\`${rightsPath}\`（${rightsStatus === "provided" ? "用户提供" : "未签章模板"}）\n- AI 创作记录：${aiFiles.length} 张（要求 ${spec.aiEvidence.min}-${spec.aiEvidence.max} 张）\n- 原始资料：${rawMaterials.length} 个文件\n- 原始文件信息截图：${rawInfoFiles.length} 张（要求 ${spec.rawEvidence.min}-${spec.rawEvidence.max} 张）\n- 平台材料数量校验：${requirementsReady ? "通过" : "未通过，请按平台后台字段补齐"}\n\n## 使用提醒\n\n- 封面由闭源模型直接生成标题与字体效果，插件只做尺寸归一化，不二次叠字；${spec.coverVerification}\n- ${spec.countVerification}\n- 权利声明仅生成模板或复制用户提供文件，不核验签章真实性。\n- 所有截图均经过非空内容与非空白像素检查，未使用空白界面或占位内容。\n`);
+  await writeText(context, pathJoin(tempRoot, "提审包清单.md"), `# 短剧提审包 · ${document.name}\n\n- 平台：${spec.label}\n- 剧壳：\`${coverPath}\`（${width}×${height}，3:4）\n- 权利声明：\`${rightsPath}\`（${rightsStatus === "provided" ? "用户提供" : "未签章模板"}）\n- AI 创作记录：${aiFiles.length} 张（要求 ${spec.aiEvidence.min}-${spec.aiEvidence.max} 张）\n- 原始资料：${rawMaterials.length} 个文件\n- 原始文件信息截图：${rawInfoFiles.length} 张（要求 ${spec.rawEvidence.min}-${spec.rawEvidence.max} 张）\n- 平台材料数量校验：${countRequirementsReady ? "通过" : "未通过，请按平台后台字段补齐"}\n- 正式材料门禁：${requirementsReady ? "通过" : "未通过（以 requirements.missing 为准）"}\n\n## 使用提醒\n\n- 封面由闭源模型直接生成标题与字体效果，插件只做尺寸归一化，不二次叠字；${spec.coverVerification}\n- ${spec.countVerification}\n- 权利声明仅生成模板或复制用户提供文件，不核验签章真实性。\n- 所有截图均经过非空内容与非空白像素检查，未使用空白界面或占位内容。\n`);
   await writeText(context, pathJoin(tempRoot, "README.md"), `# ${document.name} · 短剧提审包\n\n目录结构：\n\n- \`01-剧壳/\`\n- \`02-权利声明/\`\n- \`03-AI创作记录/\`\n- \`05-原始资料/\`\n\n先阅读 \`提审包清单.md\` 和 \`review-package.json\`。平台字段或像素要求发生变化时，以目标平台当前后台上传提示为准。\n`);
   return { manifest, requirementsReady, aiFiles, rawInfoFiles };
 }
@@ -501,7 +511,8 @@ async function preparePackage(context: ToolContext, config: PluginConfig, reques
     warnings: [
       spec.coverVerification,
       spec.countVerification,
-      ...(rightsStatus === "unsigned" ? ["权利声明尚未签章，发行前需由承制方签署并盖章。"] : []),
+      ...(rightsStatus === "unsigned" ? ["权利声明尚未签章，发行前需由承制方签署并盖章。"] : rightsStatus === "provided" ? ["权利声明由用户提供，尚未完成核验。"] : []),
+      ...docs.manifest.requirements.missing,
     ],
   };
 }

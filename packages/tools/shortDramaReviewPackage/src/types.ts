@@ -48,6 +48,8 @@ export const prepareSchema = z.strictObject({
 export type PluginConfig = z.infer<typeof pluginConfigSchema>;
 export type PrepareRequest = z.infer<typeof prepareSchema>;
 
+export type ReviewMaterialPolicy = { rights: "verified"; titleConfirmation: "template" | "verified" };
+
 export type ReviewPlatformSpec = {
   id: z.infer<typeof platformSchema>;
   label: string;
@@ -60,6 +62,7 @@ export type ReviewPlatformSpec = {
   coverVerification: string;
   countVerification: string;
   sources: string[];
+  materialPolicy: ReviewMaterialPolicy;
 };
 
 export type CaptureAsset = {

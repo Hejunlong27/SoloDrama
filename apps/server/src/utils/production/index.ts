@@ -10,5 +10,4 @@ export { cancelLongVideoEpisode, retryLongVideoEpisode, startLongVideoEpisode } 
 export { importPackProduction, syncPackProduction } from "./packImport";
 export { syncProjectFiles } from "./projectSync";
 export { exportCreationRecord } from "./creationRecord";
-export { getReviewPackageInfo, prepareReviewPackage, saveReviewPackageInfo } from "./reviewPackage";
-
+export { getReviewPackageInfo, prepareReviewPackage, saveReviewPackageInfo, verifyReviewMaterial } from "./reviewPackage";

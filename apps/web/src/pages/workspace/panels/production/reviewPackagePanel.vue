@@ -24,12 +24,13 @@
         <article><span>平台</span><strong>{{ manifest.platformLabel || manifest.platform || '未记录' }}</strong></article>
         <article><span>AI 创作记录</span><strong>{{ manifest.aiCreation?.count ?? 0 }} 张</strong></article>
         <article><span>原始资料</span><strong>{{ manifest.rawMaterials?.files?.length ?? 0 }} 个</strong></article>
-        <article><span>材料校验</span><strong>{{ manifest.requirements?.ready ? '通过' : '待补齐' }}</strong></article>
+        <article><span>材料校验</span><strong>{{ requirementsReadyLabel }}</strong></article>
+        <div v-if="requirementMissing.length" class="requirementBlockers"><span>未通过项</span><code v-for="item in requirementMissing" :key="item">{{ item }}</code></div>
       </section>
 
       <section class="moduleGrid">
         <article v-for="module in packageModules" :key="module.id" class="moduleCard">
-          <div><strong>{{ module.label }}</strong><el-tag size="small" :type="module.status === 'ready' ? 'success' : 'warning'">{{ module.status === 'ready' ? '已准备' : '待准备' }}</el-tag></div>
+          <div><strong>{{ module.label }}</strong><el-tag size="small" :type="moduleTagType(module)">{{ moduleStatusLabel(module) }}</el-tag></div>
           <p>{{ moduleDescription(module.id) }}</p>
           <div class="moduleActions"><el-button size="small" @click="scrollToModule(module.id)">查看/编辑</el-button><el-button size="small" type="primary" plain :loading="preparing" @click="startPreparation(true)">生成/刷新</el-button></div>
         </article>
@@ -73,15 +74,17 @@
           </article>
 
           <article class="packageCard editorCard">
-            <div class="cardTitle"><strong>权利声明</strong><span>{{ manifest.rights?.status === 'provided' ? '用户提供文件；编辑稿另存' : '未签章模板' }}</span></div>
+            <div class="cardTitle"><strong>权利声明</strong><div class="materialState"><span>{{ materialStatusLabel('rights', manifest.rights?.status) }}</span><el-button v-if="canVerifyMaterial('rights')" size="small" type="primary" plain :loading="verifyingMaterial === 'rights'" @click="verifyMaterial('rights')">{{ verifyingMaterial === 'rights' ? '核验中' : '核验通过' }}</el-button></div></div>
             <el-input v-model="rightsMarkdown" type="textarea" :rows="18" maxlength="200000" />
-            <small>保存后会更新 `02-权利声明/权利声明.md` 和可编辑 Word 文件。</small>
+            <small>工作台保存只更新独立的 Markdown 与 Word 编辑稿，不覆盖用户提供或已核验的正式文件。</small>
+            <small v-if="manifest.rights?.verifiedAt" class="materialVerification">核验人：{{ manifest.rights.verifiedByName || manifest.rights.verifiedBy || "未记录" }} · {{ formatMaterialTime(manifest.rights.verifiedAt) }} · 版本 {{ manifest.rights.version || 1 }} · SHA-256 {{ shortHash(manifest.rights.fileHash) }}</small>
           </article>
 
           <article class="packageCard editorCard">
-            <div class="cardTitle"><strong>剧名确认书</strong><span>未签章模板</span></div>
+            <div class="cardTitle"><strong>剧名确认书</strong><div class="materialState"><span>{{ materialStatusLabel('titleConfirmation', manifest.titleConfirmation?.status) }}</span><el-button v-if="canVerifyMaterial('titleConfirmation')" size="small" type="primary" plain :loading="verifyingMaterial === 'titleConfirmation'" @click="verifyMaterial('titleConfirmation')">{{ verifyingMaterial === 'titleConfirmation' ? '核验中' : '核验通过' }}</el-button></div></div>
             <el-input v-model="titleMarkdown" type="textarea" :rows="14" maxlength="200000" />
-            <small>保存后会更新 `01-剧壳/剧名确认书.md` 和 `剧名确认书（未签章）.docx`。</small>
+            <small>当前平台规则：{{ manifest.requirements?.materialPolicy?.titleConfirmation === 'verified' ? '需要签章并核验' : '模板已生成即可，不推断为已签章' }}；工作台保存只更新独立编辑稿。</small>
+            <small v-if="manifest.titleConfirmation?.verifiedAt" class="materialVerification">核验人：{{ manifest.titleConfirmation.verifiedByName || manifest.titleConfirmation.verifiedBy || "未记录" }} · {{ formatMaterialTime(manifest.titleConfirmation.verifiedAt) }} · 版本 {{ manifest.titleConfirmation.version || 1 }} · SHA-256 {{ shortHash(manifest.titleConfirmation.fileHash) }}</small>
           </article>
         </section>
       </div>
@@ -94,18 +97,34 @@ import { ElMessage } from "element-plus";
 import http from "@/lib/http";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 
+type ReviewMaterialKey = "rights" | "titleConfirmation";
+type ReviewMaterial = {
+  status?: string;
+  path?: string;
+  editablePath?: string;
+  editableDocxPath?: string;
+  verifiedBy?: string;
+  verifiedByName?: string;
+  verifiedByRole?: string;
+  verifiedAt?: string;
+  version?: number;
+  fileHash?: string;
+  note?: string;
+  verificationStale?: boolean;
+};
+type ReviewModule = { id: string; label: string; status: string; editable?: boolean; materialStatus?: string; coverStatus?: string; titleStatus?: string };
 type ReviewPackageManifest = {
   title?: string;
   platform?: string;
   platformLabel?: string;
-  cover?: { path?: string; width?: number; height?: number };
-  rights?: { status?: string; path?: string; editablePath?: string; editableDocxPath?: string };
-  titleConfirmation?: { path?: string; editablePath?: string };
-  aiCreation?: { count?: number; screenshots?: Array<{ title: string; path: string }> };
-  rawMaterials?: { files?: Array<{ name: string; kind: string; path?: string; sourceType?: string; sourceId?: string }> };
+  cover?: { path?: string; width?: number; height?: number; status?: string };
+  rights?: ReviewMaterial;
+  titleConfirmation?: ReviewMaterial;
+  aiCreation?: { status?: string; count?: number; screenshots?: Array<{ title: string; path: string }> };
+  rawMaterials?: { status?: string; files?: Array<{ name: string; kind: string; path?: string; sourceType?: string; sourceId?: string }> };
   preparationStarted?: boolean;
-  requirements?: { ready?: boolean; missing?: string[] };
-  modules?: Array<{ id: string; label: string; status: string; editable?: boolean }>;
+  requirements?: { ready?: boolean; missing?: string[]; materialPolicy?: { rights?: string; titleConfirmation?: string } };
+  modules?: ReviewModule[];
 };
 type ReviewPackageResponse = { packageDirectory: string; manifest: ReviewPackageManifest | null; editable?: Record<string, unknown> | null };
 const props = defineProps<{ directory: string; documentName: string }>();
@@ -114,6 +133,7 @@ const packageDirectory = ref("09-发行/短剧提审包");
 const loading = ref(false);
 const saving = ref(false);
 const preparing = ref(false);
+const verifyingMaterial = ref<ReviewMaterialKey | "">("");
 const preparationEnabled = ref(false);
 const error = ref("");
 const manifest = ref<ReviewPackageManifest | null>(null);
@@ -121,15 +141,48 @@ const coverUrl = ref("");
 const rightsMarkdown = ref("");
 const titleMarkdown = ref("");
 const form = reactive({ title: "", licenseeName: "", licensorName: "", contractName: "", statementDate: "" });
-const packageModules = computed(() => manifest.value?.modules?.length ? manifest.value.modules : [
-  { id: "cover", label: "剧壳与剧名", status: manifest.value?.cover?.path ? "ready" : "draft" },
-  { id: "rights", label: "权利声明", status: manifest.value?.rights?.path ? "ready" : "draft" },
-  { id: "aiCreation", label: "AI 创作记录", status: (manifest.value?.aiCreation?.count ?? 0) >= 4 ? "ready" : "draft" },
-  { id: "rawMaterials", label: "原始资料", status: manifest.value?.rawMaterials?.files?.length ? "ready" : "draft" },
+const packageModules = computed<ReviewModule[]>(() => manifest.value?.modules?.length ? manifest.value.modules : [
+  { id: "cover", label: "剧壳与剧名", status: manifest.value?.cover?.status === "provided" && manifest.value?.titleConfirmation?.status ? "ready" : "draft", coverStatus: manifest.value?.cover?.status, titleStatus: manifest.value?.titleConfirmation?.status },
+  { id: "rights", label: "权利声明", status: manifest.value?.rights?.status === "verified" ? "ready" : "draft", materialStatus: manifest.value?.rights?.status },
+  { id: "aiCreation", label: "AI 创作记录", status: (manifest.value?.aiCreation?.count ?? 0) >= 4 ? "ready" : "draft", materialStatus: manifest.value?.aiCreation?.status },
+  { id: "rawMaterials", label: "原始资料", status: manifest.value?.rawMaterials?.files?.length ? "ready" : "draft", materialStatus: manifest.value?.rawMaterials?.status },
   { id: "platform", label: "平台材料", status: manifest.value?.requirements?.ready ? "ready" : "draft" },
 ]);
+const requirementsReadyLabel = computed(() => !manifest.value ? "未加载" : manifest.value.requirements?.ready ? "通过" : "未通过");
+const requirementMissing = computed(() => manifest.value?.requirements?.missing ?? []);
 function moduleDescription(id: string) {
-  return ({ cover: "剧名确认书、剧壳封面与基础信息", rights: "未签章模板或用户提供的签章文件，可在线编辑", aiCreation: "真实工作台创作截图，至少 4 张，不生成伪造截图", rawMaterials: "从 Production 索引剧本、角色、场景、道具和成片素材", platform: "按平台要求检查缺项并生成可提交材料" } as Record<string, string>)[id] ?? "提审资料模块";
+  return ({ cover: "剧名确认书、剧壳封面与基础信息", rights: "未签章模板不计为正式材料；用户提供文件需核验通过", aiCreation: "真实工作台创作截图，至少 4 张，不生成伪造截图", rawMaterials: "从 Production 索引剧本、角色、场景、道具和成片素材", platform: "按平台要求检查缺项并生成可提交材料" } as Record<string, string>)[id] ?? "提审资料模块";
+}
+function materialStatusLabel(material: ReviewMaterialKey, status?: string) {
+  const templatePolicy = manifest.value?.requirements?.materialPolicy?.titleConfirmation !== "verified";
+  if (material === "titleConfirmation" && templatePolicy) {
+    if (status === "unsigned") return "模板已生成";
+    if (status === "provided") return "已提供";
+  }
+  return ({ missing: material === "titleConfirmation" && templatePolicy ? "模板缺失" : "缺失", draft: "仅有编辑稿", unsigned: material === "rights" ? "模板已生成 · 待签章" : "模板已生成 · 待签章", provided: "已提供 · 待核验", verified: "已核验", rejected: "已退回" } as Record<string, string>)[status || "missing"] ?? "缺失";
+}
+function moduleStatusLabel(module: ReviewModule) {
+  if (module.id === "rights") return materialStatusLabel("rights", module.materialStatus);
+  if (module.id === "cover" && module.coverStatus === "missing") return "封面缺失";
+  if (module.id === "cover" && module.status !== "ready" && module.titleStatus) return materialStatusLabel("titleConfirmation", module.titleStatus);
+  if (module.id === "aiCreation" || module.id === "rawMaterials") return module.status === "ready" ? "已准备" : module.materialStatus === "missing" ? "缺失" : "待准备";
+  return module.status === "ready" ? "已准备" : "待准备";
+}
+function moduleTagType(module: ReviewModule): "success" | "warning" | "danger" {
+  if (module.status === "ready") return "success";
+  return module.materialStatus === "rejected" ? "danger" : "warning";
+}
+function canVerifyMaterial(material: ReviewMaterialKey) {
+  const item = material === "rights" ? manifest.value?.rights : manifest.value?.titleConfirmation;
+  return item?.status === "provided";
+}
+function formatMaterialTime(value?: string) {
+  if (!value) return "未记录";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+function shortHash(value?: string) {
+  return value ? `${value.slice(0, 12)}…` : "未记录";
 }
 function scrollToModule(id: string) {
   const selector = id === "cover" ? ".coverCard" : id === "rights" || id === "platform" ? ".editorColumn" : ".contentColumn";
@@ -149,7 +202,6 @@ async function startPreparation(enabled = true) {
 function togglePreparation(value: string | number | boolean) {
   void startPreparation(Boolean(value));
 }
-
 function defaultRightsMarkdown() {
   return `# 权利声明\n\n- 项目：${form.title || props.documentName}\n- 剧名：《${form.title || props.documentName}》\n- 甲方／发行方：${form.licenseeName || "【甲方／发行方名称】"}\n- 乙方／承制方：${form.licensorName || "【承制方名称】"}\n\n请在此直接编辑权利声明正文。未签章版本不构成已签署或已盖章文件。\n`;
 }
@@ -202,12 +254,28 @@ async function save() {
       rightsMarkdown: rightsMarkdown.value, titleMarkdown: titleMarkdown.value,
     }, timeout: 30000 });
     manifest.value = result.manifest;
-    ElMessage.success("提审信息已保存，权利声明和剧名确认书已更新");
+    ElMessage.success("提审编辑稿已保存，正式材料未被覆盖");
   } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "保存提审信息失败"); }
   finally { saving.value = false; }
+}
+async function verifyMaterial(material: ReviewMaterialKey) {
+  if (!props.directory || !manifest.value || verifyingMaterial.value) return;
+  verifyingMaterial.value = material;
+  try {
+    const result = await http<ReviewPackageResponse>({ method: "POST", url: "/api/production/reviewPackage/verify", data: {
+      directory: props.directory, packageDirectory: packageDirectory.value, material,
+    }, timeout: 30000 });
+    manifest.value = result.manifest;
+    ElMessage.success(material === "rights" ? "权利声明已核验并记录文件哈希" : "剧名确认书已核验并记录文件哈希");
+  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "材料核验失败"); }
+  finally { verifyingMaterial.value = ""; }
 }
 watch(() => props.directory, load, { immediate: true });
 onScopeDispose(() => { if (coverUrl.value) URL.revokeObjectURL(coverUrl.value); });
 </script><style scoped lang="scss">
 .reviewPackagePanel { display: grid; gap: 16px; padding-bottom: 28px; }.packageHeader, .packageCard { border: 1px solid var(--el-border-color-light); border-radius: 14px; background: var(--el-bg-color-overlay); }.packageHeader { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; padding: 18px 20px; }.packageHeader h2 { margin: 5px 0 6px; font-size: 23px; }.packageHeader p { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; }.eyebrow { color: var(--el-color-primary); font-size: 11px; letter-spacing: .14em; }.packagePath { display: flex; width: min(520px, 46vw); gap: 8px; }.summaryGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }.summaryGrid article { display: grid; gap: 5px; padding: 13px 15px; border-radius: 12px; background: var(--el-fill-color-lighter); }.summaryGrid span { color: var(--el-text-color-secondary); font-size: 12px; }.summaryGrid strong { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }.packageGrid { display: grid; grid-template-columns: minmax(360px, .9fr) minmax(0, 1.1fr); gap: 14px; align-items: start; }.contentColumn, .editorColumn { display: grid; gap: 14px; }.packageCard { min-width: 0; padding: 15px; }.cardTitle { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }.cardTitle strong { font-size: 15px; }.cardTitle span, .cardTitle small { color: var(--el-text-color-secondary); font-size: 11px; }.coverPreview { display: grid; aspect-ratio: 3/4; max-height: 520px; place-items: center; overflow: hidden; border-radius: 10px; background: repeating-conic-gradient(var(--el-fill-color-light) 0 25%, var(--el-fill-color-lighter) 0 50%) 50% / 22px 22px; }.coverPreview img { width: 100%; height: 100%; object-fit: contain; }.coverPreview span { color: var(--el-text-color-placeholder); }.packageCard > code { display: block; margin-top: 9px; overflow: hidden; color: var(--el-text-color-secondary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }.fileList { display: grid; max-height: 340px; overflow: auto; gap: 7px; }.fileRow { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 8px; padding: 9px; border-radius: 8px; background: var(--el-fill-color-lighter); }.fileRow b { color: var(--el-color-primary); font-size: 11px; }.fileRow span { font-size: 13px; }.fileRow code { grid-column: 2; overflow: hidden; color: var(--el-text-color-secondary); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }.infoForm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }.editorCard small { display: block; margin-top: 7px; color: var(--el-text-color-secondary); font-size: 11px; }.editorCard :deep(.el-textarea__inner) { font: 13px/1.65 "Songti SC", "SimSun", serif; }.moduleGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }.moduleCard { display: grid; gap: 8px; min-width: 0; padding: 13px; border: 1px solid var(--el-border-color-light); border-radius: 12px; background: var(--el-bg-color-overlay); }.moduleCard > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 6px; }.moduleCard strong { font-size: 13px; }.moduleCard p { min-height: 34px; margin: 0; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.5; }.moduleActions { display: flex; gap: 5px; }.moduleActions .el-button { flex: 1; margin: 0; }.packagePath > .el-switch { flex: 0 0 auto; }@media (max-width: 1180px) { .moduleGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.packageHeader { align-items: flex-start; flex-direction: column; }.packagePath { width: 100%; }.summaryGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.packageGrid { grid-template-columns: 1fr; } }@media (max-width: 680px) { .summaryGrid, .infoForm { grid-template-columns: 1fr; }.packagePath { flex-direction: column; }.contentColumn, .editorColumn { gap: 10px; } }
-</style>
+.materialState { display: flex; align-items: center; gap: 8px; }
+.materialState > span { color: var(--el-text-color-secondary); font-size: 11px; }
+.materialVerification { overflow-wrap: anywhere; }
+.requirementBlockers { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px; color: var(--el-text-color-secondary); font-size: 11px; }
+.requirementBlockers code { padding: 3px 6px; border-radius: 5px; color: var(--el-color-warning-dark-2); background: var(--el-color-warning-light-9); }</style>
