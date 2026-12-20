@@ -235,6 +235,7 @@
                 @sync="syncGeneration(true)"
                 @generateSound="generateTimelineSound"
                 @exportMovie="exportTimelineMovie"
+                @exportRoughCut="exportTimelineRoughCut"
                 @exportDraft="exportTimelineDraft" />
               <studioSkillPanel v-else-if="section === 'skills'" :studioKind="studioKind" :scene="section === 'skills' ? undefined : currentSkillScene" :runs="skillRuns" :refreshing="skillRunsLoading" @execute="executeStudioSkill" @refreshRuns="loadSkillRuns" />
               <costLedger v-else-if="section === 'cost'" :directory="project?.directory ?? ''" />
@@ -324,7 +325,7 @@ type AssetRecord = { id: string; kind: AssetKind; name: string; confirmed: boole
 type ComicPanelGenerationPayload = { panelId: string; providerId: string; modelId: string; prompt?: string; negativePrompt?: string; ratio?: string; size?: string };
 type ComicVoiceGenerationPayload = { bubbleId: string; providerId: string; modelId: string; voice?: string; speed?: number; language?: string; format?: string };
 type GenerationResult = { itemId: string; taskId: string };
-type ExportResult = { outputPath: string; bytes: number; assetId?: string };
+type ExportResult = { outputPath: string; bytes: number; assetId?: string; mode?: "draft" | "formal" };
 type JianyingResult = { draftPath: string; metaPath?: string; readmePath?: string; durationSeconds?: number; clips?: number; subtitles?: number; hasNarration?: boolean; hasBgm?: boolean };
 const route = useRoute();
 const router = useRouter();
@@ -911,7 +912,11 @@ async function generateTimelineSound(payload?: { kind: "music" | "sfx"; prompt: 
 }
 async function exportTimelineMovie(path?: string) {
   if (path?.trim()) exportPath.value = path.trim();
-  await exportMovie();
+  await exportTimelineFile("formal");
+}
+async function exportTimelineRoughCut(path?: string) {
+  if (path?.trim()) exportPath.value = path.trim();
+  await exportTimelineFile("draft");
 }
 async function exportTimelineDraft(path?: string) {
   if (path?.trim()) exportPath.value = path.trim();
@@ -932,7 +937,7 @@ async function exportJianyingDraft() {
     exportingDraft.value = false;
   }
 }
-async function exportMovie() {
+async function exportTimelineFile(mode: "draft" | "formal") {
   const document = productionDocument.value;
   if (!document || !project.value) return;
   if (!await saveStudio(true)) return;
@@ -940,14 +945,14 @@ async function exportMovie() {
   try {
     exportResult.value = await http<ExportResult>({
       method: "POST", url: "/api/production/timeline/export",
-      data: { directory: project.value.directory, outputPath: exportPath.value, width: document.output.width, height: document.output.height, fps: document.output.fps },
+      data: { directory: project.value.directory, outputPath: exportPath.value, mode, width: document.output.width, height: document.output.height, fps: document.output.fps },
       timeout: 30 * 60 * 1000,
     });
     productionDocument.value = await http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: project.value.directory } });
     studioDirty.value = false;
-    ElMessage.success("成片导出完成");
+    ElMessage.success(mode === "formal" ? "正式成片导出完成" : "粗剪已导出（草稿）");
   } catch (cause) {
-    ElMessage.error(cause instanceof Error ? cause.message : "成片导出失败");
+    ElMessage.error(cause instanceof Error ? cause.message : mode === "formal" ? "正式成片导出失败" : "粗剪导出失败");
   } finally {
     exporting.value = false;
   }

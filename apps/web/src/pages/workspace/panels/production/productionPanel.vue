@@ -258,6 +258,7 @@
             @sync="syncGeneration(true)"
             @generateSound="generateTimelineSound"
             @exportMovie="exportTimelineMovie"
+            @exportRoughCut="exportTimelineRoughCut"
             @exportDraft="exportTimelineDraft" />
 
           <costLedger v-else-if="activeTab === 'cost'" :directory="directory" />
@@ -350,7 +351,7 @@ type ShortDramaStage = { value: string; tab: string; label: string; step: string
 type LanguageModel = { providerId: string; providerLabel: string; modelId: string; label: string };
 type MediaModel = { providerId: string; providerLabel: string; modelId: string; label: string; type: "image" | "video" | "audio"; category?: string; durationResolutionMap?: { duration: number[]; resolution: string[] }[] };
 type GenerationResult = { itemId: string; taskId: string };
-type ExportResult = { outputPath: string; bytes: number; assetId: string };
+type ExportResult = { outputPath: string; bytes: number; assetId: string; mode?: "draft" | "formal" };
 type JianyingResult = { draftPath: string; metaPath: string; readmePath: string; durationSeconds: number; clips: number; subtitles: number; hasNarration: boolean; hasBgm: boolean };
 type DreaminaStatus = {
   available: boolean;
@@ -1631,7 +1632,11 @@ function applyAspectRatio(value: string) {
 
 async function exportTimelineMovie(path?: string) {
   if (path?.trim()) exportPath.value = path.trim();
-  await exportMovie();
+  await exportTimelineFile("formal");
+}
+async function exportTimelineRoughCut(path?: string) {
+  if (path?.trim()) exportPath.value = path.trim();
+  await exportTimelineFile("draft");
 }
 async function exportTimelineDraft(path?: string) {
   if (path?.trim()) exportPath.value = path.trim();
@@ -1648,7 +1653,7 @@ async function exportJianyingDraft() {
   } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "剪映草稿导出失败"); }
   finally { exportingDraft.value = false; }
 }
-async function exportMovie() {
+async function exportTimelineFile(mode: "draft" | "formal") {
   if (!document.value) return;
   if (!await save(true)) return;
   exporting.value = true;
@@ -1656,17 +1661,16 @@ async function exportMovie() {
     exportResult.value = await http<ExportResult>({
       method: "POST", url: "/api/production/timeline/export",
       data: {
-        directory: props.directory, outputPath: exportPath.value,
+        directory: props.directory, outputPath: exportPath.value, mode,
         width: document.value.output.width, height: document.value.output.height, fps: document.value.output.fps,
       },
       timeout: 30 * 60 * 1000,
     });
     await load();
-    ElMessage.success("成片导出完成");
-  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "成片导出失败"); }
+    ElMessage.success(mode === "formal" ? "正式成片导出完成" : "粗剪已导出（草稿）");
+  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : mode === "formal" ? "正式成片导出失败" : "粗剪导出失败"); }
   finally { exporting.value = false; }
 }
-
 async function loadDreaminaStatus() {
   dreaminaStatusLoading.value = true;
   try {
