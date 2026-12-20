@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { lstat, mkdir, realpath, stat } from "@solodrama/file";
 import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
 import type { GeneratedMedia, MediaGenerationRequest } from "@solodrama/tools-scaffold/runtime";
-import { buildImagePromptPreset, normalizeVideoTaskDuration, propReferenceComposition, resolveGenerationExecutionStatus, resolveVideoModelCapability, sceneReferenceComposition, stripLegacyComposition, type GenerationExecutionStatus, type VideoModelCapability } from "@solodrama/production";
+import { buildImagePromptPreset, normalizeVideoTaskDuration, propReferenceComposition, isManagedTimelineVideo, resolveGenerationExecutionStatus, resolveVideoModelCapability, sceneReferenceComposition, stripLegacyComposition, type GenerationExecutionStatus, type VideoModelCapability } from "@solodrama/production";
 import type { ComicAudioClip, ProductionAsset, ProductionCharacter, ProductionDocument, ProductionGenerationJob, ProductionShot, ShotTake } from "@solodrama/production";
 import { loadProduction, mutateProduction } from "./store";
 import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
@@ -663,7 +663,7 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
           const audio = assets[0]!;
           const duration = Number(audio.metadata?.duration);
           if (video && !latest.timeline.some(item => item.assetId === audio.id)) {
-            latest.timeline.push({ id: randomUUID(), kind: "audio", assetId: audio.id, start: 0, duration: Number.isFinite(duration) && duration > 0 ? duration : 5, track: "dubbing", volume: 1, muted: false, transition: "cut" });
+            latest.timeline.push({ id: randomUUID(), kind: "audio", assetId: audio.id, start: 0, duration: Number.isFinite(duration) && duration > 0 ? duration : 5, track: "dubbing", volume: 1, muted: false, transition: "cut", origin: "generation_sync" });
           }
         }
         if (job.kind === "voice" && job.targetId) {
@@ -671,15 +671,15 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
           const asset = assets[0]!;
           if (shot && !latest.timeline.some(item => item.assetId === asset.id)) {
             const start = shotOffset(latest, shot.id);
-            latest.timeline.push({ id: randomUUID(), kind: "audio", shotId: shot.id, assetId: asset.id, start, duration: shot.duration, track: "dialogue", volume: 1, muted: false, transition: "cut" });
+            latest.timeline.push({ id: randomUUID(), kind: "audio", shotId: shot.id, assetId: asset.id, start, duration: shot.duration, track: "dialogue", volume: 1, muted: false, transition: "cut", origin: "generation_sync" });
             if (shot.dialogue.trim() && !latest.timeline.some(item => item.kind === "subtitle" && item.shotId === shot.id)) {
-              latest.timeline.push({ id: randomUUID(), kind: "subtitle", shotId: shot.id, start, duration: shot.duration, track: "subtitle", text: shot.dialogue, volume: 1, muted: false, transition: "cut" });
+              latest.timeline.push({ id: randomUUID(), kind: "subtitle", shotId: shot.id, start, duration: shot.duration, track: "subtitle", text: shot.dialogue, volume: 1, muted: false, transition: "cut", origin: "generation_sync" });
             }
           }
         }
         if ((job.kind === "music" || job.kind === "sfx") && !latest.timeline.some(item => item.assetId === assets[0]!.id)) {
           const duration = Math.max(0.1, allShots(latest).reduce((sum, shot) => sum + shot.duration, 0));
-          latest.timeline.push({ id: randomUUID(), kind: job.kind, assetId: assets[0]!.id, start: 0, duration, track: job.kind, volume: 1, muted: false, transition: "cut" });
+          latest.timeline.push({ id: randomUUID(), kind: job.kind, assetId: assets[0]!.id, start: 0, duration, track: job.kind, volume: 1, muted: false, transition: "cut", origin: "generation_sync" });
         }
       } else if (terminal) {
         job.executionStatus = terminal;
@@ -722,25 +722,20 @@ export async function selectProductionTake(cwd: string, expectedRevision: number
     const shot = locateShot(document, shotId) ?? invalid("镜头不存在", 404);
     const take = shot.takes.find(item => item.id === takeId) ?? invalid("Take 不存在", 404);
     if (!take.outputAssetId) invalid("该 Take 尚无可用输出", 409);
+    if (resolveGenerationExecutionStatus(take) !== "completed") invalid("只有已完成且输出可用的 Take 才能设为正式 Take", 409);
+    const output = document.assets.find(asset => asset.id === take.outputAssetId);
+    if (!output || output.type !== "video") invalid("该 Take 没有可用的视频输出", 409);
     for (const item of shot.takes) item.selected = item.id === takeId;
     shot.selectedTakeId = takeId;
-    take.status = "confirmed";
     shot.updatedAt = Date.now();
-    document.timeline = document.timeline.filter(item => item.kind !== "video");
-    let offset = 0;
-    for (const currentShot of allShots(document)) {
-      if (currentShot.selectedTakeId) {
-        const selected = currentShot.takes.find(item => item.id === currentShot.selectedTakeId);
-        if (selected?.outputAssetId) document.timeline.push({
-          id: randomUUID(), kind: "video", shotId: currentShot.id, takeId: selected.id, assetId: selected.outputAssetId,
-          start: offset, duration: currentShot.duration, track: "video", volume: 1, muted: false, transition: "cut",
-        });
-      }
-      offset += currentShot.duration;
+    for (const item of document.timeline) {
+      if (item.kind !== "video" || item.shotId !== shotId || !isManagedTimelineVideo(document, item)) continue;
+      item.takeId = takeId;
+      item.assetId = take.outputAssetId;
+      item.origin ??= "shot_selection";
     }
   });
 }
-
 export async function attachReference(cwd: string, expectedRevision: number, input: {
   targetType: "character" | "location" | "prop"; targetId: string; assetId: string; kind?: string; confirmed?: boolean;
 }) {

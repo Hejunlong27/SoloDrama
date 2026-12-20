@@ -634,7 +634,7 @@ export async function syncProjectFiles(cwd: string, expectedRevision: number) {
     }
     if (!next.timeline.some(item => item.takeId === take.id)) {
       const end = next.timeline.reduce((max, item) => Math.max(max, item.start + item.duration), 0);
-      next.timeline.push({ id: randomUUID(), kind: "video", shotId: firstShot.id, takeId: take.id, assetId: asset.id, start: end, duration, track: "video", volume: 1, muted: false, transition: "cut" });
+      next.timeline.push({ id: randomUUID(), kind: "video", shotId: firstShot.id, takeId: take.id, assetId: asset.id, start: end, duration, track: "video", volume: 1, muted: false, transition: "cut", origin: "imported" });
       documentChanged = true;
     }
   }

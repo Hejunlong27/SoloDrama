@@ -3,7 +3,7 @@
     <section class="workspaceCard timelineStudioCard">
       <div class="timelineHead">
         <div><p class="eyebrow">EDITORIAL TIMELINE</p><h2>画面 · 字幕 · 音频</h2><p>{{ document.output.aspectRatio === "16:9" ? "横屏短剧" : "竖屏短剧" }} · {{ document.output.width }}×{{ document.output.height }} · {{ document.output.fps }}fps</p></div>
-        <div class="headActions"><el-button @click="emit('addSubtitle')">从镜头对白加字幕</el-button><el-button @click="emit('sync')">同步任务</el-button></div>
+        <div class="headActions"><el-button @click="emit('addSubtitle')">从镜头对白加字幕</el-button><el-button :loading="rebuilding" @click="previewRebuild">重建视频轨</el-button><el-button @click="emit('sync')">同步任务</el-button></div>
       </div>
       <div class="previewArea" :class="document.output.aspectRatio === '16:9' ? 'horizontal' : 'vertical'">
         <div class="previewFrame" :class="{ hasVideo: !!previewUrl }" :style="{ aspectRatio: `${document.output.width} / ${document.output.height}` }">
@@ -28,7 +28,7 @@
     </section>
     <aside class="workspaceCard inspector">
       <section><div class="sectionTitle"><div><h3>字幕预设</h3><span>作用于预览和字幕轨</span></div><el-switch v-model="document.output.subtitle.enabled" @change="emit('dirty')" /></div><div class="presetButtons"><button :class="{ active: document.output.subtitle.preset === 'tiktok' }" @click="applyPreset('tiktok')"><strong>TikTok</strong><span>粗体白字 · 居中安全区</span></button><button :class="{ active: document.output.subtitle.preset === 'hongguo' }" @click="applyPreset('hongguo')"><strong>红果</strong><span>高对比描边 · 下方留白</span></button></div><el-form labelPosition="top" class="subtitleForm"><el-form-item label="字体"><el-select v-model="document.output.subtitle.fontFamily" @change="emit('dirty')"><el-option label="思源黑体" value="思源黑体" /><el-option label="阿里巴巴普惠体" value="阿里巴巴普惠体" /><el-option label="宋体" value="宋体" /></el-select></el-form-item><el-form-item label="字号"><el-input-number v-model="document.output.subtitle.fontSize" :min="16" :max="120" /></el-form-item><el-form-item label="文字颜色"><el-color-picker v-model="document.output.subtitle.textColor" @change="emit('dirty')" /></el-form-item><el-form-item label="描边颜色"><el-color-picker v-model="document.output.subtitle.strokeColor" @change="emit('dirty')" /></el-form-item><el-form-item label="安全区"><el-slider v-model="document.output.subtitle.safeArea" :min="0" :max="0.4" :step="0.01" /></el-form-item></el-form></section>
-      <section v-if="selectedItem"><div class="sectionTitle"><div><h3>片段属性</h3><span>{{ kindLabel(selectedItem.kind) }}</span></div><el-button text type="danger" @click="removeItem(selectedItem.id)">移除</el-button></div><el-form labelPosition="top"><div class="inlineFields"><el-form-item label="开始"><el-input-number v-model="selectedItem.start" :min="0" :step="0.1" /></el-form-item><el-form-item label="时长"><el-input-number v-model="selectedItem.duration" :min="0.1" :step="0.1" /></el-form-item></div><el-form-item v-if="selectedItem.kind === 'subtitle'" label="字幕文本"><el-input v-model="selectedItem.text" type="textarea" :rows="5" /></el-form-item></el-form></section>
+      <section v-if="selectedItem"><div class="sectionTitle"><div><h3>片段属性</h3><span>{{ kindLabel(selectedItem.kind) }}</span></div><el-button text type="danger" @click="removeItem(selectedItem.id)">移除</el-button></div><el-form labelPosition="top"><div class="inlineFields"><el-form-item label="开始"><el-input-number v-model="selectedItem.start" :min="0" :step="0.1" @change="markItemModified(selectedItem)" @input="markItemModified(selectedItem)" /></el-form-item><el-form-item label="时长"><el-input-number v-model="selectedItem.duration" :min="0.1" :step="0.1" @change="markItemModified(selectedItem)" @input="markItemModified(selectedItem)" /></el-form-item></div><el-form-item v-if="selectedItem.kind === 'subtitle'" label="字幕文本"><el-input v-model="selectedItem.text" type="textarea" :rows="5" @input="markItemModified(selectedItem)" /></el-form-item></el-form></section>
       <section><div class="sectionTitle"><div><h3>输出规格</h3><span>{{ document.output.aspectRatio === "16:9" ? "横屏" : "竖屏" }}</span></div></div><div class="formatButtons"><button :class="{ active: document.output.aspectRatio === '9:16' }" @click="setAspect('9:16')">竖屏 9:16</button><button :class="{ active: document.output.aspectRatio === '16:9' }" @click="setAspect('16:9')">横屏 16:9</button></div><el-form labelPosition="top"><el-form-item label="分辨率"><el-input v-model="outputSize" /></el-form-item><el-form-item label="帧率"><el-input-number v-model="document.output.fps" :min="1" :max="120" /></el-form-item><el-form-item label="输出文件名"><el-input v-model="exportPath" /></el-form-item></el-form></section>
       <section><div class="sectionTitle"><div><h3>音乐与音效</h3><span>生成后加入音频轨</span></div></div><div class="soundCreate"><el-select v-model="soundKind"><el-option label="背景音乐" value="music" /><el-option label="音效" value="sfx" /></el-select><el-input v-model="soundPrompt" placeholder="描述音乐或音效" /><el-button :loading="generating" @click="emit('generateSound', { kind: soundKind, prompt: soundPrompt })">生成音频</el-button></div></section>
       <section class="exportSection"><el-button class="wideButton" type="primary" :loading="exporting" @click="emit('exportMovie', exportPath)">导出成片</el-button><el-button class="wideButton" :loading="exportingDraft" @click="emit('exportDraft', exportPath)">导出剪映草稿</el-button><p v-if="exportResult">已生成 {{ exportResult.outputPath }}</p><p v-if="jianyingResult">草稿已生成 {{ jianyingResult.draftPath }}</p></section>
@@ -37,10 +37,11 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { computed, nextTick, ref, watch } from "vue";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { IconPlayerPause, IconPlayerPlay, IconVideo } from "@tabler/icons-vue";
-import type { ProductionDocument, ProductionTimelineItem } from "@solodrama/production";
+import { resolveGenerationExecutionStatus, type ProductionDocument, type ProductionTimelineItem, type TimelineRebuildPreview } from "@solodrama/production";
+import http from "@/lib/http";
 import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
 type ExportResult = { outputPath: string; bytes: number };
@@ -53,6 +54,7 @@ const props = defineProps<{
   exportingDraft: boolean;
   exportResult?: ExportResult;
   jianyingResult?: JianyingResult;
+  flushSave?: () => Promise<boolean>;
 }>();
 const emit = defineEmits<{
   dirty: []; addSubtitle: []; sync: []; generateSound: [payload: { kind: "music" | "sfx"; prompt: string }];
@@ -64,6 +66,8 @@ const playing = ref(false);
 const videoRef = ref<HTMLVideoElement>();
 const assetKind = ref<"remotion" | "audio">("remotion");
 const assetId = ref("");
+const rebuilding = ref(false);
+type TimelineRebuildResponse = TimelineRebuildPreview & { revision: number; planHash: string };
 const soundKind = ref<"music" | "sfx">("music");
 const soundPrompt = ref("");
 const exportPath = ref(`outputs/SoloDrama-${new Date().toISOString().slice(0, 10)}.${props.document.output.format}`);
@@ -82,7 +86,7 @@ const previewSubtitle = computed(() => subtitleItems.value.find(item => item.id 
 const addableAssets = computed(() => props.document.assets.filter(asset => assetKind.value === "remotion" ? asset.type === "video" : asset.type === "audio"));
 const shotCount = computed(() => props.document.episodes.reduce((sum, episode) => sum + episode.scenes.reduce((count, scene) => count + scene.shots.length, 0), 0));
 const takeCount = computed(() => props.document.episodes.reduce((sum, episode) => sum + episode.scenes.reduce((count, scene) => count + scene.shots.reduce((shotSum, shot) => shotSum + shot.takes.length, 0), 0), 0));
-const successfulTakeCount = computed(() => props.document.episodes.reduce((sum, episode) => sum + episode.scenes.reduce((count, scene) => count + scene.shots.reduce((shotSum, shot) => shotSum + shot.takes.filter(take => ["completed", "confirmed"].includes(take.status)).length, 0), 0), 0));
+const successfulTakeCount = computed(() => props.document.episodes.reduce((sum, episode) => sum + episode.scenes.reduce((count, scene) => count + scene.shots.reduce((shotSum, shot) => shotSum + shot.takes.filter(take => resolveGenerationExecutionStatus(take) === "completed").length, 0), 0), 0));
 const outputSize = computed({ get: () => `${props.document.output.width}x${props.document.output.height}`, set: (value: string) => { const match = /^(\d+)x(\d+)$/i.exec(value.trim()); if (!match) return; props.document.output.width = Number(match[1]); props.document.output.height = Number(match[2]); emit("dirty"); } });
 const subtitleStyle = computed(() => ({ fontFamily: props.document.output.subtitle.fontFamily, fontSize: `${props.document.output.subtitle.fontSize}px`, color: props.document.output.subtitle.textColor, WebkitTextStroke: `2px ${props.document.output.subtitle.strokeColor}`, bottom: `${props.document.output.subtitle.safeArea * 100}%` }));
 watch(sorted, items => { if (!items.some(item => item.id === selectedItemId.value)) selectedItemId.value = items[0]?.id ?? ""; }, { immediate: true });
@@ -91,9 +95,41 @@ function kindLabel(kind: string) { return ({ video: "画面", audio: "旁白", s
 function assetName(id: string) { return props.document.assets.find(asset => asset.id === id)?.name || "未命名素材"; }
 function itemStyle(item: ProductionTimelineItem) { return { left: `${item.start / totalDuration.value * 100}%`, width: `${Math.max(item.duration / totalDuration.value * 100, 2.5)}%` }; }
 function togglePlayback() { const video = videoRef.value; if (!video) return; if (video.paused) void video.play(); else video.pause(); }
-function addAsset() { const asset = props.document.assets.find(item => item.id === assetId.value); if (!asset) return; const expected = assetKind.value === "remotion" ? "video" : "audio"; if (asset.type !== expected) return ElMessage.warning("素材类型与轨道不一致"); const duration = Number(asset.metadata?.duration); props.document.timeline.push({ id: crypto.randomUUID(), kind: assetKind.value, assetId: asset.id, start: totalDuration.value, duration: Number.isFinite(duration) && duration > 0 ? duration : 5, track: assetKind.value === "remotion" ? "video" : "narration", volume: 1, muted: false, transition: "cut" }); assetId.value = ""; emit("dirty"); }
+function markItemModified(item?: ProductionTimelineItem) { if (!item) return; item.userModified = true; item.origin ??= "manual"; emit("dirty"); }
+function addAsset() { const asset = props.document.assets.find(item => item.id === assetId.value); if (!asset) return; const expected = assetKind.value === "remotion" ? "video" : "audio"; if (asset.type !== expected) return ElMessage.warning("素材类型与轨道不一致"); const duration = Number(asset.metadata?.duration); props.document.timeline.push({ id: crypto.randomUUID(), kind: assetKind.value, assetId: asset.id, start: totalDuration.value, duration: Number.isFinite(duration) && duration > 0 ? duration : 5, track: assetKind.value === "remotion" ? "video" : "narration", volume: 1, muted: false, transition: "cut", origin: "manual", userModified: true }); assetId.value = ""; emit("dirty"); }
 function removeItem(id: string) { props.document.timeline = props.document.timeline.filter(item => item.id !== id); emit("dirty"); }
-function applyPreset(preset: "tiktok" | "hongguo") { const subtitle = props.document.output.subtitle; subtitle.preset = preset; if (preset === "tiktok") Object.assign(subtitle, { fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.12 }); else Object.assign(subtitle, { fontFamily: "阿里巴巴普惠体", fontSize: 46, textColor: "#FFF4D6", strokeColor: "#3A1111", backgroundColor: "transparent", safeArea: 0.16 }); emit("dirty"); }
+async function previewRebuild() {
+  if (rebuilding.value) return;
+  rebuilding.value = true;
+  try {
+    if (props.flushSave && !await props.flushSave()) return;
+    await nextTick();
+    const preview = await http<TimelineRebuildResponse>({ method: "GET", url: "/api/production/timeline/rebuild/preview", params: { directory: props.directory }, timeout: 30000 });
+    if (preview.blockers.length) {
+      ElMessage.warning(preview.blockers.map(item => item.message).join("；"));
+      return;
+    }
+    if (!preview.additions.length && !preview.updates.length && !preview.removals.length) {
+      ElMessage.info(`没有需要重建的自动视频轨；已保留 ${preview.preservedCount} 条人工或未知条目`);
+      return;
+    }
+    const confirmed = await ElMessageBox.confirm(
+      `将新增 ${preview.additions.length} 条、更新 ${preview.updates.length} 条、移除 ${preview.removals.length} 条自动视频轨，并保留 ${preview.preservedCount} 条人工或未知条目。确认后才会写入 Production。`,
+      "重建视频轨",
+      { confirmButtonText: "确认重建", cancelButtonText: "取消", type: "warning" },
+    ).then(() => true).catch(() => false);
+    if (!confirmed) return;
+    const document = await http<ProductionDocument>({ method: "POST", url: "/api/production/timeline/rebuild/apply", data: {
+      directory: props.directory, expectedRevision: preview.revision, planHash: preview.planHash, confirmed: true,
+    }, timeout: 30000 });
+    Object.assign(props.document, document);
+    ElMessage.success("视频轨已按已选 Take 重建");
+  } catch (cause) {
+    ElMessage.error(cause instanceof Error ? cause.message : "重建视频轨失败");
+  } finally {
+    rebuilding.value = false;
+  }
+}function applyPreset(preset: "tiktok" | "hongguo") { const subtitle = props.document.output.subtitle; subtitle.preset = preset; if (preset === "tiktok") Object.assign(subtitle, { fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.12 }); else Object.assign(subtitle, { fontFamily: "阿里巴巴普惠体", fontSize: 46, textColor: "#FFF4D6", strokeColor: "#3A1111", backgroundColor: "transparent", safeArea: 0.16 }); emit("dirty"); }
 function setAspect(value: "9:16" | "16:9") { props.document.output.aspectRatio = value; if (value === "16:9") [props.document.output.width, props.document.output.height] = [1920, 1080]; else [props.document.output.width, props.document.output.height] = [1080, 1920]; emit("dirty"); }
 </script>
 <style scoped lang="scss">

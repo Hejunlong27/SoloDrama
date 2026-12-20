@@ -177,7 +177,7 @@ export async function importPackProduction(cwd: string, manifestRelativePath = "
         confirmed: true, revision: 0, createdAt: now, updatedAt: now,
       });
       if (video) {
-        doc.timeline.push({ id: randomUUID(), kind: "video", shotId, takeId, assetId: video.id, start: timelineOffset, duration: normalizedDuration, track: "video", volume: 1, muted: false, transition: "cut" });
+        doc.timeline.push({ id: randomUUID(), kind: "video", shotId, takeId, assetId: video.id, start: timelineOffset, duration: normalizedDuration, track: "video", volume: 1, muted: false, transition: "cut", origin: "imported" });
         timelineOffset += normalizedDuration;
       }
     }

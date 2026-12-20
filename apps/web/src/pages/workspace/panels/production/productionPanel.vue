@@ -252,6 +252,7 @@
             :exportingDraft="exportingDraft"
             :exportResult="exportResult"
             :jianyingResult="jianyingResult"
+            :flushSave="() => save(true)"
             @dirty="markDirty"
             @addSubtitle="addSubtitle"
             @sync="syncGeneration(true)"
@@ -1582,7 +1583,7 @@ function addSubtitle() {
   document.value.timeline.push({
     id: crypto.randomUUID(), kind: "subtitle", shotId: selectedShot.value.id,
     start, duration: selectedShot.value.duration, track: "subtitle", text: selectedShot.value.dialogue,
-    volume: 1, muted: false, transition: "cut",
+    volume: 1, muted: false, transition: "cut", origin: "manual", userModified: true,
   });
   markDirty();
 }
@@ -1601,7 +1602,7 @@ function addTimelineAsset() {
   document.value.timeline.push({
     id: crypto.randomUUID(), kind: timelineAssetKind.value, assetId: asset.id, start,
     duration: Number.isFinite(duration) && duration > 0 ? duration : 5, track: timelineAssetKind.value === "remotion" ? "insert" : "narration",
-    volume: 1, muted: false, transition: "cut",
+    volume: 1, muted: false, transition: "cut", origin: "manual", userModified: true,
   });
   timelineAssetId.value = "";
   markDirty();

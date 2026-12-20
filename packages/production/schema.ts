@@ -270,6 +270,8 @@ export const timelineItemSchema = z.object({
   volume: z.number().min(0).max(4).default(1),
   muted: z.boolean().default(false),
   transition: z.enum(["cut", "fade"]).default("cut"),
+  origin: z.enum(["shot_selection", "generation_sync", "manual", "imported"]).optional(),
+  userModified: z.boolean().optional(),
 });
 
 export const storyboardCellSchema = z.object({

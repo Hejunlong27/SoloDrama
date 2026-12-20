@@ -2,6 +2,7 @@ export { applyUnderstanding, loadProduction, mutateProduction, productionPath, r
 export { optimizeShotPrompt, understandScript } from "./ai";
 export { exportProduction } from "./export";
 export { exportJianyingDraft } from "./jianying";
+export { previewTimelineRebuild, rebuildProductionTimeline } from "./timeline";
 export { attachReference, cancelProductionGeneration, confirmProductionEntity, productionImpact, selectProductionTake, startProductionGeneration, syncProductionGeneration } from "./pipeline";
 export { importCanvasSource, previewCanvasSources } from "./canvasImport";
 export { createStoryboardSheet, sliceStoryboardSheet } from "./storyboard";

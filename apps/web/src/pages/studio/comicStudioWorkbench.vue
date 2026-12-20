@@ -229,6 +229,7 @@
                 :exportingDraft="exportingDraft"
                 :exportResult="exportResult"
                 :jianyingResult="jianyingResult"
+                :flushSave="() => saveStudio(true)"
                 @dirty="markStudioDirty"
                 @addSubtitle="addSubtitle"
                 @sync="syncGeneration(true)"
