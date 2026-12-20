@@ -221,6 +221,7 @@
                   :defaultImageModelKey="defaultModelKey('image')"
                   :defaultVideoModelKey="defaultModelKey('video')"
                   :segmentDuration="segmentDuration"
+                  :showBlocking="false"
                   :generating="generating"
                   @dirty="markDirty"
                   @changed="reloadAfterMutation"

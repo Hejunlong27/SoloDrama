@@ -172,6 +172,7 @@
                   :shotOptions="shotOptions"
                   :defaultImageModelKey="defaultModelKey('image')"
                   :defaultVideoModelKey="defaultModelKey('video')"
+                  :showBlocking="studioKind === 'comic'"
                   :generating="generating"
                   @dirty="markStudioDirty"
                   @changed="reloadAfterMutation"

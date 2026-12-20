@@ -46,7 +46,7 @@
           </div>
         </section>
         <section class="capabilitySection">
-          <div class="capabilitySectionHead"><strong>图片生成</strong><span>站位、首帧与参考图共用</span></div>
+          <div class="capabilitySectionHead"><strong>图片生成</strong><span>{{ blockingVisible ? "站位、首帧与参考图共用" : "首帧与参考图共用" }}</span></div>
           <label class="capabilityField capabilityModelField">
             <span>图片模型</span>
             <el-select v-model="imageModelKey" filterable size="small" aria-label="图片模型"><el-option v-for="model in imageModels" :key="modelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="modelKey(model)" /></el-select>
@@ -59,7 +59,7 @@
             <span>图片分辨率</span>
             <el-select v-model="imageSize" size="small" aria-label="图片分辨率"><el-option v-for="size in imageSizeOptions" :key="size" :label="size" :value="size" /></el-select>
           </label>
-          <div class="capabilityFoot"><small>仅作用于当前镜头的首帧、站位和参考图。</small></div>
+          <div class="capabilityFoot"><small>{{ blockingVisible ? "仅作用于当前镜头的首帧、站位和参考图。" : "仅作用于当前镜头的首帧和参考图。" }}</small></div>
         </section>
       </div>
       <div class="navigatorHead">
@@ -125,7 +125,7 @@
           </div>
         </section>
 
-        <section class="artifactCard">
+        <section v-if="blockingVisible" class="artifactCard">
           <div class="cardTitle"><strong>站位图</strong><el-switch v-model="options.blockingEnabled" size="small" /></div>
           <div class="artifactPreview"><img v-if="artifactUrl('blocking')" :src="artifactUrl('blocking')" alt="站位图" /><span v-else><icon-map :size="30" /><small>生成或上传站位参考图</small></span></div>
           <div class="artifactActions"><el-checkbox v-model="options.useBlockingReference">作为视频参考</el-checkbox><el-button size="small" :disabled="!options.blockingEnabled" :loading="artifactBusy('blocking')" @click="generateArtifact('blocking')">生成站位参考</el-button></div>
@@ -184,7 +184,7 @@ type GroupTake = { take: ShotTake; ownerShotId: string };
 const props = defineProps<{
   directory: string; document: ProductionDocument; shot: ProductionShot; scene: ProductionScene; episode: ProductionEpisode;
   languageModels: Model[]; mediaModels: (Model & { type: "image" | "video" | "audio" })[]; shotOptions: ShotOption[];
-  defaultImageModelKey?: string; defaultVideoModelKey?: string; segmentDuration?: number; generating: boolean;
+  defaultImageModelKey?: string; defaultVideoModelKey?: string; segmentDuration?: number; generating: boolean; showBlocking?: boolean;
 }>();
 const emit = defineEmits<{
   dirty: []; changed: [document: ProductionDocument]; refresh: []; confirm: [confirmed: boolean]; move: [direction: -1 | 1]; split: []; merge: []; sync: [];
@@ -195,6 +195,7 @@ const defaults = () => ({ storyboardEnabled: true, shotImageEnabled: false, bloc
 const ensureOptions = (shot: ProductionShot) => { if (!shot.generationOptions) shot.generationOptions = defaults(); };
 ensureOptions(props.shot);
 const options = computed(() => props.shot.generationOptions!);
+const blockingVisible = computed(() => props.showBlocking !== false);
 const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets, ["image", "video"]);
 const promptModelKey = ref("");
 const videoModelKey = ref("");
@@ -528,16 +529,16 @@ function selectTaskSlider(value: number | number[]) {
 }
 function selectShotInGroup(shotId: string) { if (shotId !== props.shot.id) emit("selectShot", shotId); }
 function assetName(assetId: string) { const asset = props.document.assets.find(item => item.id === assetId); return asset?.name || asset?.path || assetId.slice(0, 8); }
-function artifactAsset(targetType: "storyboard" | "shotImage" | "blocking") { const id = targetType === "storyboard" ? (props.shot.firstFrameAssetId || props.shot.storyboardAssetId) : targetType === "shotImage" ? props.shot.shotImageAssetId : props.shot.blockingAssetId; return id ? props.document.assets.find(item => item.id === id) : undefined; }
+function artifactAsset(targetType: "storyboard" | "shotImage" | "blocking") { if (targetType === "blocking" && !blockingVisible.value) return undefined; const id = targetType === "storyboard" ? (props.shot.firstFrameAssetId || props.shot.storyboardAssetId) : targetType === "shotImage" ? props.shot.shotImageAssetId : props.shot.blockingAssetId; return id ? props.document.assets.find(item => item.id === id) : undefined; }
 function artifactUrl(targetType: "storyboard" | "shotImage" | "blocking") { const asset = artifactAsset(targetType); return asset ? assetUrls.value[asset.id] : undefined; }
-function artifactBusy(targetType: "storyboard" | "shotImage" | "blocking") { return props.document.generationJobs.some(job => job.kind === targetType && job.targetId === props.shot.id && job.status === "generating"); }
+function artifactBusy(targetType: "storyboard" | "shotImage" | "blocking") { if (targetType === "blocking" && !blockingVisible.value) return false; return props.document.generationJobs.some(job => job.kind === targetType && job.targetId === props.shot.id && job.status === "generating"); }
 function updateContinuation() { options.value.continueFromPreviousShot = continueFromPreviousShot.value; emit("dirty"); }
 function artifactReferences() {
   if (usesWholeGridReference.value && currentStoryboardSheet.value?.assetId) return [currentStoryboardSheet.value.assetId];
   const ids = groupShots.value.flatMap(shot => [
     options.value.useStoryboardReference ? (shot.firstFrameAssetId || shot.storyboardAssetId) : undefined,
     options.value.useShotImageReference ? shot.shotImageAssetId : undefined,
-    options.value.useBlockingReference ? shot.blockingAssetId : undefined,
+    blockingVisible.value && options.value.useBlockingReference ? shot.blockingAssetId : undefined,
   ]).filter((id): id is string => !!id);
   return [...new Set(ids)].slice(0, 9);
 }
@@ -553,7 +554,7 @@ function videoReferences() {
         if (id) ids.push(id);
       }
       if (options.value.useShotImageReference && shot.shotImageAssetId) ids.push(shot.shotImageAssetId);
-      if (options.value.useBlockingReference && shot.blockingAssetId) ids.push(shot.blockingAssetId);
+      if (blockingVisible.value && options.value.useBlockingReference && shot.blockingAssetId) ids.push(shot.blockingAssetId);
     }
   }
   for (const item of characterRefs.value) if (item.assetId) ids.push(item.assetId);
@@ -590,7 +591,7 @@ function generateVideo() {
     continueFromPreviousShot: capability.family === "happywan" ? false : options.value.continueFromPreviousShot,
   });
 }
-function generateArtifact(targetType: "blocking" | "shotImage") { const model = pickModel(imageModels.value, imageModelKey.value); if (!model) return ElMessage.warning("请选择图片模型"); emit("generateArtifact", { targetType, targetId: props.shot.id, mediaType: "image", providerId: model.providerId, modelId: model.modelId, prompt: artifactPrompt(targetType), referenceAssetIds: artifactReferences(), ratio: imageRatio.value || undefined, size: imageSize.value || undefined }); }
+function generateArtifact(targetType: "blocking" | "shotImage") { if (targetType === "blocking" && !blockingVisible.value) return; const model = pickModel(imageModels.value, imageModelKey.value); if (!model) return ElMessage.warning("请选择图片模型"); emit("generateArtifact", { targetType, targetId: props.shot.id, mediaType: "image", providerId: model.providerId, modelId: model.modelId, prompt: artifactPrompt(targetType), referenceAssetIds: artifactReferences(), ratio: imageRatio.value || undefined, size: imageSize.value || undefined }); }
 function selectGroupTake(takeId: string) { const entry = groupTakeEntries.value.find(item => item.take.id === takeId); if (entry) emit("selectGroupTake", entry.ownerShotId, takeId); }function onChildDocumentChanged(document: ProductionDocument) { emit("changed", document); }
 async function optimize(mode: VideoPromptMode) {
   if (mode !== selectedVideoCapability.value.promptMode) return ElMessage.warning("请先切换到对应视频模型，再按该模型重写提示词");
