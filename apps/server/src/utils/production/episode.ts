@@ -293,8 +293,20 @@ async function runEpisodeJob(cwd: string, jobId: string, owner?: AuthIdentity | 
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const cancelled = Boolean(error && typeof error === "object" && "cancelled" in error && (error as { cancelled?: boolean }).cancelled);
     await updateJob(cwd, jobId, job => {
       const active = job.segments.find(segment => segment.status === "running");
+      if (cancelled || job.status === "cancelled") {
+        if (active) {
+          active.status = "cancelled";
+          active.error = "任务已取消";
+          active.completedAt = Date.now();
+        }
+        job.status = "cancelled";
+        job.error = "任务已取消";
+        job.completedAt ??= Date.now();
+        return;
+      }
       if (active) {
         active.status = "failed";
         active.error = message;

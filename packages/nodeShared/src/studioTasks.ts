@@ -1,8 +1,8 @@
-import type { ProductionGenerationJob } from "@solodrama/production";
+import { resolveGenerationExecutionStatus, type ProductionGenerationJob } from "@solodrama/production";
 import type { StudioSkillRun } from "./studioSkills";
 
 export type StudioTaskSource = "media" | "production" | "skill";
-export type StudioTaskState = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted" | "needsReview";
+export type StudioTaskState = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted" | "timeout" | "needsReview";
 export type StudioTask = {
   id: string;
   taskId: string;
@@ -25,7 +25,7 @@ export type StudioTask = {
 
 export type StudioMediaTaskRecord = {
   taskId: string;
-  state: "running" | "interrupted" | "succeeded" | "failed" | "cancelled";
+  state: "running" | "interrupted" | "succeeded" | "failed" | "cancelled" | "timeout";
   submissionState?: "submitting" | "submitted" | "accepted" | "unknown";
   mediaType: "image" | "video" | "audio";
   providerId?: string;
@@ -46,6 +46,7 @@ export function mediaTaskState(state: StudioMediaTaskRecord["state"]): StudioTas
   if (state === "interrupted") return "interrupted";
   if (state === "succeeded") return "succeeded";
   if (state === "cancelled") return "cancelled";
+  if (state === "timeout") return "timeout";
   return "failed";
 }
 
@@ -68,16 +69,16 @@ export function projectStudioMediaTask(task: StudioMediaTaskRecord): StudioTask 
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
     canCancel: task.state === "running",
-    canRetry: task.state === "cancelled" || (task.state === "failed" && !["submitted", "accepted", "unknown"].includes(task.submissionState ?? "")),
+    canRetry: task.state === "cancelled" || ((task.state === "failed" || task.state === "timeout") && !["submitted", "accepted", "unknown"].includes(task.submissionState ?? "")),
   };
 }
 
 export function productionJobState(job: ProductionGenerationJob): StudioTaskState {
-  if (job.status === "draft") return "queued";
-  if (job.status === "generating") return "running";
-  if (job.status === "completed" || job.status === "confirmed") return "succeeded";
-  if (job.status === "failed" || job.status === "rejected") return "failed";
-  return "queued";
+  const status = resolveGenerationExecutionStatus(job);
+  if (status === "queued") return "queued";
+  if (status === "generating") return "running";
+  if (status === "completed") return "succeeded";
+  return status;
 }
 
 export function projectStudioProductionJob(job: ProductionGenerationJob): StudioTask {
@@ -95,7 +96,7 @@ export function projectStudioProductionJob(job: ProductionGenerationJob): Studio
     resultCount: job.assetId ? 1 : 0,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
-    canCancel: job.status === "generating",
+    canCancel: ["queued", "generating"].includes(resolveGenerationExecutionStatus(job)),
     canRetry: false,
   };
 }

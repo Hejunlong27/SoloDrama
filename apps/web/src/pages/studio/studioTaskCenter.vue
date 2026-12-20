@@ -51,15 +51,15 @@ const drawerRef = ref<HTMLElement>();
 let previousFocus: HTMLElement | null = null;
 const productionRevision = ref(0);
 const filters = [{ label: "全部", value: "all" as const }, { label: "进行中", value: "running" as const }, { label: "失败", value: "failed" as const }, { label: "历史", value: "history" as const }];
-const visibleTasks = computed(() => tasks.value.filter(task => filter.value === "all" ? true : filter.value === "running" ? task.state === "running" || task.state === "queued" : filter.value === "failed" ? task.state === "failed" || task.state === "interrupted" || task.state === "needsReview" : ["succeeded", "cancelled", "failed", "needsReview"].includes(task.state)));
+const visibleTasks = computed(() => tasks.value.filter(task => filter.value === "all" ? true : filter.value === "running" ? task.state === "running" || task.state === "queued" : filter.value === "failed" ? task.state === "failed" || task.state === "timeout" || task.state === "interrupted" || task.state === "needsReview" : ["succeeded", "cancelled", "failed", "timeout", "needsReview"].includes(task.state)));
 const summary = computed(() => [
   { label: "进行中", value: tasks.value.filter(task => task.state === "running" || task.state === "queued").length, hint: "正在执行或等待执行" },
   { label: "成功", value: tasks.value.filter(task => task.state === "succeeded").length, hint: "已完成的任务" },
-  { label: "异常", value: tasks.value.filter(task => task.state === "failed" || task.state === "interrupted" || task.state === "needsReview").length, hint: "失败、结果未知或待处理" },
+  { label: "异常", value: tasks.value.filter(task => task.state === "failed" || task.state === "timeout" || task.state === "interrupted" || task.state === "needsReview").length, hint: "失败、超时、结果未知或待处理" },
   { label: "结果", value: tasks.value.reduce((sum, task) => sum + (task.resultCount ?? 0), 0), hint: "已登记结果数量" },
 ]);
 function filterCount(value: typeof filter.value) {
-  return value === "all" ? tasks.value.length : value === "running" ? tasks.value.filter(task => task.state === "running" || task.state === "queued").length : value === "failed" ? tasks.value.filter(task => task.state === "failed" || task.state === "interrupted" || task.state === "needsReview").length : tasks.value.filter(task => ["succeeded", "cancelled", "failed", "needsReview"].includes(task.state)).length;
+  return value === "all" ? tasks.value.length : value === "running" ? tasks.value.filter(task => task.state === "running" || task.state === "queued").length : value === "failed" ? tasks.value.filter(task => task.state === "failed" || task.state === "timeout" || task.state === "interrupted" || task.state === "needsReview").length : tasks.value.filter(task => ["succeeded", "cancelled", "failed", "timeout", "needsReview"].includes(task.state)).length;
 }
 async function readStudioSkillRuns(directory: string) {
   const files = useWorkspaceFiles(directory);
@@ -112,13 +112,13 @@ async function retryTask(task: StudioTask) {
   finally { actionTaskId.value = ""; }
 }
 function stateLabel(state: StudioTaskState) {
-  return ({ queued: "等待中", running: "进行中", succeeded: "已完成", failed: "失败", cancelled: "已取消", interrupted: "待核对", needsReview: "待处理" })[state];
+  return ({ queued: "等待中", running: "进行中", succeeded: "已完成", failed: "失败", cancelled: "已取消", interrupted: "待核对", timeout: "已超时", needsReview: "待处理" })[state];
 }
 function stateTagType(state: StudioTaskState) {
-  return state === "succeeded" ? "success" : state === "failed" || state === "interrupted" ? "danger" : state === "needsReview" ? "warning" : state === "running" ? "primary" : "info";
+  return state === "succeeded" ? "success" : state === "failed" || state === "interrupted" || state === "timeout" ? "danger" : state === "needsReview" ? "warning" : state === "running" ? "primary" : "info";
 }
 function stateIcon(state: StudioTaskState) {
-  return state === "succeeded" ? IconCheck : state === "running" || state === "queued" ? IconLoader2 : state === "failed" || state === "interrupted" || state === "needsReview" ? IconAlertTriangle : IconClock;
+  return state === "succeeded" ? IconCheck : state === "running" || state === "queued" ? IconLoader2 : state === "failed" || state === "interrupted" || state === "timeout" || state === "needsReview" ? IconAlertTriangle : IconClock;
 }
 function formatTime(value: number) { return new Date(value).toLocaleString("zh-CN", { hour12: false }); }
 function shortId(value: string) { return value.length > 14 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value; }
@@ -180,4 +180,5 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); document.removeEventLis
 .taskItem.succeeded .stateMark { color: var(--studio-success); background: var(--el-color-success-light-9); }
 .taskItem.failed .stateMark, .taskItem.interrupted .stateMark { color: var(--studio-danger); background: var(--el-color-danger-light-9); }
 .emptyTasks strong { color: var(--studio-text); }
+.taskItem.timeout .stateMark { color: #ff8d8d; background: #332020; }
 </style>

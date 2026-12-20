@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { lstat, mkdir, realpath, stat } from "@solodrama/file";
 import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
 import type { GeneratedMedia, MediaGenerationRequest } from "@solodrama/tools-scaffold/runtime";
-import { buildImagePromptPreset, normalizeVideoTaskDuration, propReferenceComposition, resolveVideoModelCapability, sceneReferenceComposition, stripLegacyComposition, type VideoModelCapability } from "@solodrama/production";
+import { buildImagePromptPreset, normalizeVideoTaskDuration, propReferenceComposition, resolveGenerationExecutionStatus, resolveVideoModelCapability, sceneReferenceComposition, stripLegacyComposition, type GenerationExecutionStatus, type VideoModelCapability } from "@solodrama/production";
 import type { ComicAudioClip, ProductionAsset, ProductionCharacter, ProductionDocument, ProductionGenerationJob, ProductionShot, ShotTake } from "@solodrama/production";
 import { loadProduction, mutateProduction } from "./store";
 import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
@@ -48,6 +48,21 @@ type TaskSnapshot = {
   resumable?: boolean;
   result?: { code: number; data: GeneratedMedia[] | null; message: string };
 };
+type TerminalGenerationExecutionStatus = Exclude<GenerationExecutionStatus, "queued" | "generating">;
+function terminalTaskStatus(task: TaskSnapshot): TerminalGenerationExecutionStatus | undefined {
+  if (task.state === "succeeded") return task.result?.data?.length ? "completed" : "failed";
+  if (task.state === "cancelled") return "cancelled";
+  if (task.state === "timeout") return "timeout";
+  if (task.state === "interrupted" && task.resumable === false) return "interrupted";
+  if (task.state === "failed") return "failed";
+  return undefined;
+}
+function terminalTaskMessage(task: TaskSnapshot, status: TerminalGenerationExecutionStatus) {
+  if (status === "cancelled") return task.result?.message ?? "生成已取消";
+  if (status === "interrupted") return task.result?.message ?? "任务中断，未能确认结果";
+  if (status === "timeout") return task.result?.message ?? "任务执行超时";
+  return task.result?.message ?? "生成失败或任务记录不存在";
+}
 
 function invalid(message: string, status = 400): never {
   throw Object.assign(new Error(message), { status });
@@ -441,7 +456,7 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
     const numbering = Math.max(0, ...shot!.takes.map(item => item.number)) + 1;
     if (input.mediaType === "video") request = { ...request, outputBaseName: productionVideoOutputBase(document, shot!, numbering) };
     const take: ShotTake = {
-      id: itemId, shotId: shot!.id, number: numbering, status: "generating", selected: false, taskId,
+      id: itemId, shotId: shot!.id, number: numbering, status: "generating", executionStatus: "generating", selected: false, taskId,
       ...(input.workflowId ? { workflowId: input.workflowId } : {}), ...(input.workflowVersion ? { workflowVersion: input.workflowVersion } : {}),
       providerId: input.providerId, modelId: input.modelId, ...(input.instanceId ? { instanceId: input.instanceId } : {}),
       prompt, negativePrompt: input.negativePrompt ?? "", referenceAssetIds, parameters: request as unknown as Record<string, never>, createdAt: Date.now(), updatedAt: Date.now(),
@@ -460,7 +475,7 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
     const job: ProductionGenerationJob = {
       id: itemId, taskId, kind: input.targetType, mediaType: input.mediaType, targetId: input.targetId,
       ...(input.variantId ? { variantId: input.variantId } : {}),
-      providerId: input.providerId, modelId: input.modelId, status: "generating", createdAt: Date.now(), updatedAt: Date.now(),
+      providerId: input.providerId, modelId: input.modelId, status: "generating", executionStatus: "generating", createdAt: Date.now(), updatedAt: Date.now(),
     };
     await mutateProduction(cwd, expectedRevision, "generation:start", latest => {
       latest.generationJobs.push(job);
@@ -477,9 +492,9 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
     const latest = await loadProduction(cwd);
     await mutateProduction(cwd, latest.revision, "generation:start-failed", next => {
       const take = allShots(next).flatMap(item => item.takes).find(item => item.id === itemId);
-      if (take) Object.assign(take, { status: "failed", error: error instanceof Error ? error.message : String(error), updatedAt: Date.now() });
+      if (take) Object.assign(take, { status: "failed", executionStatus: "failed", error: error instanceof Error ? error.message : String(error), updatedAt: Date.now() });
       const job = next.generationJobs.find(item => item.id === itemId);
-      if (job) Object.assign(job, { status: "failed", error: error instanceof Error ? error.message : String(error), updatedAt: Date.now() });
+      if (job) Object.assign(job, { status: "failed", executionStatus: "failed", error: error instanceof Error ? error.message : String(error), updatedAt: Date.now() });
       if (input.targetType === "storyboardSheet") {
         const sheet = next.storyboardSheets.find(item => item.id === input.targetId);
         if (sheet) Object.assign(sheet, { status: "failed", error: error instanceof Error ? error.message : String(error), updatedAt: Date.now() });
@@ -512,27 +527,31 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
   const document = await loadProduction(cwd);
   if (expectedRevision !== undefined && document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后同步", 409);
   const taskIds = new Set<string>();
-  for (const take of allShots(document).flatMap(item => item.takes)) if (take.taskId && take.status === "generating") taskIds.add(take.taskId);
-  for (const job of document.generationJobs) if (job.status === "generating") taskIds.add(job.taskId);
+  for (const take of allShots(document).flatMap(item => item.takes)) if (take.taskId && resolveGenerationExecutionStatus(take) === "generating") taskIds.add(take.taskId);
+  for (const job of document.generationJobs) if (job.taskId && resolveGenerationExecutionStatus(job) === "generating") taskIds.add(job.taskId);
   if (!taskIds.size) return document;
   const statuses = await mediaTaskStatus(cwd, [...taskIds], resume, owner) as TaskSnapshot[];
   const byTask = new Map(statuses.map(item => [item.taskId, item]));
   return mutateProduction(cwd, document.revision, "generation:sync", latest => {
     for (const shot of allShots(latest)) for (const take of shot.takes) {
-      if (!take.taskId || take.status !== "generating") continue;
+      if (!take.taskId || resolveGenerationExecutionStatus(take) !== "generating") continue;
       const task = byTask.get(take.taskId);
       if (!task) continue;
-      if (task.state === "succeeded" && task.result?.data?.length) {
-        const assets = task.result.data.map(file => assetForResult(latest, task.taskId, file));
+      const terminal = terminalTaskStatus(task);
+      if (terminal === "completed") {
+        const assets = task.result!.data!.map(file => assetForResult(latest, task.taskId, file));
         take.outputAssetId = assets[0]!.id;
+        take.executionStatus = "completed";
         take.status = "completed";
         take.completedAt = Date.now();
         take.updatedAt = Date.now();
         take.durationMs = Math.max(0, take.completedAt - take.createdAt);
         delete take.error;
-      } else if (task.state === "failed" || task.state === "cancelled" || task.state === "interrupted" && task.resumable === false) {
-        take.status = "failed";
-        take.error = task.result?.message ?? "生成失败或任务记录不存在";
+      } else if (terminal) {
+        take.executionStatus = terminal;
+        take.status = terminal;
+        take.error = terminalTaskMessage(task, terminal);
+        take.completedAt = terminal === "interrupted" ? undefined : Date.now();
         take.updatedAt = Date.now();
       } else {
         take.updatedAt = Date.now();
@@ -540,12 +559,14 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
       }
     }
     for (const job of latest.generationJobs) {
-      if (job.status !== "generating") continue;
+      if (resolveGenerationExecutionStatus(job) !== "generating") continue;
       const task = byTask.get(job.taskId);
       if (!task) continue;
-      if (task.state === "succeeded" && task.result?.data?.length) {
-        const assets = task.result.data.map(file => assetForResult(latest, task.taskId, file));
+      const terminal = terminalTaskStatus(task);
+      if (terminal === "completed") {
+        const assets = task.result!.data!.map(file => assetForResult(latest, task.taskId, file));
         job.assetId = assets[0]!.id;
+        job.executionStatus = "completed";
         job.status = "completed";
         delete job.error;
         if (job.targetId && ["characterReference", "locationReference", "propReference"].includes(job.kind)) {
@@ -660,13 +681,14 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
           const duration = Math.max(0.1, allShots(latest).reduce((sum, shot) => sum + shot.duration, 0));
           latest.timeline.push({ id: randomUUID(), kind: job.kind, assetId: assets[0]!.id, start: 0, duration, track: job.kind, volume: 1, muted: false, transition: "cut" });
         }
-      } else if (task.state === "failed" || task.state === "cancelled" || task.state === "interrupted" && task.resumable === false) {
-        job.status = "failed";
-        job.error = task.result?.message ?? "生成失败或任务记录不存在";
+      } else if (terminal) {
+        job.executionStatus = terminal;
+        job.status = terminal;
+        job.error = terminalTaskMessage(task, terminal);
         if (job.kind === "storyboardSheet" && job.targetId) {
           const sheet = latest.storyboardSheets.find(item => item.id === job.targetId);
           if (sheet) {
-            sheet.status = "failed";
+            sheet.status = terminal;
             sheet.error = job.error;
             sheet.updatedAt = Date.now();
           }
@@ -680,10 +702,19 @@ export async function syncProductionGeneration(cwd: string, expectedRevision: nu
 export async function cancelProductionGeneration(cwd: string, expectedRevision: number, taskIds: string[], owner?: AuthIdentity | null) {
   await cancelMediaTasks(cwd, taskIds, owner);
   return mutateProduction(cwd, expectedRevision, "generation:cancel", document => {
+    const now = Date.now();
     for (const take of allShots(document).flatMap(item => item.takes)) {
-      if (take.taskId && taskIds.includes(take.taskId) && take.status === "generating") Object.assign(take, { status: "failed", error: "已取消", updatedAt: Date.now() });
+      if (!take.taskId || !taskIds.includes(take.taskId) || resolveGenerationExecutionStatus(take) !== "generating") continue;
+      Object.assign(take, { status: "cancelled", executionStatus: "cancelled", error: "生成已取消", updatedAt: now });
     }
-    for (const job of document.generationJobs) if (taskIds.includes(job.taskId) && job.status === "generating") Object.assign(job, { status: "failed", error: "已取消", updatedAt: Date.now() });
+    for (const job of document.generationJobs) {
+      if (!taskIds.includes(job.taskId) || resolveGenerationExecutionStatus(job) !== "generating") continue;
+      Object.assign(job, { status: "cancelled", executionStatus: "cancelled", error: "生成已取消", updatedAt: now });
+      if (job.kind === "storyboardSheet" && job.targetId) {
+        const sheet = document.storyboardSheets.find(item => item.id === job.targetId);
+        if (sheet) Object.assign(sheet, { status: "cancelled", error: "生成已取消", updatedAt: now });
+      }
+    }
   });
 }
 export async function selectProductionTake(cwd: string, expectedRevision: number, shotId: string, takeId: string) {
@@ -794,4 +825,3 @@ export async function productionImpact(cwd: string, targetType: "character" | "l
   })));
   return { targetType, targetId, shots, count: shots.length };
 }
-

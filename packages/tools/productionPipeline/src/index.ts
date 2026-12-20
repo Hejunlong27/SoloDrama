@@ -1,7 +1,7 @@
 import { dirname, extname, relative } from "node:path";
 import { z } from "zod";
 import type { ToolPlugin, ProductionGenerationRequest } from "@solodrama/tools-scaffold/runtime";
-import { buildImagePromptPreset, scriptUnderstandingSchema, type ProductionDocument, type ScriptUnderstanding } from "@solodrama/production";
+import { buildImagePromptPreset, resolveGenerationExecutionStatus, scriptUnderstandingSchema, type ProductionDocument, type ScriptUnderstanding } from "@solodrama/production";
 import { projectDimension, readSoloDramaProject } from "@solodrama/tools-scaffold/project";
 import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 
@@ -136,7 +136,7 @@ function productionSummary(document: ProductionDocument) {
       id: scene.id, number: scene.number, title: scene.title, shots: scene.shots.map(shot => ({ id: shot.id, number: shot.number, title: shot.title, confirmed: shot.confirmed, takes: shot.takes.length, selectedTakeId: shot.selectedTakeId })),
     })) })),
     assets: document.assets.map(item => ({ id: item.id, type: item.type, path: item.path, confirmed: item.confirmed })),
-    pendingJobs: document.generationJobs.filter(item => item.status === "generating").map(item => ({ id: item.id, taskId: item.taskId, kind: item.kind, targetId: item.targetId })),
+    pendingJobs: document.generationJobs.filter(item => resolveGenerationExecutionStatus(item) === "generating").map(item => ({ id: item.id, taskId: item.taskId, kind: item.kind, targetId: item.targetId })),
     storyboardSheets: document.storyboardSheets.map(sheet => ({ id: sheet.id, episodeId: sheet.episodeId, index: sheet.index, status: sheet.status, rows: sheet.rows, columns: sheet.columns, width: sheet.width, height: sheet.height, shotIds: sheet.shotIds, assetId: sheet.assetId })),
   };
 }

@@ -1,4 +1,5 @@
 import type { ProductionDocument, ProductionEpisode, ProductionShot, ShotTake } from "./schema";
+import { resolveGenerationExecutionStatus } from "./status";
 import { shotPromptForMode } from "./videoModelCapabilities";
 
 export type StageStatus = "not_started" | "in_progress" | "pending_review" | "approved" | "blocked" | "rejected";
@@ -211,7 +212,7 @@ function timelineStage(document: ProductionDocument, config: ProductionStageConf
       warnings.push({ code: "shot_take_not_selected", message: `镜头${shot.number}尚未选择正式 Take`, targetId: shot.id });
       continue;
     }
-    const takeReady = take.status === "completed" || take.status === "confirmed";
+    const takeReady = resolveGenerationExecutionStatus(take) === "completed";
     const output = take.outputAssetId ? assetById.get(take.outputAssetId) : undefined;
     if (!takeReady) warnings.push({ code: "shot_take_not_ready", message: `镜头${shot.number}的正式 Take 尚未完成`, targetId: take.id });
     if (!output || output.type !== "video") warnings.push({ code: "shot_output_missing", message: `镜头${shot.number}缺少有效视频输出`, targetId: take.id });

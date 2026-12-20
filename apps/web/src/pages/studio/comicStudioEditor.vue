@@ -575,7 +575,7 @@ function generateBubbleVoice(bubble: ComicBubble) {
   });
 }
 function generationStatusLabel(status: ProductionGenerationJob["status"]) {
-  return ({ draft: "等待提交", generating: "生成中", completed: "已生成", failed: "生成失败", confirmed: "已确认", rejected: "已拒绝" })[status];
+  return ({ draft: "等待提交", queued: "等待中", generating: "生成中", completed: "已生成", failed: "生成失败", cancelled: "已取消", interrupted: "已中断", timeout: "已超时", confirmed: "已确认", rejected: "已拒绝" })[status];
 }
 function startPanelDrag(event: PointerEvent, panel: ComicPanel) {
   if (event.button !== 0 || (event.target as HTMLElement).closest(".panelResizeHandle")) return;

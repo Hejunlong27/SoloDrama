@@ -3,7 +3,8 @@ import { z } from "zod";
 const id = z.uuid();
 const timestamp = z.number().finite().nonnegative();
 const mediaType = z.enum(["image", "video", "audio"]);
-const status = z.enum(["draft", "generating", "completed", "failed", "confirmed", "rejected"]);
+const status = z.enum(["draft", "queued", "generating", "completed", "failed", "cancelled", "interrupted", "timeout", "confirmed", "rejected"]);
+export const generationExecutionStatusSchema = z.enum(["queued", "generating", "completed", "failed", "cancelled", "interrupted", "timeout"]);
 
 export const productionAssetSchema = z.object({
   id,
@@ -46,6 +47,7 @@ export const generationJobSchema = z.object({
   providerId: z.string().max(96),
   modelId: z.string().max(256),
   status,
+  executionStatus: generationExecutionStatusSchema.optional(),
   assetId: id.optional(),
   error: z.string().max(4000).optional(),
   createdAt: timestamp,
@@ -57,6 +59,7 @@ export const takeSchema = z.object({
   shotId: id,
   number: z.number().int().positive(),
   status,
+  executionStatus: generationExecutionStatusSchema.optional(),
   selected: z.boolean().default(false),
   taskId: z.string().max(128).optional(),
   workflowId: z.string().max(128).optional(),
@@ -292,7 +295,7 @@ export const storyboardSheetSchema = z.object({
   episodeId: id,
   index: z.number().int().positive().default(1),
   assetId: id.optional(),
-  status: z.enum(["draft", "generating", "completed", "failed"]).default("draft"),
+  status: z.enum(["draft", "generating", "completed", "failed", "cancelled", "interrupted", "timeout"]).default("draft"),
   width: z.number().int().positive(),
   height: z.number().int().positive(),
   rows: z.union([z.literal(3), z.literal(5)]).default(5),
@@ -311,7 +314,7 @@ export const storyboardSheetSchema = z.object({
 export const episodeVideoSegmentSchema = z.object({
   shotId: id,
   index: z.number().int().nonnegative(),
-  status: z.enum(["queued", "running", "completed", "failed"]).default("queued"),
+  status: z.enum(["queued", "running", "completed", "failed", "cancelled", "interrupted", "timeout"]).default("queued"),
   taskId: z.string().max(128).optional(),
   takeId: id.optional(),
   assetId: id.optional(),
@@ -336,7 +339,7 @@ export const episodeVideoJobSchema = z.object({
   episodeId: id,
   sheetId: id.optional(),
   mode: z.enum(["firstFrame", "continuity", "longVideo"]),
-  status: z.enum(["queued", "running", "completed", "failed", "cancelled"]).default("queued"),
+  status: z.enum(["queued", "running", "completed", "failed", "cancelled", "interrupted", "timeout"]).default("queued"),
   providerId: z.string().min(1).max(96),
   modelId: z.string().min(1).max(256),
   resolution: z.string().max(64).optional(),
@@ -559,6 +562,7 @@ export const scriptUnderstandingSchema = z.object({
 
 export type ProductionAsset = z.infer<typeof productionAssetSchema>;
 export type ProductionCanvasBinding = z.infer<typeof canvasBindingSchema>;
+export type GenerationExecutionStatus = z.infer<typeof generationExecutionStatusSchema>;
 export type ProductionGenerationJob = z.infer<typeof generationJobSchema>;
 export type ProductionStoryboardCell = z.infer<typeof storyboardCellSchema>;
 export type ProductionStoryboardSheet = z.infer<typeof storyboardSheetSchema>;

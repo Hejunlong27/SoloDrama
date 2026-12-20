@@ -53,7 +53,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import type { ProductionDocument } from "@solodrama/production";
+import { resolveGenerationExecutionStatus, type ProductionDocument } from "@solodrama/production";
 import { ElButton, ElTag } from "element-plus";
 
 type StageId = "script" | "assets" | "storyboard" | "timeline" | "canvas";
@@ -81,8 +81,12 @@ const takes = computed(() => shots.value.flatMap(shot => shot.takes));
 const selectedShots = computed(() => shots.value.filter(shot => !!shot.selectedTakeId));
 const confirmedShots = computed(() => shots.value.filter(shot => shot.confirmed));
 const sceneCount = computed(() => props.document.episodes.reduce((sum, episode) => sum + episode.scenes.length, 0));
-const generating = computed(() => takes.value.filter(take => take.status === "generating").length + props.document.generationJobs.filter(job => job.status === "generating").length);
-const failed = computed(() => takes.value.filter(take => take.status === "failed").length + props.document.generationJobs.filter(job => job.status === "failed").length);
+const generationTasks = computed(() => [...takes.value, ...props.document.generationJobs].map(item => resolveGenerationExecutionStatus(item)));
+const generating = computed(() => generationTasks.value.filter(status => status === "generating" || status === "queued").length);
+const failed = computed(() => generationTasks.value.filter(status => status === "failed").length);
+const cancelled = computed(() => generationTasks.value.filter(status => status === "cancelled").length);
+const interrupted = computed(() => generationTasks.value.filter(status => status === "interrupted").length);
+const timeout = computed(() => generationTasks.value.filter(status => status === "timeout").length);
 const missingCharacterRefs = computed(() => primaryCharacters.value.filter(character => character.referenceImages.length === 0).length);
 const missingLocationRefs = computed(() => props.document.locations.filter(location => location.referenceImages.length === 0).length);
 const unconfirmedShots = computed(() => shots.value.length - confirmedShots.value.length);
@@ -95,7 +99,7 @@ const metricList = computed(() => [
   { label: "素材", value: props.document.assets.length, hint: "已登记 Production Asset", tone: "" },
   { label: "角色 / 场景", value: `${primaryCharacters.value.length} / ${props.document.locations.length}`, hint: `${missingCharacterRefs.value + missingLocationRefs.value} 项缺少参考图`, tone: missingCharacterRefs.value + missingLocationRefs.value ? "warning" : "" },
   { label: "画布来源", value: props.canvasTotal, hint: `${props.canvasBound} 已关联 · ${props.canvasPending} 未归档`, tone: props.canvasPending ? "active" : "" },
-  { label: "失败任务", value: failed.value, hint: failed.value ? "需要检查或重试" : "无失败记录", tone: failed.value ? "danger" : "" },
+  { label: "任务状态", value: failed.value + cancelled.value + interrupted.value + timeout.value, hint: `失败 ${failed.value} · 取消 ${cancelled.value} · 中断 ${interrupted.value} · 超时 ${timeout.value}`, tone: failed.value + cancelled.value + interrupted.value + timeout.value ? "danger" : "" },
 ]);
 const metrics = metricList;
 const stages = computed(() => [

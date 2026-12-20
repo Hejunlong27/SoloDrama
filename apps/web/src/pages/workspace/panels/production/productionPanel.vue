@@ -321,7 +321,7 @@ import { computed, nextTick, onMounted, onScopeDispose, ref, toRaw, watch } from
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconArrowLeft, IconCheck, IconCpu, IconDots, IconFolderOpen, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconReceipt, IconRefresh, IconSparkles, IconVector } from "@tabler/icons-vue";
-import { episodeScriptPath, groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, summarizeProductionStages, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type StageIssue, type StageStatus, type StageSummary, type ScriptUnderstanding, type VideoModelCapability, type VideoPromptMode } from "@solodrama/production";
+import { episodeScriptPath, groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveGenerationExecutionStatus, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, summarizeProductionStages, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type StageIssue, type StageStatus, type StageSummary, type ScriptUnderstanding, type VideoModelCapability, type VideoPromptMode } from "@solodrama/production";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { dimensionsFor, projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
 import { styleByKey } from "@solodrama/node-shared/styleLibrary";
@@ -575,7 +575,7 @@ const imageModels = computed(() => filterGenerationModels(mediaModels.value.filt
 const videoModels = computed(() => filterGenerationModels(mediaModels.value.filter((model): model is MediaModel & { type: "video" } => model.type === "video")));
 const audioModels = computed(() => mediaModels.value.filter((model): model is MediaModel & { type: "audio" } => model.type === "audio"));
 const takeCount = computed(() => allShots.value.reduce((sum, item) => sum + item.shot.takes.length, 0));
-const completedTakeCount = computed(() => allShots.value.reduce((sum, item) => sum + item.shot.takes.filter(take => ["completed", "confirmed"].includes(take.status)).length, 0));
+const completedTakeCount = computed(() => allShots.value.reduce((sum, item) => sum + item.shot.takes.filter(take => resolveGenerationExecutionStatus(take) === "completed").length, 0));
 const entityItems = computed(() => entityKind.value === "character" ? document.value?.characters ?? [] : entityKind.value === "location" ? document.value?.locations ?? [] : document.value?.props ?? []);
 const selectedCharacter = computed(() => entityKind.value === "character" ? document.value?.characters.find(item => item.id === selectedEntityId.value) : undefined);
 const selectedLocation = computed(() => entityKind.value === "location" ? document.value?.locations.find(item => item.id === selectedEntityId.value) : undefined);

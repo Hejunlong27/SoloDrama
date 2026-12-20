@@ -433,7 +433,7 @@ export async function runLongVideoJob(cwd: string, jobId: string, owner?: AuthId
         if (job.status === "cancelled") return;
         const running = job.segments.find(segment => segment.status === "running");
         if (running) {
-          running.status = "failed";
+          running.status = "cancelled";
           running.error = "任务已取消";
           running.completedAt = Date.now();
         }
@@ -568,7 +568,7 @@ export async function cancelLongVideoEpisode(cwd: string, expectedRevision: numb
     job.completedAt = Date.now();
     for (const segment of job.segments) {
       if (segment.status === "running") {
-        segment.status = "failed";
+        segment.status = "cancelled";
         segment.error = "任务已取消";
         segment.completedAt = Date.now();
       }
