@@ -3,6 +3,7 @@ import {
   projectBudgetCurrencySchema,
   projectBudgetDecimalAmountSchema,
   projectBudgetLedgerEntrySchema,
+  projectBudgetOperationTypeSchema,
 } from "@solodrama/production";
 
 export const projectBudgetLimitUpdateSchema = z.strictObject({
@@ -37,3 +38,71 @@ export const projectBudgetSummaryOptionsSchema = z.strictObject({
   currency: projectBudgetCurrencySchema.optional(),
 });
 export type ProjectBudgetSummaryOptions = z.infer<typeof projectBudgetSummaryOptionsSchema>;
+
+const linkageShape = {
+  batchId: z.uuid().optional(),
+  batchItemId: z.uuid().optional(),
+  episodeId: z.uuid().optional(),
+  shotId: z.uuid().optional(),
+  generationJobId: z.uuid().optional(),
+  mediaTaskId: z.uuid().optional(),
+  attemptId: z.uuid().optional(),
+  walletRequestId: z.string().trim().min(1).max(128).optional(),
+  provider: z.string().trim().min(1).max(256).optional(),
+  model: z.string().trim().min(1).max(256).optional(),
+};
+
+export const projectBudgetReserveInputSchema = z.strictObject({
+  operationId: z.string().trim().min(1).max(160),
+  operationType: projectBudgetOperationTypeSchema,
+  currency: projectBudgetCurrencySchema,
+  estimatedAmount: projectBudgetDecimalAmountSchema.optional(),
+  reservedAmount: projectBudgetDecimalAmountSchema.optional(),
+  ...linkageShape,
+  requestId: z.string().trim().min(1).max(128).optional(),
+}).superRefine((input, context) => {
+  if (input.reservedAmount === undefined && input.estimatedAmount === undefined) {
+    context.addIssue({ code: "custom", message: "预算预占必须提供已知金额；未知报价不能直接派发", path: ["reservedAmount"] });
+  }
+});
+export type ProjectBudgetReserveInput = z.infer<typeof projectBudgetReserveInputSchema>;
+
+export const projectBudgetSettleInputSchema = z.strictObject({
+  operationId: z.string().trim().min(1).max(160),
+  currency: projectBudgetCurrencySchema.optional(),
+  settledAmount: projectBudgetDecimalAmountSchema,
+  releasedAmount: projectBudgetDecimalAmountSchema.optional(),
+  ...linkageShape,
+  requestId: z.string().trim().min(1).max(128).optional(),
+});
+export type ProjectBudgetSettleInput = z.infer<typeof projectBudgetSettleInputSchema>;
+
+export const projectBudgetReleaseInputSchema = z.strictObject({
+  operationId: z.string().trim().min(1).max(160),
+  currency: projectBudgetCurrencySchema.optional(),
+  releasedAmount: projectBudgetDecimalAmountSchema.optional(),
+  reason: z.string().trim().min(1).max(500).optional(),
+  requestId: z.string().trim().min(1).max(128).optional(),
+});
+export type ProjectBudgetReleaseInput = z.infer<typeof projectBudgetReleaseInputSchema>;
+
+export const projectBudgetReconcileActionSchema = z.enum(["notSubmitted", "usage", "actual", "acceptedUnknown", "unknown", "reverse"]);
+export type ProjectBudgetReconcileAction = z.infer<typeof projectBudgetReconcileActionSchema>;
+
+export const projectBudgetReconcileInputSchema = z.strictObject({
+  operationId: z.string().trim().min(1).max(160),
+  action: projectBudgetReconcileActionSchema,
+  currency: projectBudgetCurrencySchema.optional(),
+  settledAmount: projectBudgetDecimalAmountSchema.optional(),
+  reservedAmount: projectBudgetDecimalAmountSchema.optional(),
+  releasedAmount: projectBudgetDecimalAmountSchema.optional(),
+  targetEntryId: z.uuid().optional(),
+  note: z.string().trim().min(1).max(1000).optional(),
+  ...linkageShape,
+  requestId: z.string().trim().min(1).max(128).optional(),
+}).superRefine((input, context) => {
+  if ((input.action === "usage" || input.action === "actual") && input.settledAmount === undefined) {
+    context.addIssue({ code: "custom", message: "记录实际费用必须提供 settledAmount", path: ["settledAmount"] });
+  }
+});
+export type ProjectBudgetReconcileInput = z.infer<typeof projectBudgetReconcileInputSchema>;

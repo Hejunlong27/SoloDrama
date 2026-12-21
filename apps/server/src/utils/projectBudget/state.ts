@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   normalizeProjectBudgetCurrency,
   projectBudgetDecimalAmountSchema,
@@ -45,12 +46,38 @@ export function effectiveProjectBudgetLimit(file: ProjectBudgetFile, currency: s
   return null;
 }
 
+export function projectBudgetRequestHash(value: unknown) {
+  const json = JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => left.localeCompare(right)))
+    : item);
+  return createHash("sha256").update(json).digest("hex");
+}
+
 type ReplayState = {
   status: ProjectBudgetLedgerStatus | null;
   hold: bigint | null;
+  holdEntryId?: string;
   settled: bigint;
+  settledEntryId?: string;
   released: bigint;
+  releasedEntryId?: string;
   unknownUnpriced: boolean;
+};
+
+export type ProjectBudgetOperationState = {
+  operationId: string;
+  currency: string;
+  status: ProjectBudgetLedgerStatus | null;
+  holdMicros: bigint | null;
+  holdEntryId?: string;
+  settledMicros: bigint;
+  settledEntryId?: string;
+  releasedMicros: bigint;
+  releasedEntryId?: string;
+  unknownUnpriced: boolean;
+  entries: ProjectBudgetLedgerEntry[];
+  latestEntry: ProjectBudgetLedgerEntry;
+  reservationEntry?: ProjectBudgetLedgerEntry;
 };
 
 function emptyReplayState(): ReplayState {
@@ -62,45 +89,57 @@ function applyLedgerEntry(
   entry: ProjectBudgetLedgerEntry,
   entriesById: Map<string, ProjectBudgetLedgerEntry>,
 ) {
+  if (entry.status === "estimated") return;
   if (entry.status === "reserved") {
+    const amount = entry.reservedAmount ?? entry.estimatedAmount;
+    if (amount !== undefined) {
+      state.hold = decimalToMicros(amount);
+      state.holdEntryId = entry.id;
+    }
     state.status = "reserved";
-    state.hold = entry.reservedAmount !== undefined
-      ? decimalToMicros(entry.reservedAmount)
-      : entry.estimatedAmount !== undefined ? decimalToMicros(entry.estimatedAmount) : state.hold;
     state.unknownUnpriced = state.hold === null;
     return;
   }
   if (entry.status === "pendingReview") {
+    if (entry.reservedAmount !== undefined) {
+      state.hold = decimalToMicros(entry.reservedAmount);
+      state.holdEntryId = entry.id;
+    }
     state.status = "pendingReview";
-    if (entry.reservedAmount !== undefined) state.hold = decimalToMicros(entry.reservedAmount);
     state.unknownUnpriced = state.hold === null;
     return;
   }
   if (entry.status === "settled") {
-    state.hold = null;
     if (entry.settledAmount === undefined) {
       state.status = "unknown";
-      state.unknownUnpriced = true;
+      state.unknownUnpriced = state.hold === null;
       return;
     }
-    state.status = "settled";
+    state.hold = null;
+    delete state.holdEntryId;
     state.settled = decimalToMicros(entry.settledAmount);
+    state.settledEntryId = entry.id;
+    state.released = entry.releasedAmount === undefined ? 0n : decimalToMicros(entry.releasedAmount);
+    state.status = "settled";
     state.unknownUnpriced = false;
     return;
   }
   if (entry.status === "released") {
-    const previousHold = state.hold;
+    const release = entry.releasedAmount !== undefined ? decimalToMicros(entry.releasedAmount) : state.hold ?? 0n;
     state.hold = null;
+    delete state.holdEntryId;
+    state.released = release;
+    state.releasedEntryId = entry.id;
     state.status = "released";
-    state.released = entry.releasedAmount !== undefined
-      ? decimalToMicros(entry.releasedAmount)
-      : previousHold ?? 0n;
     state.unknownUnpriced = false;
     return;
   }
   if (entry.status === "unknown") {
+    if (entry.reservedAmount !== undefined) {
+      state.hold = decimalToMicros(entry.reservedAmount);
+      state.holdEntryId = entry.id;
+    }
     state.status = "unknown";
-    if (entry.reservedAmount !== undefined) state.hold = decimalToMicros(entry.reservedAmount);
     state.unknownUnpriced = state.hold === null;
     return;
   }
@@ -120,19 +159,56 @@ function applyLedgerEntry(
       }
       const amount = decimalToMicros(reversible);
       state.settled = state.settled > amount ? state.settled - amount : 0n;
+      state.hold = null;
+      delete state.holdEntryId;
       state.status = state.settled === 0n ? "reversed" : "settled";
       state.unknownUnpriced = false;
       return;
     }
     if (target.status === "reserved" || target.status === "pendingReview" || target.status === "unknown") {
-      state.hold = null;
-      state.status = "released";
-      state.released = entry.releasedAmount !== undefined
+      const release = entry.releasedAmount !== undefined
         ? decimalToMicros(entry.releasedAmount)
-        : target.reservedAmount !== undefined ? decimalToMicros(target.reservedAmount) : state.released;
+        : target.reservedAmount !== undefined ? decimalToMicros(target.reservedAmount) : state.hold ?? 0n;
+      state.hold = null;
+      delete state.holdEntryId;
+      state.released = release;
+      state.releasedEntryId = entry.id;
+      state.status = "released";
       state.unknownUnpriced = false;
     }
   }
+}
+
+function replayEntries(entries: ProjectBudgetLedgerEntry[], entriesById: Map<string, ProjectBudgetLedgerEntry>) {
+  const states = new Map<string, ReplayState>();
+  for (const entry of entries) {
+    const state = states.get(entry.operationId) ?? emptyReplayState();
+    applyLedgerEntry(state, entry, entriesById);
+    states.set(entry.operationId, state);
+  }
+  return states;
+}
+
+export function replayProjectBudgetOperation(file: ProjectBudgetFile, operationId: string): ProjectBudgetOperationState | undefined {
+  const entries = file.ledger.filter(entry => entry.operationId === operationId);
+  if (!entries.length) return undefined;
+  const entriesById = new Map(file.ledger.map(entry => [entry.id, entry]));
+  const state = replayEntries(entries, entriesById).get(operationId) ?? emptyReplayState();
+  return {
+    operationId,
+    currency: normalizeProjectBudgetCurrency(entries[0]!.currency),
+    status: state.status,
+    holdMicros: state.hold,
+    ...(state.holdEntryId ? { holdEntryId: state.holdEntryId } : {}),
+    settledMicros: state.settled,
+    ...(state.settledEntryId ? { settledEntryId: state.settledEntryId } : {}),
+    releasedMicros: state.released,
+    ...(state.releasedEntryId ? { releasedEntryId: state.releasedEntryId } : {}),
+    unknownUnpriced: state.unknownUnpriced,
+    entries,
+    latestEntry: entries.at(-1)!,
+    ...(entries.find(entry => entry.status === "reserved") ? { reservationEntry: entries.find(entry => entry.status === "reserved") } : {}),
+  };
 }
 
 export function summarizeProjectBudget(file: ProjectBudgetFile, options: { currency?: string } = {}): ProjectBudgetSummary {
@@ -157,15 +233,12 @@ export function summarizeProjectBudget(file: ProjectBudgetFile, options: { curre
       else legacySettled += numberToMicros(entry.amount);
     }
 
+    const currencyEntries = file.ledger.filter(entry => normalizeProjectBudgetCurrency(entry.currency) === currency);
     let estimated = 0n;
-    const operations = new Map<string, ReplayState>();
-    for (const entry of file.ledger) {
-      if (normalizeProjectBudgetCurrency(entry.currency) !== currency) continue;
+    for (const entry of currencyEntries) {
       if (entry.status === "estimated" && entry.estimatedAmount !== undefined) estimated += decimalToMicros(entry.estimatedAmount);
-      const state = operations.get(entry.operationId) ?? emptyReplayState();
-      applyLedgerEntry(state, entry, entriesById);
-      operations.set(entry.operationId, state);
     }
+    const operations = replayEntries(currencyEntries, entriesById);
 
     let reserved = 0n;
     let settled = 0n;
@@ -219,4 +292,3 @@ export function summarizeProjectBudget(file: ProjectBudgetFile, options: { curre
     unknownCount: summaries.reduce((total, item) => total + item.unknownCount, 0),
   };
 }
-

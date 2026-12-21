@@ -188,3 +188,5 @@ export async function appendProjectBudgetLedgerEntry(
   if (!result.written || !appendedEntry) invalid("项目预算流水写入失败", 503, "PROJECT_BUDGET_STORE_INVALID");
   return { entry: appendedEntry, budgetRevision: result.file.revision, summary: summarizeProjectBudget(result.file) };
 }
+export { reconcileProjectBudget, releaseProjectBudget, reserveProjectBudget, settleProjectBudget } from "./operations";
+export type { ProjectBudgetOperationResult } from "./operations";

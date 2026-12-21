@@ -80,6 +80,8 @@ export const projectBudgetLedgerEntrySchema = z.strictObject({
   actorId: z.string().trim().min(1).max(128).optional(),
   requestId: z.string().trim().min(1).max(128).optional(),
   error: z.string().max(4000).optional(),
+  requestHash: projectBudgetSha256.optional(),
+  note: z.string().trim().max(1000).optional(),
   projectRevision: z.number().int().nonnegative().optional(),
   budgetRevision: z.number().int().nonnegative().optional(),
   createdAt: projectBudgetTimestamp,
@@ -129,12 +131,20 @@ export const projectBudgetFileSchema = z.object({
     limits.add(currency);
   }
   const ledgerIds = new Set<string>();
+  const operationScopes = new Map<string, { currency: string; projectId: string; tenantId: string | null }>();
   for (const entry of file.ledger) {
     if (ledgerIds.has(entry.id)) {
       context.addIssue({ code: "custom", message: "预算流水 ID 不能重复", path: ["ledger"] });
       break;
     }
     ledgerIds.add(entry.id);
+    const currency = entry.currency.trim().toUpperCase();
+    const existing = operationScopes.get(entry.operationId);
+    if (existing && (existing.currency !== currency || existing.projectId !== entry.projectId || existing.tenantId !== entry.tenantId)) {
+      context.addIssue({ code: "custom", message: "同一预算操作的币种、项目或租户不一致", path: ["ledger"] });
+    } else if (!existing) {
+      operationScopes.set(entry.operationId, { currency, projectId: entry.projectId, tenantId: entry.tenantId });
+    }
   }
   for (const [index, entry] of file.ledger.entries()) {
     if (entry.status === "reversed" && !entry.reversalOf) {
@@ -148,6 +158,9 @@ export const projectBudgetFileSchema = z.object({
     }
     if (entry.reversalOf && !ledgerIds.has(entry.reversalOf)) {
       context.addIssue({ code: "custom", message: "被冲正流水不存在", path: ["ledger", index, "reversalOf"] });
+    } else if (entry.reversalOf) {
+      const target = file.ledger.find(item => item.id === entry.reversalOf);
+      if (target && target.operationId !== entry.operationId) context.addIssue({ code: "custom", message: "冲正流水必须与原流水属于同一操作", path: ["ledger", index, "reversalOf"] });
     }
   }
 });
