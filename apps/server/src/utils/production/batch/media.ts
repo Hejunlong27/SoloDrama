@@ -133,6 +133,10 @@ function invalid(message: string, status = 400, code?: string): never {
   throw Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 }
 
+function wakeWorker(scope: BatchScope) {
+  void import("./worker").then(module => module.wakeBatchWorker(scope)).catch(error => console.error("Batch Worker 启动失败", error));
+}
+
 function targetKey(target: MediaTargetInput) {
   return `${target.targetType}:${target.targetId}:${target.variantId ?? ""}`;
 }
@@ -505,6 +509,7 @@ export async function submitMediaGenerationBatch(cwd: string, rawInput: MediaBat
   if (existing) {
     if (input.planHash !== existing.planHash || !verifyExistingMediaPayload(existing, input) || existingMediaPlanHash(existing) !== existing.planHash) invalid("相同 requestId 已用于不同媒体生成计划", 409, "BATCH_IDEMPOTENCY_CONFLICT");
     if (existing.status === "completed" || existing.status === "generating" || existing.status === "interrupted") {
+      if (existing.status !== "completed") wakeWorker(scope);
       return { submitted: true, batch: existing, productionRevision: document.revision, idempotent: true };
     }
     if (existing.status !== "queued") return { submitted: false, batch: existing, productionRevision: document.revision, idempotent: true };
@@ -515,10 +520,12 @@ export async function submitMediaGenerationBatch(cwd: string, rawInput: MediaBat
       if (existing.items.some(item => mediaProductionRecordExists(document, item))) invalid("媒体批次存在部分 Production 关联，不能安全恢复", 409, "BATCH_MEDIA_PARTIAL_RECORDS");
       const saved = await mutateProduction(cwd, input.expectedRevision, "batch:media:create", latest => createMediaRecords(latest, existing, internal));
       const activated = await batchStore.activateGeneration(scope, existing.batchId, existing.revision, mediaLinksOf(existing));
+      wakeWorker(scope);
       return { submitted: true, batch: activated, productionRevision: saved.revision, idempotent: true };
     }
     if (existing.items.every(item => mediaProductionRecordExists(document, item))) {
       const activated = existing.scheduleStatus === "running" ? existing : await batchStore.activateGeneration(scope, existing.batchId, existing.revision, mediaLinksOf(existing));
+      wakeWorker(scope);
       return { submitted: true, batch: activated, productionRevision: document.revision, idempotent: true };
     }
     const failed = await batchStore.failSetup(scope, existing.batchId, existing.revision, "BATCH_MEDIA_REVISION_CONFLICT").catch(() => existing);
@@ -536,6 +543,7 @@ export async function submitMediaGenerationBatch(cwd: string, rawInput: MediaBat
   if (created.reused) {
     if (created.batch.planHash !== input.planHash) invalid("相同 requestId 已用于不同媒体生成计划", 409, "BATCH_IDEMPOTENCY_CONFLICT");
     if (created.batch.status === "completed" || created.batch.status === "generating" || created.batch.status === "interrupted") {
+      if (created.batch.status !== "completed") wakeWorker(scope);
       return { submitted: true, batch: created.batch, productionRevision: document.revision, idempotent: true };
     }
     if (created.batch.status !== "queued") return { submitted: false, batch: created.batch, productionRevision: document.revision, idempotent: true };
@@ -554,5 +562,6 @@ export async function submitMediaGenerationBatch(cwd: string, rawInput: MediaBat
   } catch (cause) {
     throw Object.assign(new Error("Production 子记录已创建，但媒体批次尚未激活，请使用相同 requestId 重试"), { status: 503, code: "BATCH_MEDIA_ACTIVATION_PENDING", cause });
   }
+  wakeWorker(scope);
   return { submitted: true, batch: activated, productionRevision: saved.revision, idempotent: created.reused };
 }

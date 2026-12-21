@@ -39,6 +39,7 @@ export type BatchPatchOptions = {
 };
 
 export type BatchLeaseRecovery = {
+  batchId: string;
   itemId: string;
   previousStatus: BatchExecutionStatus;
   nextStatus: BatchExecutionStatus;
@@ -281,7 +282,7 @@ export function recoverExpiredLeases(record: BatchRecord, now = Date.now()) {
     if (targetStatus === "cancelled") item.completedAt ??= now;
     else delete item.completedAt;
     item.updatedAt = now;
-    recovered.push({ itemId: item.itemId, previousStatus, nextStatus: targetStatus, recoveryState, ...(latest ? { attemptId: latest.attemptId } : {}), ...(latest?.executionTaskId ? { executionTaskId: latest.executionTaskId } : {}) });
+    recovered.push({ batchId: next.batchId, itemId: item.itemId, previousStatus, nextStatus: targetStatus, recoveryState, ...(latest ? { attemptId: latest.attemptId } : {}), ...(latest?.executionTaskId ? { executionTaskId: latest.executionTaskId } : {}) });
   }
   if (recovered.length) {
     next.updatedAt = now;

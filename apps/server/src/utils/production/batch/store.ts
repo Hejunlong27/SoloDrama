@@ -14,6 +14,7 @@ import {
   maxBatchItems,
   type BatchExecutionStatus,
   type BatchItem,
+  type BatchItemAttempt,
   type BatchJobDraftItem,
   type BatchRecord,
   type BatchRecoveryState,
@@ -86,6 +87,11 @@ export type BatchGenerationLink = {
   takeId?: string;
   generationJobId?: string;
   mediaTaskId?: string;
+};
+
+export type BatchRequeueAttempt = {
+  itemId: string;
+  attempt: BatchItemAttempt;
 };
 
 export type BatchRecoveryReport = {
@@ -532,6 +538,66 @@ export async function activateBatchGeneration(scope: BatchScope, batchId: string
   }, now);
 }
 
+export async function requeueBatchGeneration(scope: BatchScope, batchId: string, expectedRevision: number, attempts: BatchRequeueAttempt[], now = Date.now()) {
+  return mutateLockedRecord(scope, batchId, expectedRevision, (record, at) => {
+    if (record.operationType !== "mediaGeneration") invalid("仅媒体生成批次可以重试子项", 409, "BATCH_MEDIA_REQUIRED");
+    if (record.cancelRequested) invalid("已请求取消的批次不能重试", 409, "BATCH_CANCEL_REQUESTED");
+    if (!attempts.length) invalid("没有可重试的批次子项", 400, "BATCH_RETRY_EMPTY");
+    const byItem = new Map<string, BatchItemAttempt>();
+    for (const entry of attempts) {
+      if (byItem.has(entry.itemId)) invalid("重试子项不能重复", 409, "BATCH_RETRY_DUPLICATE");
+      byItem.set(entry.itemId, entry.attempt);
+    }
+    let matched = 0;
+    for (const item of record.items) {
+      const attempt = byItem.get(item.itemId);
+      if (!attempt) continue;
+      matched += 1;
+      if (item.executionStatus !== "failed" && item.executionStatus !== "timeout") invalid("只有失败或超时的媒体子项可以重试", 409, "BATCH_RETRY_STATUS_INVALID");
+      const current = item.attempts.find(entry => entry.attemptId === item.currentAttemptId) ?? item.attempts.at(-1);
+      if (current && (current.submissionState === "submitting" || current.submissionState === "unknown")) invalid("供应商提交状态尚未确认，不能直接重试", 409, "BATCH_SUBMISSION_UNKNOWN");
+      if (attempt.attemptNo !== item.attempts.length + 1) invalid("重试 Attempt 序号必须连续递增", 400, "BATCH_ATTEMPT_SEQUENCE");
+      if (attempt.state !== "queued") invalid("重试 Attempt 初始状态必须为 queued", 400, "BATCH_ATTEMPT_STATE_INVALID");
+      if (!attempt.executionTaskId) invalid("重试 Attempt 缺少执行任务 ID", 400, "BATCH_RETRY_TASK_MISSING");
+      item.attempts.push(attempt);
+      item.currentAttemptId = attempt.attemptId;
+      item.retryCount = item.attempts.length - 1;
+      item.executionStatus = "queued";
+      item.recoveryState = "none";
+      item.mediaTaskId = attempt.executionTaskId;
+      delete item.error;
+      delete item.completedAt;
+      delete item.leaseOwner;
+      delete item.leaseExpiresAt;
+      item.updatedAt = at;
+    }
+    if (matched !== attempts.length) invalid("重试子项不存在", 404, "BATCH_ITEM_NOT_FOUND");
+    record.scheduleStatus = "running";
+    record.startedAt ??= at;
+    delete record.completedAt;
+    return record;
+  }, now);
+}
+
+export async function cancelBatchItemSelection(scope: BatchScope, batchId: string, expectedRevision: number, itemIds?: string[], now = Date.now()) {
+  if (!itemIds?.length) return requestBatchCancel(scope, batchId, expectedRevision, now);
+  return mutateLockedRecord(scope, batchId, expectedRevision, (record, at) => {
+    const selected = new Set(itemIds);
+    for (const itemId of selected) if (!record.items.some(item => item.itemId === itemId)) invalid("BatchItem 不存在", 404, "BATCH_ITEM_NOT_FOUND");
+    for (const item of record.items) {
+      if (!selected.has(item.itemId) || item.executionStatus !== "queued") continue;
+      item.executionStatus = "cancelled";
+      item.recoveryState = "none";
+      item.error = "任务已取消";
+      item.completedAt = at;
+      item.updatedAt = at;
+      delete item.leaseOwner;
+      delete item.leaseExpiresAt;
+    }
+    return record;
+  }, now);
+}
+
 export async function failBatchWrite(scope: BatchScope, batchId: string, expectedRevision: number, errorCode: string, now = Date.now()) {
   const normalizedError = z.string().trim().min(1).max(128).parse(errorCode);
   return mutateLockedRecord(scope, batchId, expectedRevision, (record, at) => {
@@ -804,6 +870,8 @@ export interface BatchStore {
   failWrite(scope: BatchScope, batchId: string, expectedRevision: number, errorCode: string, now?: number): Promise<BatchRecord>;
   failSetup(scope: BatchScope, batchId: string, expectedRevision: number, errorCode: string, now?: number): Promise<BatchRecord>;
   activateGeneration(scope: BatchScope, batchId: string, expectedRevision: number, links: BatchGenerationLink[], now?: number): Promise<BatchRecord>;
+  requeueGeneration(scope: BatchScope, batchId: string, expectedRevision: number, attempts: BatchRequeueAttempt[], now?: number): Promise<BatchRecord>;
+  cancelItems(scope: BatchScope, batchId: string, expectedRevision: number, itemIds?: string[], now?: number): Promise<BatchRecord>;
   setSchedule(scope: BatchScope, batchId: string, expectedRevision: number, scheduleStatus: BatchRecord["scheduleStatus"], now?: number): Promise<BatchRecord>;
   requestCancel(scope: BatchScope, batchId: string, expectedRevision: number, now?: number): Promise<BatchRecord>;
   claimNext(scope: BatchScope, batchId: string, workerId: string, leaseDurationMs: number, now?: number): Promise<BatchClaim>;
@@ -832,6 +900,8 @@ export const batchStore: BatchStore = {
   failWrite: failBatchWrite,
   failSetup: failBatchSetup,
   activateGeneration: activateBatchGeneration,
+  requeueGeneration: requeueBatchGeneration,
+  cancelItems: cancelBatchItemSelection,
   setSchedule: setBatchScheduleStatus,
   requestCancel: requestBatchCancel,
   claimNext: claimBatchItem,
