@@ -829,10 +829,10 @@ async function syncProjectDocuments() {
     if (!document.value) return;
     const synced = await http<ProductionDocument>({
       method: "POST", url: "/api/production/pack/sync",
-      data: { directory: props.directory, expectedRevision: document.value.revision }, timeout: 120000,
+      data: { directory: props.directory, expectedRevision: document.value.revision, mode: "apply" }, timeout: 120000,
     });
     await reloadAfterMutation(synced);
-    ElMessage.success("项目文档已同步，剧本、资产引用和分镜索引已刷新");
+    ElMessage.success("项目文档已同步；Canvas 来源仍需在画布来源中显式导入");
   } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "同步项目文档失败"); }
   finally { syncDocumentLoading.value = false; }
 }

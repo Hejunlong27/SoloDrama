@@ -13,8 +13,6 @@ import {
   type ProductionStoryboardSheet,
 } from "@solodrama/production";
 import { loadProduction, saveProduction } from "./store";
-import { canvasStoryboardAssetName, collectCanvasStoryboardSheets } from "./canvasStoryboards";
-import { collectCanvasCharacterAssets } from "./canvasCharacterAssets";
 
 type ProjectFileStats = { scripts: number; prompts: number; shots: number; assets: number; references: number; skippedAssets: number };
 type SourceFile = { path: string; priority: number };
@@ -382,141 +380,23 @@ function changedShot(shot: ProductionShot, row: StoryboardRow, document: Product
   shot.revision += 1;
   return true;
 }
-export async function syncProjectFiles(cwd: string, expectedRevision: number) {
+export type ProjectFileSyncMode = "scan" | "apply";
+
+export async function syncProjectFiles(cwd: string, expectedRevision: number, options: { mode?: ProjectFileSyncMode } = {}) {
   const document = await loadProduction(cwd);
   if (document.revision !== expectedRevision) throw Object.assign(new Error("制作数据已更新，请重新加载后保存"), { status: 409 });
+  // ACT: 自动扫描只读；项目文件和 Canvas 都不能在无显式确认时改写正式 Production。
+  if ((options.mode ?? "scan") !== "apply") return document;
   const directories = await discoverSourceDirectories(cwd);
-  const [scripts, storyboards, videoPrompts, deliverableVideos, canvasStoryboards, canvasCharacterAssets] = await Promise.all([collectMarkdownSections(directories.scripts), collectMarkdownSections(directories.storyboards), collectVideoPromptGroups(directories.prompts), collectDeliverableVideos(cwd), collectCanvasStoryboardSheets(cwd), collectCanvasCharacterAssets(cwd, document.characters.map(item => ({ id: item.id, name: item.name })))]);
+  const [scripts, storyboards, videoPrompts, deliverableVideos] = await Promise.all([collectMarkdownSections(directories.scripts), collectMarkdownSections(directories.storyboards), collectVideoPromptGroups(directories.prompts), collectDeliverableVideos(cwd)]);
   const { files: assetFiles, codeNames, prompts: assetPrompts } = await collectAssetFiles([...directories.assets, ...directories.documents]);
-  if (!scripts.length && !storyboards.length && !videoPrompts.size && !assetFiles.length && !deliverableVideos.length && !canvasStoryboards.length && !canvasCharacterAssets.length) return document;
+  if (!scripts.length && !storyboards.length && !videoPrompts.size && !assetFiles.length && !deliverableVideos.length) return document;
 
   const next = structuredClone(document);
   const now = Date.now();
   const stats: ProjectFileStats = { scripts: 0, prompts: 0, shots: 0, assets: 0, references: 0, skippedAssets: 0 };
   let documentChanged = false;
 
-  for (const record of canvasStoryboards) {
-    const episode = next.episodes.find(item => item.number === record.episodeNumber);
-    if (!episode) continue;
-    let asset = next.assets.find(item => item.path.replaceAll("\\", "/") === record.path);
-    if (!asset) {
-      asset = {
-        id: randomUUID(), type: "image", path: record.path, mimeType: assetMime(record.path), name: canvasStoryboardAssetName(record),
-        version: 1, confirmed: true, metadata: { role: "storyboardSheet", episodeNumber: record.episodeNumber, canvasNodeId: record.nodeId, rows: record.rows, columns: record.columns },
-        createdAt: now,
-      };
-      next.assets.push(asset);
-      stats.assets += 1;
-      documentChanged = true;
-    } else if (asset.metadata?.role !== "storyboardSheet") {
-      asset.metadata = { ...asset.metadata, role: "storyboardSheet", episodeNumber: record.episodeNumber, canvasNodeId: record.nodeId, rows: record.rows, columns: record.columns };
-      documentChanged = true;
-    }
-    const shots = episode.scenes
-      .slice()
-      .sort((left, right) => left.number - right.number)
-      .flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number));
-    const shotIds = shots.filter(shot => shot.number >= record.shotStart && shot.number <= record.shotEnd).map(shot => shot.id).slice(0, record.rows * record.columns);
-    let sheet = next.storyboardSheets.find(item => item.assetId === asset!.id);
-    if (!sheet) {
-      sheet = {
-        id: randomUUID(), episodeId: episode.id, index: record.index, assetId: asset.id, status: "completed",
-        width: record.width, height: record.height, rows: record.rows, columns: record.columns, prompt: record.prompt,
-        shotIds, cells: [], confirmed: true, createdAt: now, updatedAt: now,
-      } satisfies ProductionStoryboardSheet;
-      next.storyboardSheets.push(sheet);
-      documentChanged = true;
-    }
-    const previousSheet = JSON.stringify({ index: sheet.index, width: sheet.width, height: sheet.height, rows: sheet.rows, columns: sheet.columns, shotIds: sheet.shotIds, prompt: sheet.prompt });
-    sheet.index = record.index;
-    sheet.status = "completed";
-    sheet.width = record.width;
-    sheet.height = record.height;
-    sheet.rows = record.rows;
-    sheet.columns = record.columns;
-    sheet.shotIds = shotIds;
-    sheet.prompt ||= record.prompt;
-    sheet.confirmed = true;
-    sheet.updatedAt = now;
-    sheet.cells = Array.from({ length: record.rows * record.columns }, (_, index) => {
-      const column = index % record.columns;
-      const row = Math.floor(index / record.columns);
-      const left = Math.round(column * record.width / record.columns);
-      const right = Math.round((column + 1) * record.width / record.columns);
-      const top = Math.round(row * record.height / record.rows);
-      const bottom = Math.round((row + 1) * record.height / record.rows);
-      const existing = sheet!.cells.find(cell => cell.index === index);
-      return {
-        id: existing?.id ?? randomUUID(), index, row, column,
-        ...(shotIds[index] ? { shotId: shotIds[index] } : {}),
-        confirmed: true,
-        crop: { x: left, y: top, width: right - left, height: bottom - top },
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
-      };
-    });
-    if (previousSheet !== JSON.stringify({ index: sheet.index, width: sheet.width, height: sheet.height, rows: sheet.rows, columns: sheet.columns, shotIds: sheet.shotIds, prompt: sheet.prompt })) documentChanged = true;
-    for (const [index, shotId] of shotIds.entries()) {
-      const shot = shots.find(item => item.id === shotId);
-      if (!shot) continue;
-      if (shot.storyboardSheetId !== sheet.id || shot.storyboardCellIndex !== index) {
-        shot.storyboardSheetId = sheet.id;
-        shot.storyboardCellIndex = index;
-        shot.updatedAt = now;
-        shot.revision += 1;
-        documentChanged = true;
-      }
-    }
-  }
-  const canvasPromptCharacterIds = new Set<string>();
-  for (const record of canvasCharacterAssets) {
-    const character = next.characters.find(item => item.id === record.characterId);
-    if (!character) continue;
-    let asset = next.assets.find(item => item.path.replaceAll("\\", "/") === record.path);
-    if (!asset) {
-      asset = {
-        id: randomUUID(), type: "image", path: record.path, mimeType: assetMime(record.path), name: record.label || basename(record.path),
-        version: 1, confirmed: true, metadata: { sourceKind: "canvasNode", assetKind: "character", characterId: character.id, canvasNodeId: record.nodeId }, createdAt: now,
-      };
-      next.assets.push(asset);
-      stats.assets += 1;
-      documentChanged = true;
-    }
-    if (!character.referenceImages.some(reference => reference.assetId === asset!.id)) {
-      character.referenceImages.push({ id: randomUUID(), assetId: asset.id, kind: "variant", confirmed: true });
-      stats.references += 1;
-      documentChanged = true;
-    }
-    const variantName = record.variantName && record.variantName !== character.name ? `${character.name}_${record.variantName}` : record.variantName;
-    const variants = character.variants ?? (character.variants = []);
-    let variant = variants.find(item => item.assetId === asset!.id) ?? variants.find(item => normalizeName(item.name) === normalizeName(variantName));
-    if (!variant) {
-      variant = { id: randomUUID(), name: variantName || character.name, prompt: record.prompt, assetId: asset.id, confirmed: true, createdAt: now, updatedAt: now };
-      variants.push(variant);
-      documentChanged = true;
-    } else {
-      variant.prompt = record.prompt;
-      variant.assetId = asset.id;
-      variant.confirmed = true;
-      variant.updatedAt = now;
-      documentChanged = true;
-    }
-    if (!character.imagePrompt || /集\s*\/\s*\d+句/.test(character.imagePrompt) || record.priority >= 20) {
-      character.imagePrompt = record.prompt;
-      character.updatedAt = now;
-      character.revision += 1;
-      canvasPromptCharacterIds.add(character.id);
-      documentChanged = true;
-    }
-  }
-  for (const character of next.characters) {
-    if (!canvasPromptCharacterIds.has(character.id) && /集\s*\/\s*\d+句/.test(character.imagePrompt || "")) {
-      character.imagePrompt = "";
-      character.updatedAt = now;
-      character.revision += 1;
-      documentChanged = true;
-    }
-  }
   for (const [number, section] of scripts) {
     if (!next.episodes.some(item => item.number === number)) documentChanged = true;
     const episode = ensureEpisode(next, number, section.title, now);
