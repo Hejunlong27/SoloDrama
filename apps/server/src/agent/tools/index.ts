@@ -203,7 +203,13 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       selectTake: (expectedRevision, shotId, takeId) => production.selectProductionTake(cwd, expectedRevision, shotId, takeId),
       mutate: (expectedRevision, action, mutate) => production.mutateProduction(cwd, expectedRevision, action, mutate),
       listCanvasSources: () => production.previewCanvasSources(cwd),
-      importCanvasSource: (expectedRevision, sourceId, options) => production.importCanvasSource(cwd, expectedRevision, sourceId, options),
+      previewCanvasSync: () => production.previewCanvasSync(cwd),
+      diffCanvasSync: options => production.diffCanvasSync(cwd, options),
+      importCanvasSource: (expectedRevision, sourceId, options) => production.importCanvasSource(cwd, expectedRevision, sourceId, {
+        ...options, actor: actor ? { id: actor.id, role: actor.role } : { role: "system" as const },
+      }),
+      publishProductionChanges: (expectedRevision, input) => production.publishProductionChanges(cwd, expectedRevision, input, actor ? { id: actor.id, role: actor.role } : { role: "system" }),
+      resolveCanvasConflict: (expectedRevision, input) => production.resolveCanvasConflict(cwd, expectedRevision, input, actor ? { id: actor.id, role: actor.role } : { role: "system" }),
     } : undefined,
     longVideo: workspaceAvailable ? {
       start: input => longVideo.startCanvasLongVideo(cwd, input),

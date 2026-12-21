@@ -461,17 +461,22 @@ const plugin: ToolPlugin = {
       },
     }, {
       name: "syncProductionProjectFiles",
-      label: "同步画布与项目文档",
-      description: "扫描当前项目的剧本、分镜、资产文档和画布中的九宫格/25 宫格分镜、角色参考素材，登记为 Production Asset 并重建镜头与工作台索引。Agent 通过画布创建或替换分镜、角色素材后必须调用；只扫描增量并保留既有绑定，不删除用户文件。",
+      label: "扫描画布同步差异",
+      description: "只读扫描 Canvas 与 Production 的差异，返回待确认的导入、发布和冲突候选；不自动确认资产、不覆盖正式剧本/角色/场景/分镜，也不删除用户文件。正式变更必须通过显式 CanvasBridge 导入、发布或冲突处理完成。",
       parameters: z.toJSONSchema(syncProjectSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
       async execute(_id, params) {
         const request = syncProjectSchema.parse(params);
         const production = requireProduction();
-        const expectedRevision = request.expectedRevision ?? (await production.get()).revision;
-        const document = await production.syncProjectFiles(expectedRevision);
-        const summary = productionSummary(document);
-        return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }], details: summary };
+        const diff = await production.diffCanvasSync();
+        if (request.expectedRevision !== undefined && request.expectedRevision !== diff.revision) throw Object.assign(new Error("Production 已更新，请重新扫描画布差异"), { status: 409 });
+        const result = {
+          revision: diff.revision,
+          counts: diff.counts,
+          conflictCount: diff.conflictCount,
+          candidates: diff.items.filter(item => item.status !== "unchanged"),
+        };
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result };
       },
     }, {
       name: "syncProductionGeneration",

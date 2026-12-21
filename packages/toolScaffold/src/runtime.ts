@@ -225,7 +225,44 @@ export type ProductionCanvasSource = {
   label: string;
   kind: "script" | "image" | "video" | "audio";
   suggestedTarget: "episode" | "character" | "location" | "prop" | "shot" | "asset";
+  canvasPath?: string;
+  nodeId?: string;
+  sourceHash?: string;
   binding?: ProductionCanvasBinding;
+};
+
+export type ProductionCanvasDiffStatus = "added" | "unchanged" | "canvasChanged" | "productionChanged" | "conflict" | "sourceMissing" | "targetMissing";
+export type ProductionCanvasDiff = {
+  revision: number;
+  documentId: string;
+  canvasCount: number;
+  boundCount: number;
+  skippedFiles: number;
+  counts: Record<ProductionCanvasDiffStatus, number>;
+  conflictCount: number;
+  items: Array<{
+    id: string;
+    status: ProductionCanvasDiffStatus;
+    suggestedAction: "none" | "import" | "publish" | "resolve" | "rebind";
+    legacyBaselineUnknown: boolean;
+    bindingId?: string;
+    sourceId?: string;
+    entityType?: "episode" | "character" | "location" | "prop" | "shot" | "asset";
+    entityId?: string;
+  }>;
+};
+export type ProductionCanvasPublishInput = {
+  canvasPath: string;
+  targets?: Array<{ entityType: "episode" | "character" | "location" | "prop" | "shot" | "asset"; entityId: string }>;
+  requestId?: string;
+};
+export type ProductionCanvasConflictInput = {
+  bindingId: string;
+  strategy: "useCanvas" | "keepProduction" | "createCopy" | "merge";
+  expectedSourceHash?: string;
+  expectedProductionHash?: string;
+  mergedText?: string;
+  requestId?: string;
 };
 
 export interface ProductionContext {
@@ -243,7 +280,11 @@ export interface ProductionContext {
   selectTake(expectedRevision: number, shotId: string, takeId: string): Promise<ProductionDocument>;
   mutate(expectedRevision: number, action: string, mutate: (document: ProductionDocument) => void | Promise<void>): Promise<ProductionDocument>;
   listCanvasSources(): Promise<{ sources: ProductionCanvasSource[]; canvasCount: number; boundCount: number; skippedFiles: number }>;
-  importCanvasSource(expectedRevision: number, sourceId: string, options: { targetType?: ProductionCanvasSource["suggestedTarget"]; targetId?: string }): Promise<{ document: ProductionDocument; binding?: ProductionCanvasBinding }>;
+  previewCanvasSync(): Promise<{ revision: number; documentId: string; canvasCount: number; boundCount: number; skippedFiles: number; sources: ProductionCanvasSource[]; targets: Array<{ entityType: string; entityId: string; label: string; revision: number; confirmed: boolean; hasOutputBinding: boolean }> }>;
+  diffCanvasSync(options?: { sourceId?: string; entityType?: "episode" | "character" | "location" | "prop" | "shot" | "asset"; entityId?: string }): Promise<ProductionCanvasDiff>;
+  importCanvasSource(expectedRevision: number, sourceId: string, options: { targetType?: ProductionCanvasSource["suggestedTarget"]; targetId?: string; expectedSourceHash?: string; requestId?: string }): Promise<{ document: ProductionDocument; binding?: ProductionCanvasBinding }>;
+  publishProductionChanges(expectedRevision: number, input: ProductionCanvasPublishInput): Promise<{ document: ProductionDocument; created: number; updated: number; unchanged: number; bindings: ProductionCanvasBinding[]; idempotent: boolean; canvasWritten: boolean }>;
+  resolveCanvasConflict(expectedRevision: number, input: ProductionCanvasConflictInput): Promise<{ document: ProductionDocument; binding?: ProductionCanvasBinding; strategy: ProductionCanvasConflictInput["strategy"]; status: "resolved" | "unchanged"; idempotent: boolean; canvasWritten: boolean }>;
 }
 export interface SkillContext {
   list(scope?: SkillScope): { name: string; description: string; scope: SkillScope; filePath: string; disableModelInvocation: boolean }[];
