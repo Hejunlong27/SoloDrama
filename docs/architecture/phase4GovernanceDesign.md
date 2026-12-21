@@ -847,3 +847,11 @@ costReferences: [{
 - **证据链缺口**：Review Package 已有文件 Hash 校验，但没有不可覆盖的核验历史和 Delivery 引用，正式导出当前也不检查权利材料。
 
 建议严格按 P4-01 → P4-05 分阶段实施，每批独立提交、先保证旧数据可读和治理门禁失败闭合，再逐步接入 UI；不得在 P4-01 同时重写 `productionPanel.vue`、BatchStore、Project Budget 或 CanvasBridge。
+
+## 15. 实施补充：单用户本地与远程控制
+
+- 当前产品阶段不实施项目级 RBAC；项目由单一所有者创作，后续有真实协作需求再单独设计项目成员和审批角色。
+- 本机直连请求继续映射为 `local-owner / localHost`。
+- 通过设备互联网关校验了已配对设备令牌的远程控制请求，映射为同一个 `local-owner`，并以 `actorSource: "remoteControl"` 记录来源；不会接受客户端传入的 actorId、role 或 tenantId。
+- 设备配对、撤销和共享目录配置仍只允许本机页面管理；远程控制只能访问已授权共享目录中的创作和治理接口。
+- 正式审批与正式交付仍保留服务端权限校验和事件审计，但不再以“缺少项目级 RBAC”作为阻断单用户本地项目的理由。

@@ -201,6 +201,8 @@ export async function createApp({
   app.use(languageRequest);
   const { initializeMultiTenantRuntime, multiTenantAccess } = await import("@/utils/multiTenant/runtime");
   initializeMultiTenantRuntime(app);
+  const { initializeMobileLinkRuntime } = await import("@/utils/mobileLink");
+  initializeMobileLinkRuntime(app);
   app.use(multiTenantAccess);
   app.use("/a2a", express.json({ limit: "2mb" }));
   app.use(["/api/workspaces/files/write", "/api/assets/save"], express.raw({ type: "application/octet-stream", limit: "100mb" }));

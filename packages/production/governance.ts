@@ -31,7 +31,7 @@ export type ApprovalActorRole = z.infer<typeof approvalActorRoleSchema>;
 export const approvalEventSourceSchema = z.enum(["studio", "review", "delivery", "api", "legacy"]);
 export type ApprovalEventSource = z.infer<typeof approvalEventSourceSchema>;
 
-export const approvalActorSourceSchema = z.enum(["session", "localHost", "system"]);
+export const approvalActorSourceSchema = z.enum(["session", "localHost", "remoteControl", "system"]);
 export type ApprovalActorSource = z.infer<typeof approvalActorSourceSchema>;
 
 export const approvalEventSchema = z.strictObject({

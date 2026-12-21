@@ -431,7 +431,7 @@ export type ReviewVerificationActor = {
   id: string;
   userName: string;
   role: "admin" | "user" | "system";
-  source?: "session" | "localHost" | "system";
+  source?: "session" | "localHost" | "remoteControl" | "system";
 };
 
 export async function verifyReviewMaterial(cwd: string, input: ReviewMaterialVerifyInput, actor?: ReviewVerificationActor | null) {

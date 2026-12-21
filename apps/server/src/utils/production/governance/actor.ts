@@ -1,6 +1,7 @@
 import type { Request } from "express";
 import { getRuntimePlatform } from "@/lib/platform";
 import { isLocalHostRequest } from "@/utils/workspace";
+import { isMobileLinkRequest } from "@/utils/mobileLink";
 import { requestIdentity } from "@/utils/multiTenant/runtime";
 import type { ApprovalAction } from "@solodrama/production";
 
@@ -8,7 +9,7 @@ export type GovernanceActor = {
   id: string;
   userName: string;
   role: "user" | "admin" | "system";
-  source: "session" | "localHost" | "system";
+  source: "session" | "localHost" | "remoteControl" | "system";
 };
 
 export function resolveGovernanceActor(req: Request): GovernanceActor | null {
@@ -18,6 +19,10 @@ export function resolveGovernanceActor(req: Request): GovernanceActor | null {
   if (getRuntimePlatform().local && isLocalHostRequest(req)) {
     return { id: "local-owner", userName: "本机用户", role: "admin", source: "localHost" };
   }
+  // ACT: 单用户本地项目的远程控制只认设备互联网关已校验的配对设备令牌，并映射为同一个本机 owner；不建立项目级 RBAC。
+  if (getRuntimePlatform().local && isMobileLinkRequest(req)) {
+    return { id: "local-owner", userName: "本机用户（远程控制）", role: "admin", source: "remoteControl" };
+  }
   return null;
 }
 
@@ -25,7 +30,7 @@ export function assertApprovalAuthority(actor: GovernanceActor | null, action: A
   if (!actor) throw Object.assign(new Error("正式治理操作需要服务端身份"), { status: 403, code: "APPROVAL_ACTOR_REQUIRED" });
   if (actor.role === "system") throw Object.assign(new Error("系统身份不能代替审批人"), { status: 403, code: "APPROVAL_ROLE_UNAVAILABLE" });
   if (action !== "request" && actor.role !== "admin") {
-    throw Object.assign(new Error("当前权限体系尚未配置正式审批人，仅管理员可执行审批动作"), { status: 403, code: "APPROVAL_ROLE_UNAVAILABLE" });
+    throw Object.assign(new Error("当前单用户模式仅项目所有者（本机管理员或受信任远程控制设备）可执行审批动作"), { status: 403, code: "APPROVAL_ROLE_UNAVAILABLE" });
   }
 }
 
