@@ -27,7 +27,7 @@ import { prepareProductionGeneration, type PreparedProductionGeneration, type Pr
 import { mutateProduction, readProduction } from "../store";
 import { batchInputSnapshotBytes, canonicalBatchJson, computeBatchInputSnapshotHash, computeBatchPlanHash, hashBatchValue, type BatchPlanFingerprintItem } from "./state";
 import { batchStore, type BatchActor, type BatchGenerationLink, type BatchScope } from "./store";
-import { batchBudgetPort } from "./budget";
+import { batchBudgetPort, type BatchBudgetRequestItem } from "./budget";
 
 const mediaTargetSchema = z.strictObject({
   clientItemId: z.string().trim().min(1).max(128).optional(),
@@ -118,6 +118,7 @@ type ResolvedTarget = {
   episodeId?: string;
   shotOrder?: number;
   previousShotId?: string;
+  costEstimate?: BatchMoney;
   input: ProductionGenerationInput;
   prepared?: PreparedProductionGeneration;
   snapshot: MediaSnapshot;
@@ -130,6 +131,10 @@ type MediaPlanInternal = {
   resolved: ResolvedTarget[];
 };
 
+function moneyToMicros(amount: string) {
+  const [whole, fraction = ""] = amount.split(".");
+  return BigInt(whole!) * 1000000n + BigInt(fraction.padEnd(6, "0"));
+}
 function invalid(message: string, status = 400, code?: string): never {
   throw Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 }
@@ -347,6 +352,32 @@ async function buildMediaPlan(cwd: string, document: ProductionDocument, input: 
     }
   }
   applyContinuityDependencies(document, resolved, parsed.generationType, parsed.commonParameters);
+  const quoteRequests: BatchBudgetRequestItem[] = resolved.flatMap(item => item.action === "create" && item.prepared ? [{
+    index: item.index,
+    mediaType: (parsed.generationType === "shotVideo" ? "video" : "image") as "video" | "image",
+    request: item.prepared.request,
+    directory: cwd,
+  }] : []);
+  const quotes = await batchBudgetPort.quoteBatch({ items: resolved.map(item => ({ targetId: item.target.targetId })) } as unknown as MediaBatchPlan, quoteRequests);
+  for (const quote of quotes.items) {
+    const item = resolved[quote.index];
+    if (!item || item.action !== "create") continue;
+    if (quote.quote) item.costEstimate = quote.quote;
+    else {
+      item.action = "invalid";
+      item.changes = [];
+      item.error = quote.error ?? "报价不可用";
+    }
+  }
+  if (parsed.costLimit) {
+    if (quotes.total.unknownCount > 0) invalid("批次存在未报价子项，不能按费用上限提交", 409, "BATCH_COST_LIMIT_UNQUOTED");
+    const otherCurrency = quotes.total.entries.some(entry => entry.currency !== parsed.costLimit!.currency && entry.estimated !== "0");
+    if (otherCurrency) invalid("批次报价币种与费用上限币种不一致", 409, "BATCH_COST_LIMIT_CURRENCY_MISMATCH");
+    const estimated = quotes.total.entries.find(entry => entry.currency === parsed.costLimit!.currency)?.estimated ?? "0";
+    if (moneyToMicros(estimated) > moneyToMicros(parsed.costLimit.amount)) {
+      invalid("批次预估费用超过费用上限", 409, "BATCH_COST_LIMIT_EXCEEDED");
+    }
+  }
   const draftItems: BatchJobDraftItem[] = resolved.map(item => ({
     ...(item.target.clientItemId ? { clientItemId: item.target.clientItemId } : {}),
     targetType: item.target.targetType,
@@ -355,6 +386,7 @@ async function buildMediaPlan(cwd: string, document: ProductionDocument, input: 
     inputSnapshot: item.snapshot as unknown as BatchJobDraftItem["inputSnapshot"],
     dispatchKind: parsed.generationType === "shotVideo" ? "shotTake" : "generationJob",
     dependsOnIndexes: item.dependsOnIndexes,
+    ...(item.costEstimate ? { costEstimate: item.costEstimate } : {}),
     chargeStatus: "none",
     costRequired: true,
   }));
@@ -373,6 +405,7 @@ async function buildMediaPlan(cwd: string, document: ProductionDocument, input: 
     ...(item.error ? { error: item.error } : {}),
     inputSnapshotHash: computeBatchInputSnapshotHash(item.snapshot),
     dependsOnIndexes: item.dependsOnIndexes,
+    ...(item.costEstimate ? { costEstimate: item.costEstimate } : {}),
   }));
   const summary = {
     total: planItems.length,
@@ -461,6 +494,7 @@ function createMediaRecords(document: ProductionDocument, batch: BatchRecord, in
 
 function verifyExistingMediaPayload(existing: BatchRecord, input: MediaBatchSubmitInput) {
   if (existing.operationType !== "mediaGeneration" || existing.operationKind !== input.generationType || existing.items.length !== input.targets.length || existing.concurrency !== input.concurrency) return false;
+  if ((existing.costLimit?.currency ?? null) !== (input.costLimit?.currency ?? null) || (existing.costLimit?.amount ?? null) !== (input.costLimit?.amount ?? null)) return false;
   for (const [index, item] of existing.items.entries()) {
     const snapshot = mediaBatchSnapshotSchema.safeParse(item.inputSnapshot);
     if (!snapshot.success || snapshot.data.sourceRevision !== input.expectedRevision || snapshot.data.generationType !== input.generationType) return false;
@@ -539,6 +573,7 @@ export async function submitMediaGenerationBatch(cwd: string, rawInput: MediaBat
   const created = await batchStore.create(scope, {
     requestId: input.requestId, operationType: "mediaGeneration", operationKind: input.generationType,
     concurrency: input.concurrency, items: internal.draftItems,
+    ...(input.costLimit ? { costLimit: input.costLimit } : {}),
   });
   if (created.batch.planHash !== internal.plan.planHash) invalid("BatchStore 媒体计划指纹不一致，请先恢复批次记录", 503, "BATCH_STORE_PLAN_MISMATCH");
   if (created.reused) {
@@ -549,7 +584,17 @@ export async function submitMediaGenerationBatch(cwd: string, rawInput: MediaBat
     }
     if (created.batch.status !== "queued") return { submitted: false, batch: created.batch, productionRevision: document.revision, idempotent: true };
   }
-  let saved;
+  if (!created.reused) {
+    try {
+      await batchBudgetPort.reserveBatch(internal.plan, input.requestId, {
+        directory: cwd,
+        actor: actor && actor.role !== "system" ? { id: actor.id, role: actor.role } : null,
+      });
+    } catch (cause) {
+      await batchStore.failSetup(scope, created.batch.batchId, created.batch.revision, "BATCH_BUDGET_PRECHECK_FAILED").catch(() => undefined);
+      throw cause;
+    }
+  }  let saved;
   try {
     saved = await mutateProduction(cwd, input.expectedRevision, "batch:media:create", latest => createMediaRecords(latest, created.batch, internal));
   } catch (cause) {

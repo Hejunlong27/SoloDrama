@@ -295,6 +295,7 @@ export const batchJobSchema = z.object({
   progress: z.number().min(0).max(1),
   costEstimate: batchCostSummarySchema,
   costActual: batchCostSummarySchema,
+  costLimit: batchMoneySchema.optional(),
   createdBy: z.string().trim().min(1).max(128),
   createdByRole: z.enum(["user", "admin", "system"]),
   createdAt: timestamp,

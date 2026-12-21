@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   applyDerivedBatchSummary,
   batchJobDraftItemSchema,
+  batchMoneySchema,
   batchOperationTypeSchema,
   batchRecordSchema,
   batchScheduleStatusSchema,
@@ -65,6 +66,7 @@ export type BatchCreateInput = {
   operationKind: string;
   concurrency: number;
   items: BatchJobDraftItem[];
+  costLimit?: { currency: "CNY" | "USD"; amount: string };
 };
 
 export type BatchCreateResult = { batch: BatchRecord; reused: boolean };
@@ -123,6 +125,7 @@ const createBatchInputSchema = z.strictObject({
   operationKind: z.string().trim().min(1).max(80),
   concurrency: z.number().int().min(1).max(maxBatchConcurrency),
   items: z.array(batchJobDraftItemSchema).min(1).max(maxBatchItems),
+  costLimit: batchMoneySchema.optional(),
 });
 
 function invalid(message: string, status = 400, code?: string): never {
@@ -380,6 +383,7 @@ export async function createBatch(scope: BatchScope, rawInput: BatchCreateInput)
       progress: 0,
       costEstimate: { entries: [], unknownCount: 0, pendingReviewCount: 0 },
       costActual: { entries: [], unknownCount: 0, pendingReviewCount: 0 },
+      ...(input.costLimit ? { costLimit: input.costLimit } : {}),
       createdBy: scope.actorId,
       createdByRole: scope.actorRole,
       createdAt: now,

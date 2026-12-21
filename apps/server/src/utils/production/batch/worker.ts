@@ -33,7 +33,20 @@ type ExecutionSpec = {
 type ChargeView = {
   chargeStatus: BatchItem["chargeStatus"];
   costActual?: BatchItem["costActual"];
+  costReserved?: BatchItem["costReserved"];
+  costReleased?: BatchItem["costReleased"];
+  costPendingReview?: BatchItem["costPendingReview"];
 };
+
+function chargeAttemptFields(charge: ChargeView) {
+  return {
+    chargeStatus: charge.chargeStatus,
+    ...(charge.costActual ? { costActual: charge.costActual } : {}),
+    ...(charge.costReserved ? { costReserved: charge.costReserved } : {}),
+    ...(charge.costReleased ? { costReleased: charge.costReleased } : {}),
+    ...(charge.costPendingReview ? { costPendingReview: charge.costPendingReview } : {}),
+  };
+}
 
 type AttemptPlan = {
   isNew: boolean;
@@ -105,14 +118,30 @@ function parseChargeMoney(value: unknown): { currency: "CNY" | "USD"; amount: st
 async function readChargeView(cwd: string, taskId: string): Promise<ChargeView> {
   const records = await listWorkspaceTasks(cwd, 1000).catch(() => []);
   const record = records.find(item => item.taskId === taskId) as Record<string, unknown> | undefined;
-  const projectBudget = record?.projectBudget as { status?: unknown; settledAmount?: unknown; currency?: unknown } | undefined;
+  const projectBudget = record?.projectBudget as {
+    status?: unknown; settledAmount?: unknown; reservedAmount?: unknown; releasedAmount?: unknown; currency?: unknown;
+  } | undefined;
   if (projectBudget) {
-    if (projectBudget.status === "settled" && typeof projectBudget.settledAmount === "string" && (projectBudget.currency === "CNY" || projectBudget.currency === "USD")) {
-      return { chargeStatus: "settled", costActual: { currency: projectBudget.currency, amount: projectBudget.settledAmount } };
+    const currency: "CNY" | "USD" | undefined = projectBudget.currency === "CNY" ? "CNY" : projectBudget.currency === "USD" ? "USD" : undefined;
+    const money = (amount: unknown): { currency: "CNY" | "USD"; amount: string } | undefined => currency && typeof amount === "string" ? { currency, amount } : undefined;
+    const reserved = money(projectBudget.reservedAmount);
+    if (projectBudget.status === "settled") {
+      const actual = money(projectBudget.settledAmount) ?? reserved;
+      return { chargeStatus: "settled", ...(actual ? { costActual: actual } : {}) };
     }
-    if (projectBudget.status === "released") return { chargeStatus: "released" };
-    if (projectBudget.status === "pendingReview" || projectBudget.status === "unknown") return { chargeStatus: "pendingReview" };
-    if (projectBudget.status === "reserved") return { chargeStatus: "reserved" };
+    if (projectBudget.status === "released") {
+      const released = money(projectBudget.releasedAmount) ?? reserved;
+      return { chargeStatus: "released", ...(released ? { costReleased: released } : {}) };
+    }
+    if (projectBudget.status === "pendingReview") {
+      return { chargeStatus: "pendingReview", ...(reserved ? { costPendingReview: reserved } : {}) };
+    }
+    if (projectBudget.status === "unknown") {
+      return { chargeStatus: "unknown", ...(reserved ? { costPendingReview: reserved } : {}) };
+    }
+    if (projectBudget.status === "reserved") {
+      return { chargeStatus: "reserved", ...(reserved ? { costReserved: reserved } : {}) };
+    }
   }
   const rawStatus = typeof record?.chargeStatus === "string" ? record.chargeStatus : undefined;
   const quote = record?.quote as { price?: unknown } | undefined;
@@ -350,10 +379,11 @@ async function finishTask(scope: BatchScope, batch: BatchRecord, item: BatchItem
       const outputAssetId = item.dispatchKind === "shotTake" ? findTake(document, item)?.take.outputAssetId : findJob(document, item)?.assetId;
       if (!outputAssetId) throw Object.assign(new Error("生成完成但 Production 输出未登记"), { code: "BATCH_MEDIA_OUTPUT_MISSING" });
       const charge = await readChargeView(scope.cwd, attemptPlan.executionTaskId);
+      const chargeFields = chargeAttemptFields(charge);
       await updateBatchAttempt(scope, batch.batchId, item.itemId, workerId, attemptPlan.attempt.attemptId, {
         state: "completed", submissionState: batchSubmissionState(taskSnapshot.submissionState) ?? "submitted", outputAssetId,
-        chargeStatus: charge.chargeStatus, ...(charge.costActual ? { costActual: charge.costActual } : {}), completedAt: Date.now(),
-      }, "completed", { outputAssetId, chargeStatus: charge.chargeStatus, ...(charge.costActual ? { costActual: charge.costActual } : {}) });
+        ...chargeFields, completedAt: Date.now(),
+      }, "completed", { outputAssetId, ...chargeFields });
       return;
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
@@ -364,9 +394,11 @@ async function finishTask(scope: BatchScope, batch: BatchRecord, item: BatchItem
   const recoveryState = status === "interrupted" ? "unknownSubmission" : undefined;
   const submissionState = batchSubmissionState(taskSnapshot.submissionState);
   const unsubmittedFailure = taskSnapshot.state === "failed" && (!submissionState || submissionState === "submitting");
+  const charge = await readChargeView(scope.cwd, attemptPlan.executionTaskId).catch(() => undefined);
   try {
     await markClaimedFailure(scope, batch.batchId, item.itemId, workerId, item, status, taskMessage, {
       ...(unsubmittedFailure ? { submissionState: undefined } : submissionState ? { submissionState } : {}),
+      ...(charge ? chargeAttemptFields(charge) : {}),
       state: status,
       error: taskMessage,
       ...(status === "interrupted" ? {} : { completedAt: Date.now() }),
@@ -420,6 +452,7 @@ async function runClaimedItem(scope: BatchScope, claim: BatchClaim, workerId: st
   const targetShot = spec.snapshot.targetType === "shot" ? allShots(production).find(shot => shot.id === spec.snapshot.targetId) : undefined;
   const targetEpisode = targetShot ? production.episodes.find(episode => episode.scenes.some(scene => scene.shots.some(shot => shot.id === targetShot.id))) : undefined;
   const projectBudget = {
+    operationId: attemptPlan.attempt.attemptId,
     operationType: "mediaTask" as const,
     batchId: batch.batchId,
     batchItemId: item.itemId,
@@ -450,7 +483,11 @@ async function runClaimedItem(scope: BatchScope, claim: BatchClaim, workerId: st
     const message = cause instanceof Error ? cause.message : String(cause);
     const budgetFailure = typeof value?.code === "string" && value.code.startsWith("PROJECT_BUDGET_");
     const uncertain = !budgetFailure && value?.notSubmitted !== true && ![400, 401, 403, 404, 409].includes(value?.status ?? 0);
-    await markClaimedFailure(scope, batch.batchId, item.itemId, workerId, item, uncertain ? "interrupted" : "failed", message, uncertain ? { submissionState: "unknown" } : { submissionState: undefined }, uncertain ? "unknownSubmission" : "none");
+    const charge = await readChargeView(scope.cwd, attemptPlan.executionTaskId).catch(() => undefined);
+    await markClaimedFailure(scope, batch.batchId, item.itemId, workerId, item, uncertain ? "interrupted" : "failed", message, {
+      ...(uncertain ? { submissionState: "unknown" as const } : { submissionState: undefined }),
+      ...(charge ? chargeAttemptFields(charge) : {}),
+    }, uncertain ? "unknownSubmission" : "none");
     return;
   } finally {
     clearInterval(heartbeat);
@@ -486,7 +523,11 @@ async function runResumedItem(scope: BatchScope, claim: BatchClaim, workerId: st
     const taskSnapshot = await waitForTask(scope.cwd, executionTaskId, owner);
     await finishTask(scope, batch, item, workerId, attemptPlan, taskSnapshot, owner);
   } catch (cause) {
-    await markClaimedFailure(scope, batch.batchId, item.itemId, workerId, item, "interrupted", cause instanceof Error ? cause.message : String(cause), { submissionState: "unknown" }, "unknownSubmission");
+    const charge = await readChargeView(scope.cwd, executionTaskId).catch(() => undefined);
+    await markClaimedFailure(scope, batch.batchId, item.itemId, workerId, item, "interrupted", cause instanceof Error ? cause.message : String(cause), {
+      submissionState: "unknown",
+      ...(charge ? chargeAttemptFields(charge) : {}),
+    }, "unknownSubmission");
   } finally { clearInterval(heartbeat); }
 }
 
