@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  projectBudgetCurrencySchema,
+  projectBudgetDecimalAmountSchema,
+  projectBudgetLedgerStatusSchema,
+} from "./projectBudget";
 
 const id = z.uuid();
 const timestamp = z.number().finite().nonnegative();
@@ -119,6 +124,133 @@ export const qcRunSchema = z.strictObject({
 });
 export type QcRun = z.infer<typeof qcRunSchema>;
 
+export const reviewVerificationMaterialSchema = z.enum(["rights", "titleConfirmation"]);
+export type ReviewVerificationMaterial = z.infer<typeof reviewVerificationMaterialSchema>;
+
+export const reviewVerificationStatusSchema = z.enum(["verified", "rejected", "stale"]);
+export type ReviewVerificationStatus = z.infer<typeof reviewVerificationStatusSchema>;
+
+export const reviewVerificationEventSchema = z.strictObject({
+  id,
+  projectId: id,
+  tenantId: z.string().trim().min(1).max(128).nullable(),
+  operationId: z.string().trim().min(1).max(160),
+  requestHash: sha256,
+  packageDirectory: z.string().trim().min(1).max(4096),
+  material: reviewVerificationMaterialSchema,
+  filePath: z.string().trim().min(1).max(4096),
+  fileHash: sha256,
+  status: reviewVerificationStatusSchema,
+  actorId: z.string().trim().min(1).max(128),
+  actorRole: approvalActorRoleSchema,
+  actorSource: approvalActorSourceSchema,
+  comment: z.string().trim().min(1).max(2000).optional(),
+  createdAt: timestamp,
+});
+export type ReviewVerificationEvent = z.infer<typeof reviewVerificationEventSchema>;
+
+export const deliveryStatusSchema = z.enum(["prepared", "deliveryReady", "deliveryApproved", "delivered", "stale", "rejected", "revoked"]);
+export type DeliveryStatus = z.infer<typeof deliveryStatusSchema>;
+
+export const deliveryOutputSchema = z.strictObject({
+  assetId: id.nullable(),
+  path: z.string().trim().min(1).max(4096),
+  mimeType: z.string().trim().min(1).max(256),
+  bytes: z.number().int().nonnegative(),
+  sha256,
+  exportedAt: timestamp,
+});
+export type DeliveryOutput = z.infer<typeof deliveryOutputSchema>;
+
+export const deliveryTargetSchema = z.strictObject({
+  episodeIds: z.array(id).max(1000).default([]),
+  shotIds: z.array(id).max(5000).default([]),
+  selectedTakes: z.array(z.strictObject({
+    shotId: id,
+    takeId: id,
+    assetId: id.nullable(),
+  })).max(5000).default([]),
+});
+export type DeliveryTarget = z.infer<typeof deliveryTargetSchema>;
+
+export const deliveryReviewPackageSchema = z.strictObject({
+  packageDirectory: z.string().trim().min(1).max(4096),
+  manifestSha256: sha256.nullable(),
+  rightsFileHash: sha256.nullable(),
+  titleFileHash: sha256.nullable(),
+  status: z.enum(["valid", "missing", "stale", "rejected"]),
+});
+export type DeliveryReviewPackage = z.infer<typeof deliveryReviewPackageSchema>;
+
+export const deliveryCostReferenceSchema = z.strictObject({
+  operationId: z.string().trim().min(1).max(160),
+  ledgerEntryIds: z.array(id).max(1000).default([]),
+  currency: projectBudgetCurrencySchema,
+  status: projectBudgetLedgerStatusSchema,
+  amount: projectBudgetDecimalAmountSchema.nullable(),
+});
+export type DeliveryCostReference = z.infer<typeof deliveryCostReferenceSchema>;
+
+export const deliveryQcSummarySchema = z.strictObject({
+  status: qcRunStatusSchema,
+  ruleSetVersion: z.string().trim().min(1).max(120),
+  blockingCount: z.number().int().nonnegative(),
+  warningCount: z.number().int().nonnegative(),
+});
+export type DeliveryQcSummary = z.infer<typeof deliveryQcSummarySchema>;
+
+export const deliverySupportingArtifactSchema = z.strictObject({
+  kind: z.string().trim().min(1).max(80),
+  path: z.string().trim().min(1).max(4096),
+  sha256,
+});
+export type DeliverySupportingArtifact = z.infer<typeof deliverySupportingArtifactSchema>;
+
+export const deliveryRecordSchema = z.strictObject({
+  id,
+  projectId: id,
+  tenantId: z.string().trim().min(1).max(128).nullable(),
+  operationId: z.string().trim().min(1).max(160),
+  requestHash: sha256,
+  status: deliveryStatusSchema,
+  sourceProductionRevision: z.number().int().nonnegative(),
+  registeredProductionRevision: z.number().int().nonnegative().nullable(),
+  sourceHash: sha256,
+  timelineHash: sha256,
+  selectionHash: sha256,
+  output: deliveryOutputSchema,
+  exportProfile: productionExportProfileSchema,
+  target: deliveryTargetSchema,
+  qcRunId: id,
+  qcSummary: deliveryQcSummarySchema,
+  deliveryApprovalEventId: id.nullable(),
+  reviewPackage: deliveryReviewPackageSchema,
+  costReferences: z.array(deliveryCostReferenceSchema).max(5000).default([]),
+  supportingArtifacts: z.array(deliverySupportingArtifactSchema).max(100).default([]),
+  createdBy: z.string().trim().min(1).max(128),
+  createdAt: timestamp,
+  deliveredBy: z.string().trim().min(1).max(128).nullable(),
+  deliveredAt: timestamp.nullable(),
+  updatedAt: timestamp,
+  revision: z.number().int().nonnegative().default(0),
+});
+export type DeliveryRecord = z.infer<typeof deliveryRecordSchema>;
+
+export const deliveryTransitionSchema = z.strictObject({
+  id,
+  deliveryId: id,
+  operationId: z.string().trim().min(1).max(160),
+  requestHash: sha256,
+  fromStatus: deliveryStatusSchema.nullable(),
+  toStatus: deliveryStatusSchema,
+  actorId: z.string().trim().min(1).max(128),
+  actorRole: approvalActorRoleSchema,
+  actorSource: approvalActorSourceSchema,
+  reason: z.string().trim().min(1).max(2000).optional(),
+  createdAt: timestamp,
+});
+export type DeliveryTransition = z.infer<typeof deliveryTransitionSchema>;
+
 export const governanceFileSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   revision: z.number().int().nonnegative().default(0),
@@ -127,6 +259,9 @@ export const governanceFileSchema = z.object({
   tenantId: z.string().trim().min(1).max(128).nullable().optional(),
   approvalEvents: z.array(approvalEventSchema).default([]),
   qcRuns: z.array(qcRunSchema).default([]),
+  reviewVerificationEvents: z.array(reviewVerificationEventSchema).default([]),
+  deliveryRecords: z.array(deliveryRecordSchema).default([]),
+  deliveryTransitions: z.array(deliveryTransitionSchema).default([]),
   updatedAt: timestamp.default(0),
 }).passthrough().superRefine((file, context) => {
   const recordIds = new Set<string>();
@@ -149,6 +284,15 @@ export const governanceFileSchema = z.object({
   }
   for (const run of file.qcRuns) {
     if (!checkRecord(run.id, run.operationId, "qcRuns")) break;
+  }
+  for (const event of file.reviewVerificationEvents) {
+    if (!checkRecord(event.id, event.operationId, "reviewVerificationEvents")) break;
+  }
+  for (const record of file.deliveryRecords) {
+    if (!checkRecord(record.id, record.operationId, "deliveryRecords")) break;
+  }
+  for (const transition of file.deliveryTransitions) {
+    if (!checkRecord(transition.id, transition.operationId, "deliveryTransitions")) break;
   }
 });
 export type GovernanceFile = z.infer<typeof governanceFileSchema>;

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream, lstat } from "@solodrama/file";
-import type { ProductionDocument, ProductionEpisode, ProductionScene, ProductionShot, ShotTake } from "@solodrama/production";
+import type { DeliveryRecord, ProductionDocument, ProductionEpisode, ProductionScene, ProductionShot, ShotTake } from "@solodrama/production";
 import { hashCanonical } from "@/utils/production/canvasBridge";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
 
@@ -27,6 +27,20 @@ function stableValue(value: unknown): unknown {
     .filter(([key, item]) => !volatileKeys.has(key) && item !== undefined)
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([key, item]) => [key, stableValue(item)]));
+}
+
+export async function hashWorkspaceFile(root: string, path: string) {
+  try {
+    const resolved = await resolveWorkspacePath(root, path, true);
+    const info = await lstat(resolved.path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!info?.isFile() || info.isSymbolicLink()) return null;
+    return await hashFile(resolved.path);
+  } catch {
+    return null;
+  }
 }
 
 async function hashFile(path: string) {
@@ -198,6 +212,27 @@ export function timelineHash(document: ProductionDocument) {
 
 export function selectionHash(document: ProductionDocument) {
   return hashCanonical(selectedTakeSnapshots(document));
+}
+
+export function deliverySnapshotHash(record: DeliveryRecord) {
+  return hashCanonical({
+    id: record.id,
+    projectId: record.projectId,
+    sourceProductionRevision: record.sourceProductionRevision,
+    registeredProductionRevision: record.registeredProductionRevision,
+    sourceHash: record.sourceHash,
+    timelineHash: record.timelineHash,
+    selectionHash: record.selectionHash,
+    output: record.output,
+    exportProfile: record.exportProfile,
+    target: record.target,
+    qcRunId: record.qcRunId,
+    qcSummary: record.qcSummary,
+    reviewPackage: record.reviewPackage,
+    costReferences: record.costReferences,
+    supportingArtifacts: record.supportingArtifacts,
+    createdAt: record.createdAt,
+  });
 }
 
 export function selectedTakeSnapshots(document: ProductionDocument) {

@@ -18,3 +18,5 @@ export { getProjectQcRun, productionQcRuleSetVersion, runProjectQc } from "./qc/
 export { governancePath } from "./governance/store";
 export { resolveGovernanceActor } from "./governance/actor";
 export * from "./batch";
+
+export { deliverProject, exportDelivery, getDelivery, listDeliveries } from "./governance/delivery";

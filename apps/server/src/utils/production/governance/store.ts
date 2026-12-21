@@ -55,6 +55,16 @@ function assertGovernanceScope(scope: GovernanceScope, file: GovernanceFile) {
   if (file.approvalEvents.some(event => event.projectId !== scope.projectId || event.tenantId !== scope.tenantId)) {
     invalid("审批事件不属于当前项目或租户", 403, "GOVERNANCE_SCOPE_MISMATCH");
   }
+  if (file.reviewVerificationEvents.some(event => event.projectId !== scope.projectId || event.tenantId !== scope.tenantId)) {
+    invalid("材料核验事件不属于当前项目或租户", 403, "GOVERNANCE_SCOPE_MISMATCH");
+  }
+  if (file.deliveryRecords.some(record => record.projectId !== scope.projectId || record.tenantId !== scope.tenantId)) {
+    invalid("交付记录不属于当前项目或租户", 403, "GOVERNANCE_SCOPE_MISMATCH");
+  }
+  const deliveryIds = new Set(file.deliveryRecords.map(record => record.id));
+  if (file.deliveryTransitions.some(transition => !deliveryIds.has(transition.deliveryId))) {
+    invalid("交付状态流水缺少所属交付记录", 403, "GOVERNANCE_SCOPE_MISMATCH");
+  }
 }
 
 async function governanceFilePath(scope: GovernanceScope) {

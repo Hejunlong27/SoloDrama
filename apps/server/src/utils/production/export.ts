@@ -6,6 +6,7 @@ import { resolveGenerationExecutionStatus } from "@solodrama/production";
 import { executeWorkspaceFfmpeg, prepareWorkspaceFfmpeg } from "@/utils/ffmpeg";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
 import { loadProduction, mutateProduction } from "./store";
+import { selectionHash, timelineHash } from "./governance/hash";
 
 export type ProductionExportMode = "draft" | "formal";
 export type ProductionExportBlocker = { code: string; message: string; targetId?: string };
@@ -19,13 +20,19 @@ export type ProductionExportQc = {
 };
 export class ProductionExportQcError extends Error {
   readonly status = 409;
+  readonly code: string;
   readonly blockers: ProductionExportBlocker[];
   readonly qc: ProductionExportQc;
-  constructor(qc: ProductionExportQc) {
+  readonly deliveryId?: string;
+  readonly qcRunId?: string;
+  constructor(qc: ProductionExportQc, details: { code?: string; deliveryId?: string; qcRunId?: string } = {}) {
     super("正式导出未通过质量门禁");
     this.name = "ProductionExportQcError";
+    this.code = details.code ?? "PRODUCTION_QC_BLOCKED";
     this.blockers = qc.blockers;
     this.qc = qc;
+    if (details.deliveryId) this.deliveryId = details.deliveryId;
+    if (details.qcRunId) this.qcRunId = details.qcRunId;
   }
 }
 
@@ -201,7 +208,7 @@ export async function formalQc(document: ProductionDocument, root: string, width
   return { ready: blockers.length === 0, mode: "formal" as const, checkedRevision: document.revision, checkedAt, blockers, warnings } satisfies ProductionExportQc;
 }
 
-export async function exportProduction(cwd: string, outputPath: string, options: { mode?: ProductionExportMode; width?: number; height?: number; fps?: number; requireAudio?: boolean; requireSubtitle?: boolean; signal?: AbortSignal } = {}) {
+export async function exportProduction(cwd: string, outputPath: string, options: { mode?: ProductionExportMode; width?: number; height?: number; fps?: number; requireAudio?: boolean; requireSubtitle?: boolean; signal?: AbortSignal; registerAsset?: boolean } = {}) {
   const root = await realpath(cwd);
   const document = await loadProduction(root);
   const mode = options.mode ?? "draft";
@@ -268,12 +275,12 @@ export async function exportProduction(cwd: string, outputPath: string, options:
   if (!info?.isFile() || info.size <= 0) throw new Error("FFmpeg 已结束，但没有找到输出成片");
   const relativeOutput = relative(root, output.path).replaceAll("\\", "/");
   const outputHash = await hashPath(output.path);
-  const timelineSnapshotHash = createHash("sha256").update(JSON.stringify(document.timeline)).digest("hex");
+  const timelineSnapshotHash = timelineHash(document);
   const selectedTakes = document.episodes.flatMap(episode => episode.scenes).flatMap(scene => scene.shots).map(shot => {
     const take = shot.selectedTakeId ? shot.takes.find(item => item.id === shot.selectedTakeId) : undefined;
     return take ? { shotId: shot.id, takeId: take.id, assetId: take.outputAssetId ?? null } : undefined;
   }).filter((item): item is { shotId: string; takeId: string; assetId: string | null } => Boolean(item));
-  const selectionSnapshotHash = createHash("sha256").update(JSON.stringify(selectedTakes)).digest("hex");
+  const selectionSnapshotHash = selectionHash(document);
   const sourceAssetIds = [
     ...clips.map(item => item.asset.id),
     ...timelineAudios.map(item => item.asset.id),
@@ -286,34 +293,40 @@ export async function exportProduction(cwd: string, outputPath: string, options:
     const blocker = { code: "production_revision_changed", message: "导出期间 Production 已更新，结果未登记为正式导出，请重新导出", targetId: "production" };
     throw new ProductionExportQcError({ ...qc, ready: false, blockers: [...qc.blockers, blocker] });
   }
-  const assetId = crypto.randomUUID();
-  const metadata = {
-    exportMode: mode,
-    productionRevision: document.revision,
-    timelineSnapshotHash,
-    selectionSnapshotHash,
-    outputHash,
-    width,
-    height,
-    fps,
-    duration: totalDuration,
-    sourceShotIds: clips.flatMap(item => item.shotId ? [item.shotId] : []),
-    sourceTakeIds: selectedTakes.map(item => item.takeId),
-    sourceAssetIds,
-    sourceTimelineItemIds: clips.flatMap(item => item.timelineItemId ? [item.timelineItemId] : []),
-    sourceFiles: source.files,
-    selectedTakes,
-    qc,
-  };
-  await mutateProduction(root, latest.revision, "timeline:export", latestDocument => {
-    latestDocument.assets.push({
-      id: assetId, type: "video", path: relativeOutput, mimeType: extname(output.path).toLowerCase() === ".mov" ? "video/quicktime" : "video/mp4",
-      name: output.path.split(/[\\/]/).at(-1), confirmed: false, version: 1, createdAt: Date.now(), metadata,
+  const registerAsset = options.registerAsset !== false;
+  let assetId: string | null = null;
+  let registeredProductionRevision: number | null = null;
+  if (registerAsset) {
+    assetId = crypto.randomUUID();
+    const metadata = {
+      exportMode: mode,
+      productionRevision: document.revision,
+      timelineSnapshotHash,
+      selectionSnapshotHash,
+      outputHash,
+      width,
+      height,
+      fps,
+      duration: totalDuration,
+      sourceShotIds: clips.flatMap(item => item.shotId ? [item.shotId] : []),
+      sourceTakeIds: selectedTakes.map(item => item.takeId),
+      sourceAssetIds,
+      sourceTimelineItemIds: clips.flatMap(item => item.timelineItemId ? [item.timelineItemId] : []),
+      sourceFiles: source.files,
+      selectedTakes,
+      qc,
+    };
+    const saved = await mutateProduction(root, latest.revision, "timeline:export", latestDocument => {
+      latestDocument.assets.push({
+        id: assetId!, type: "video", path: relativeOutput, mimeType: extname(output.path).toLowerCase() === ".mov" ? "video/quicktime" : "video/mp4",
+        name: output.path.split(/[\\/]/).at(-1), confirmed: false, version: 1, createdAt: Date.now(), metadata,
+      });
     });
-  });
+    registeredProductionRevision = saved.revision;
+  }
   return {
     outputPath: relativeOutput, assetId, bytes: info.size, duration: totalDuration, width, height, fps, mode,
-    productionRevision: document.revision, timelineSnapshotHash, selectionSnapshotHash, outputHash,
+    productionRevision: document.revision, registeredProductionRevision, timelineSnapshotHash, selectionSnapshotHash, outputHash,
     clips: clips.map(item => ({ shotId: item.shotId, takeId: item.takeId, assetId: item.asset.id })),
     audioItems: timelineAudios.map(item => item.item.id), sourceFiles: source.files, qc,
   };

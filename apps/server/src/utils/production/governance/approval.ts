@@ -2,7 +2,8 @@ import { approvalEventSchema, type ApprovalAction, type ApprovalEvent, type Appr
 import { readProduction } from "@/utils/production/store";
 import { hashCanonical } from "@/utils/production/canvasBridge";
 import { approvalEventInputSchema, approvalListQuerySchema, type ApprovalEventInput, type ApprovalListQuery } from "./schema";
-import { resolveApprovalTarget } from "./hash";
+import { deliverySnapshotHash, resolveApprovalTarget } from "./hash";
+import { getReviewPackageSnapshot } from "../reviewPackage";
 import { assertApprovalAuthority, governanceActorForBudget, type GovernanceActor } from "./actor";
 import { mutateGovernanceFile, readGovernanceFile, resolveGovernanceScope, type GovernanceScope } from "./store";
 
@@ -88,6 +89,48 @@ function stateFromEvents(
   };
 }
 
+type ResolvedApprovalTarget = {
+  targetRevision: number | null;
+  targetHash: string;
+  productionRevision: number;
+};
+
+async function resolveApprovalTargetForGovernance(
+  scope: GovernanceScope,
+  document: Awaited<ReturnType<typeof readProduction>>,
+  file: GovernanceFile,
+  targetType: ApprovalTargetType,
+  targetId: string | null,
+): Promise<ResolvedApprovalTarget> {
+  if (!document) invalid("Production 数据不存在，无法确认审批目标", 409, "APPROVAL_PRODUCTION_NOT_READY");
+  if (targetType === "delivery") {
+    if (!targetId) invalid("Delivery 审批必须提供 targetId", 400, "APPROVAL_TARGET_REQUIRED");
+    const record = file.deliveryRecords.find(item => item.id === targetId) ?? invalid("Delivery 记录不存在", 404, "APPROVAL_TARGET_NOT_FOUND");
+    return {
+      targetRevision: record.revision,
+      targetHash: deliverySnapshotHash(record),
+      productionRevision: record.registeredProductionRevision ?? record.sourceProductionRevision,
+    };
+  }
+  if (targetType === "reviewPackage") {
+    const packageDirectory = targetId ?? "09-发行/短剧提审包";
+    const snapshot = await getReviewPackageSnapshot(scope.cwd, packageDirectory);
+    return {
+      targetRevision: null,
+      targetHash: hashCanonical({
+        packageDirectory: snapshot.packageDirectory,
+        manifestSha256: snapshot.manifestSha256,
+        rights: snapshot.rights,
+        titleConfirmation: snapshot.titleConfirmation,
+        requirements: snapshot.requirements,
+      }),
+      productionRevision: document.revision,
+    };
+  }
+  const resolved = await resolveApprovalTarget(scope.cwd, document, targetType, targetId);
+  return { targetRevision: resolved.targetRevision, targetHash: resolved.targetHash, productionRevision: document.revision };
+}
+
 function eventsForTarget(file: GovernanceFile, targetType: ApprovalTargetType, targetId: string | null) {
   return file.approvalEvents.filter(event => event.targetType === targetType && event.targetId === targetId);
 }
@@ -123,13 +166,13 @@ export async function getApprovalList(cwd: string, rawQuery: unknown, actor: Gov
   const document = await readProduction(scope.cwd);
   if (!document) invalid("Production 数据不存在，无法确认审批目标", 409, "APPROVAL_PRODUCTION_NOT_READY");
   const targetId = query.targetId ?? null;
-  const resolved = await resolveApprovalTarget(scope.cwd, document, query.targetType, targetId);
+  const resolved = await resolveApprovalTargetForGovernance(scope, document, loaded.file, query.targetType, targetId);
   const events = eventsForTarget(loaded.file, query.targetType, targetId);
   return {
     governanceRevision: loaded.file.revision,
-    productionRevision: document.revision,
-    target: stateFromEvents(events, query.targetType, targetId, document.revision, resolved.targetRevision, resolved.targetHash, showHistory),
-    events: showHistory ? events : events.filter(event => event.productionRevision === document.revision && event.targetHash === resolved.targetHash),
+    productionRevision: resolved.productionRevision,
+    target: stateFromEvents(events, query.targetType, targetId, resolved.productionRevision, resolved.targetRevision, resolved.targetHash, showHistory),
+    events: showHistory ? events : events.filter(event => event.productionRevision === resolved.productionRevision && event.targetHash === resolved.targetHash),
   };
 }
 
@@ -147,8 +190,8 @@ export async function recordApprovalEvent(cwd: string, rawInput: unknown, actor:
     let effective = staleReplayState(loaded.file, previous, document?.revision ?? null);
     if (document) {
       try {
-        const resolved = await resolveApprovalTarget(scope.cwd, document, previous.targetType, previous.targetId);
-        effective = stateFromEvents(eventsForTarget(loaded.file, previous.targetType, previous.targetId), previous.targetType, previous.targetId, document.revision, resolved.targetRevision, resolved.targetHash, true);
+        const resolved = await resolveApprovalTargetForGovernance(scope, document, loaded.file, previous.targetType, previous.targetId);
+        effective = stateFromEvents(eventsForTarget(loaded.file, previous.targetType, previous.targetId), previous.targetType, previous.targetId, resolved.productionRevision, resolved.targetRevision, resolved.targetHash, true);
       } catch { /* 目标已变化或移除时保留 stale 派生状态。 */ }
     }
     return { event: previous, effective, reused: true, governanceRevision: loaded.file.revision };
@@ -156,9 +199,11 @@ export async function recordApprovalEvent(cwd: string, rawInput: unknown, actor:
 
   const document = await readProduction(scope.cwd);
   if (!document) invalid("Production 数据不存在，无法记录审批事件", 409, "APPROVAL_PRODUCTION_NOT_READY");
-  if (document.revision !== input.expectedProductionRevision) invalid("Production revision 已变化，请重新加载后再审批", 409, "APPROVAL_REVISION_CONFLICT");
   const targetId = input.targetId ?? null;
-  const resolved = await resolveApprovalTarget(scope.cwd, document, input.targetType, targetId);
+  const resolved = await resolveApprovalTargetForGovernance(scope, document, loaded.file, input.targetType, targetId);
+  if (document.revision !== resolved.productionRevision || resolved.productionRevision !== input.expectedProductionRevision) {
+    invalid("Production revision 已变化，请重新加载后再审批", 409, "APPROVAL_REVISION_CONFLICT");
+  }
   if (resolved.targetHash !== input.expectedTargetHash) invalid("审批目标内容已变化，请重新加载后再审批", 409, "APPROVAL_TARGET_CHANGED");
 
   let created: ApprovalEvent | undefined;
@@ -171,11 +216,11 @@ export async function recordApprovalEvent(cwd: string, rawInput: unknown, actor:
       return null;
     }
     const latestProduction = await readProduction(scope.cwd);
-    if (!latestProduction || latestProduction.revision !== input.expectedProductionRevision) {
+    if (!latestProduction || latestProduction.revision !== resolved.productionRevision) {
       invalid("Production revision 已变化，请重新加载后再审批", 409, "APPROVAL_REVISION_CONFLICT");
     }
     const previousCurrent = eventsForTarget(current, input.targetType, targetId)
-      .filter(event => event.productionRevision === document.revision && event.targetHash === resolved.targetHash)
+      .filter(event => event.productionRevision === resolved.productionRevision && event.targetHash === resolved.targetHash)
       .at(-1);
     assertActionAllowed(input.action, previousCurrent);
     const event = approvalEventSchema.parse({
@@ -201,13 +246,13 @@ export async function recordApprovalEvent(cwd: string, rawInput: unknown, actor:
     created = event;
     const next = structuredClone(current) as GovernanceFile;
     next.approvalEvents.push(event);
-    effective = stateFromEvents(eventsForTarget(next, input.targetType, targetId), input.targetType, targetId, document.revision, resolved.targetRevision, resolved.targetHash, true);
+    effective = stateFromEvents(eventsForTarget(next, input.targetType, targetId), input.targetType, targetId, resolved.productionRevision, resolved.targetRevision, resolved.targetHash, true);
     return next;
   });
 
   if (!created) invalid("审批事件写入失败", 503, "GOVERNANCE_STORE_INVALID");
   if (!effective) {
-    effective = stateFromEvents(eventsForTarget(result.file, input.targetType, targetId), input.targetType, targetId, document.revision, resolved.targetRevision, resolved.targetHash, true);
+    effective = stateFromEvents(eventsForTarget(result.file, input.targetType, targetId), input.targetType, targetId, resolved.productionRevision, resolved.targetRevision, resolved.targetHash, true);
   }
   return { event: created, effective, reused: result.written === false, governanceRevision: result.file.revision };
 }

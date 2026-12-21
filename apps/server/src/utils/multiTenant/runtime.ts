@@ -15,7 +15,7 @@ type Runtime = { started: boolean; server?: Server; sockets: Set<Socket>; queue:
 const runtimes = new WeakMap<Application, Runtime>();
 const userRoutes = new Set(["register", "login", "session", "logout", "host"].map(name => `/api/multitenant/user/${name}`));
 const controlRoutes = new Set(["status", "setup", "login", "logout", "state", "enabled", "registration", "hostsession"].map(name => `/api/multitenant/${name}`));
-const userReadRoutes = new Set(["/api/ai/models", "/api/ai/media/models", "/api/multitenant/user/balance", "/api/nodes/get", "/api/nodes/files", "/api/ext/list", "/api/ext/read", "/api/tools/get", "/api/production/budget/get", "/api/production/budget/summary", "/api/production/budget/ledger", "/api/production/approval/list", "/api/production/qc/get"]);
+const userReadRoutes = new Set(["/api/ai/models", "/api/ai/media/models", "/api/multitenant/user/balance", "/api/nodes/get", "/api/nodes/files", "/api/ext/list", "/api/ext/read", "/api/tools/get", "/api/production/budget/get", "/api/production/budget/summary", "/api/production/budget/ledger", "/api/production/approval/list", "/api/production/qc/get", "/api/production/delivery/get", "/api/production/delivery/list"]);
 const modelWriteRoutes = new Set(["/api/ai/generate", "/api/ai/media/price", "/api/ai/media/generate", "/api/ai/media/tasks/status", "/api/ai/media/tasks/cancel"]);
 const budgetWriteRoutes = new Set(["/api/production/budget/update"]);
 const governanceWriteRoutes = new Set(["/api/production/approval/event", "/api/production/qc/run"]);

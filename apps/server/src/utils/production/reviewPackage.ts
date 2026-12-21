@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { dirname, join, relative } from "node:path";
 import { lstat, mkdir, readFile, realpath } from "@solodrama/file";
-import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
 import { strToU8, zipSync } from "fflate";
+import { reviewVerificationEventSchema, type ReviewVerificationEvent } from "@solodrama/production";
+import { hashCanonical } from "@/utils/production/canvasBridge";
 import { resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 import { loadProduction } from "./store";
+import { mutateGovernanceFile, readGovernanceFile, resolveGovernanceScope } from "./governance/store";
 
 export type ReviewPackageInfoInput = {
   packageDirectory: string;
@@ -422,13 +424,22 @@ export type ReviewMaterialVerifyInput = {
   packageDirectory: string;
   material: ReviewMaterialKey;
   note?: string;
+  operationId?: string;
 };
 
-export async function verifyReviewMaterial(cwd: string, input: ReviewMaterialVerifyInput, actor?: AuthIdentity | null) {
+export type ReviewVerificationActor = {
+  id: string;
+  userName: string;
+  role: "admin" | "user" | "system";
+  source?: "session" | "localHost" | "system";
+};
+
+export async function verifyReviewMaterial(cwd: string, input: ReviewMaterialVerifyInput, actor?: ReviewVerificationActor | null) {
   const paths = await packagePaths(cwd, input.packageDirectory);
   const manifestInfo = await lstat(paths.manifest).catch((error: NodeJS.ErrnoException) => error.code === "ENOENT" ? null : Promise.reject(error));
   if (!manifestInfo?.isFile()) invalid("当前目录没有 review-package.json，请先生成短剧提审包", 409);
-  const manifest = await normalizeReviewManifest(paths.root, await readJson(paths.manifest));
+  const rawManifest = await readJson(paths.manifest);
+  const manifest = await normalizeReviewManifest(paths.root, rawManifest);
   const material = record(manifest[input.material]);
   const path = text(material.path);
   if (!path) invalid("该材料没有可核验的正式文件，请先提供文件", 409);
@@ -438,9 +449,32 @@ export async function verifyReviewMaterial(cwd: string, input: ReviewMaterialVer
   if (!info?.isFile() || info.isSymbolicLink() || info.size <= 0) invalid("待核验材料文件不存在或为空", 409);
   if (info.size > maxReviewMaterialBytes) invalid("待核验材料文件超过 64 MB 上限", 413);
   const hash = createHash("sha256").update(await readFile(resolved.path)).digest("hex");
-  const reviewer = actor ?? { id: "local-user", userName: "本机用户", role: "admin" as const };
+  const reviewer = actor ?? { id: "local-user", userName: "本机用户", role: "admin" as const, source: "localHost" as const };
+  const packageDirectory = relativePath(paths.root, paths.packageRoot) || defaultPackageDirectory;
+  const scope = await resolveGovernanceScope(paths.root, { id: reviewer.id, role: reviewer.role });
+  const operationId = input.operationId?.trim() || `review:${input.material}:${hash}`;
+  const requestHash = hashCanonical({
+    operationId,
+    projectId: scope.projectId,
+    packageDirectory,
+    material: input.material,
+    filePath: relativePath(paths.root, resolved.path),
+    fileHash: hash,
+    status: "verified",
+    actorId: reviewer.id,
+    actorRole: reviewer.role,
+    actorSource: reviewer.source ?? "session",
+    comment: input.note?.trim() ?? null,
+  });
+  const governance = await readGovernanceFile(scope);
+  let verificationEvent: ReviewVerificationEvent | undefined = governance.file.reviewVerificationEvents.find(event => event.operationId === operationId);
+  if (verificationEvent) {
+    if (verificationEvent.requestHash !== requestHash) invalid("相同 operationId 已用于不同材料核验请求", 409);
+    return { packageDirectory: input.packageDirectory, manifest, editable: null, verificationEvent };
+  }
   const version = Number.isFinite(Number(material.version)) ? Math.max(0, Math.trunc(Number(material.version))) + 1 : 1;
-  manifest[input.material] = {
+  const nextManifest = structuredClone(manifest) as Record<string, unknown>;
+  nextManifest[input.material] = {
     ...material,
     status: "verified",
     verifiedBy: reviewer.id,
@@ -451,7 +485,37 @@ export async function verifyReviewMaterial(cwd: string, input: ReviewMaterialVer
     fileHash: hash,
     ...(input.note?.trim() ? { note: input.note.trim() } : {}),
   };
-  const normalized = await normalizeReviewManifest(paths.root, manifest);
+  const normalized = await normalizeReviewManifest(paths.root, nextManifest);
   await writeWorkspaceFile(paths.manifest, `${JSON.stringify(normalized, null, 2)}\n`);
-  return { packageDirectory: input.packageDirectory, manifest: normalized, editable: null };
+  await mutateGovernanceFile(scope, (current, context) => {
+    const duplicate = current.reviewVerificationEvents.find(event => event.operationId === operationId);
+    if (duplicate) {
+      if (duplicate.requestHash !== requestHash) invalid("相同 operationId 已用于不同材料核验请求", 409);
+      verificationEvent = duplicate;
+      return null;
+    }
+    const event = reviewVerificationEventSchema.parse({
+      id: crypto.randomUUID(),
+      projectId: scope.projectId,
+      tenantId: scope.tenantId,
+      operationId,
+      requestHash,
+      packageDirectory,
+      material: input.material,
+      filePath: relativePath(paths.root, resolved.path),
+      fileHash: hash,
+      status: "verified",
+      actorId: reviewer.id,
+      actorRole: reviewer.role,
+      actorSource: reviewer.source ?? "session",
+      ...(input.note?.trim() ? { comment: input.note.trim() } : {}),
+      createdAt: context.now,
+    });
+    verificationEvent = event;
+    const next = structuredClone(current) as typeof current;
+    next.reviewVerificationEvents.push(event);
+    return next;
+  });
+  if (!verificationEvent) invalid("材料核验事件写入失败", 503);
+  return { packageDirectory: input.packageDirectory, manifest: normalized, editable: null, verificationEvent };
 }
