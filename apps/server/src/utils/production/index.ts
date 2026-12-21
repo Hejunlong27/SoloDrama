@@ -13,4 +13,7 @@ export { importPackProduction, syncPackProduction } from "./packImport";
 export { syncProjectFiles } from "./projectSync";
 export { exportCreationRecord } from "./creationRecord";
 export { getReviewPackageInfo, prepareReviewPackage, saveReviewPackageInfo, verifyReviewMaterial } from "./reviewPackage";
+export { getApprovalList, recordApprovalEvent } from "./governance/approval";
+export { governancePath } from "./governance/store";
+export { resolveGovernanceActor } from "./governance/actor";
 export * from "./batch";

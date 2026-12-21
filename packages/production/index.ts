@@ -7,3 +7,4 @@ export * from "./status";
 export * from "./timeline";
 export * from "./batch";
 export * from "./projectBudget";
+export * from "./governance";
