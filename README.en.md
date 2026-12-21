@@ -8,9 +8,10 @@
 
 SoloDrama is a desktop AI production platform for vertical short dramas, comic dramas, and serialized content. It combines script understanding, character and location assets, storyboard design, image and video generation, Take management, voice production, timeline assembly, and final delivery in one local project workspace.
 
-You can create a single short episode or maintain stable assets and production records across a full series. Project files, references, generated outputs, model parameters, task state, and human confirmations all remain in the workspace instead of depending on any single model call.
+You can create a single short episode or maintain stable assets and production records across a full series. Project files, references, generated outputs, model parameters, task state, and human confirmations all remain in the workspace instead of depending on any single model call. The current branch also adds production governance, batch execution, project budgets, single-user remote control, and external Agent MCP control.
 
 > Current version 2.2.0: adds the Tela accelerated video workflow, rebuilds the short-drama workbench, restores canvas upscale, crop, and grid-split tools, and unifies the light theme and style previews. Read the [SoloDrama 2.2.0 release article](./docs/updates/solodramaV220Update.md) for the full update notes.
+> Production governance update: integrates Production Control, CanvasBridge, Batch Execution, Project Budget, and Approval / QC / Delivery governance. It supports single-user local creation, paired-device remote control, and external Agents such as WorkBuddy and Codex controlling cloud images over MCP.
 
 ## Release Focus
 
@@ -21,6 +22,10 @@ You can create a single short episode or maintain stable assets and production r
 - **Unified light theme**: short-drama, comic, home, task center, skill panel, timeline, and asset dialogs now share Studio light tokens while keeping the paper surface and video player areas distinct.
 - **Continuous short-drama pipeline**: plugins supervise production and recovery while the Agent performs creation through `v118workflow`. Review checklists and pacing guidance remain advisory instead of blocking gates.
 - **REST placeholder hidden by default**: `solodramaRest` only appears in model selectors after it is explicitly enabled with a service URL.
+- **Production governance**: append-only ApprovalEvent, structured QcRun, review verification history, and DeliveryRecord bound to Production revision, content hash, and output hash. Generation success is not formal delivery.
+- **Batch execution and project budgets**: persistent BatchJob / BatchItem / Attempt queues with concurrency, cancellation, retry, and recovery; Project Budget stays separate from Wallet with atomic reserve, settle, release, and reconciliation.
+- **Local and remote control**: single-user local owner mode; paired device-remote requests map to the same owner and record `remoteControl` as actor source.
+- **External Agent control Skill**: Settings → MCP copies HTTP/stdio configuration and lets users view, copy, or export the Skill for WorkBuddy, Codex, and other Agents.
 
 ## Workspace Areas
 
@@ -28,6 +33,7 @@ You can create a single short episode or maintain stable assets and production r
 | --- | --- |
 | Canvas | Freely combine text, image, video, audio, generation nodes, and the 3D director stage |
 | Workbench | Full short-drama production console for script, characters, props, locations, storyboard, video prompts, final assembly, and cost ledger |
+| Review & Delivery | Review Package, material verification, QC findings, Approval history, formal delivery export, and Delivery state |
 | Documents | Edit project text, scripts, notes, and production records |
 | Settings | Configure models, providers, ComfyUI, plugins, skills, visual styles, and UI |
 
@@ -122,6 +128,44 @@ Every production entity has a stable ID. AI generation adds versions or Takes an
 - `Grid Split` supports 2×2, 3×3, 4×4, 5×5, and custom rows/columns, creating image nodes row by row while preserving the original image passthrough.
 - Node toolbars use compact capsules that fit their content and show a thin scrollbar when actions overflow.
 
+## Production Governance, Batch Execution, and Budgets
+
+### Approval, QC, and Delivery
+
+- Append-only `ApprovalEvent` records bind target objects, Production revision, content hash, server-side actor, and idempotent `operationId`.
+- `QcRun` returns structured `blocking / warning / info` findings; formal export reuses the same QC rules instead of a boolean-only result.
+- `DeliveryRecord` binds source/registered revision, timeline/selection hashes, QC, Review Package, cost references, and output SHA-256. Output, Production, or Review Package changes derive a `stale` state.
+- Generation completion, Take adoption, user confirmation, formal approval, and formal delivery are distinct. A successful `renderProduction` or `renderRoughCut` is not formal delivery.
+- `PUT /api/production/save` protects confirmation and adoption fields so full-document saves cannot bypass their controlled APIs.
+
+### CanvasBridge and Batch Execution
+
+- CanvasBridge centralizes source scanning, Preview, Diff, Import, Publish, conflict handling, and legacy compatibility while Production remains the only authoritative business store.
+- Batch Execution stores jobs, items, attempts, leases, and execution state under `.solodrama/batch/`, supporting queues, bounded concurrency, cancellation, per-item retry, restart recovery, and cost reconciliation.
+- Batch writes validate the whole change set and commit once; media batches reuse existing generation services and Wallet execution.
+
+### Project Budget
+
+- Project Budget is independent from Wallet: Wallet holds the actual payment balance while Project Budget holds project-level cost limits.
+- Multi-currency isolation, atomic reservation, settlement, release, reversal, `pendingReview` / `unknown` states, and an append-only ledger are supported. Unknown cost is never treated as zero.
+- Production, Batch, Episode, Long Video, Canvas, Agent, AI Media, and text-model billing paths use the server-side budget gate.
+- BatchBudgetPort connects to the formal Project Budget service to summarize parent/child estimates, reservations, settlements, and actual costs.
+
+### Local and Remote Control
+
+- The current release uses a single-user owner model without project-level RBAC. Local requests use `local-owner / localHost`.
+- Remote requests authenticated by a paired mobile-link device token map to the same local owner and record `actorSource: "remoteControl"`.
+- Pairing, revocation, and shared-directory configuration remain local-only; remote control can only access authorized shared project directories.
+- See [Production Control Baseline](./docs/architecture/productionControlBaseline.md), [CanvasBridge Design](./docs/architecture/canvasBridgeDesign.md), [Batch Execution Design](./docs/architecture/batchExecutionDesign.md), [Project Budget Design](./docs/architecture/projectBudgetDesign.md), and [Phase 4 Governance Design](./docs/architecture/phase4GovernanceDesign.md).
+
+## External Agents and Cloud Images
+
+- Open **Settings → MCP**, enable MCP, copy the HTTP or stdio configuration, and add it to WorkBuddy, Codex, or another MCP-capable client.
+- Use **Settings → MCP → External Agent Control Skill** to view, copy, or export `SKILL.md` and send it to the same Agent. The Skill explains `getAppState`, workspace tools, `productionPipeline` tools, and optional `runAgent` delegation.
+- Cloud images expose Streamable HTTP MCP at `https://<image-host>/mcp`; credentials belong only in the `Authorization: Bearer <token>` header.
+- When no SoloDrama page is connected, external Agents can pass `target.directory` for a project under `data/workspaces`; canvas, node, and active-document tools still require an open page.
+- Formal delivery still requires QC, Review Package, Approval, and Delivery. Local render success must not be reported as formal delivery.
+- The Skill source is maintained at [packages/mcp/skills/solodrama/SKILL.md](./packages/mcp/skills/solodrama/SKILL.md); MCP connection details are in [packages/mcp/README.md](./packages/mcp/README.md).
 ## Drama Skills
 
 SoloDrama includes two primary production skills to reduce overlap and keep model attention focused:
@@ -284,6 +328,8 @@ bun run start:server
 
 - Project domain data: `.solodrama/production.json`
 - Budget and verified cost: `.solodrama/budget.json`
+- Approval, QC, and delivery records: `.solodrama/governance.json`
+- Batch jobs and attempts: `.solodrama/batch/`
 - Generated media: `assets/production/*` by default
 - User projects: managed by the selected workspace, never stored in replaceable application resources
 - ComfyUI configuration: `comfyHub/*` under the data directory
@@ -301,6 +347,12 @@ Upgrades, repairs, and restarts do not remove projects, workflows, provider conf
 - [Launcher User Guide](./docs/guides/SOLODRAMA-LAUNCHER-USER-GUIDE.md)
 - [Provider Integration Reference](./docs/SOLODRAMA-PROVIDERS.md)
 - [Production Architecture](./docs/architecture/SOLODRAMA-3.0-PRODUCTION-DESIGN.md)
+- [Production Control Baseline](./docs/architecture/productionControlBaseline.md)
+- [CanvasBridge Design](./docs/architecture/canvasBridgeDesign.md)
+- [Batch Execution Design](./docs/architecture/batchExecutionDesign.md)
+- [Project Budget Design](./docs/architecture/projectBudgetDesign.md)
+- [Phase 4 Governance Design](./docs/architecture/phase4GovernanceDesign.md)
+- [MCP External Agent Control](./packages/mcp/README.md)
 - [Acceptance Report](./docs/quality/SOLODRAMA-3.0-ACCEPTANCE-REPORT.md)
 
 ## Importing Legacy Projects

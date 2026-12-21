@@ -8,9 +8,10 @@
 
 SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 制作平台。它把剧本理解、角色与场景资产、分镜设计、图片和视频生成、Take 版本管理、配音、时间轴拼接与成片导出放进同一个本地项目空间。
 
-你可以从一个创意开始做单集短片，也可以按剧集维护稳定资产和制作记录。项目文件、参考素材、生成结果、模型参数、任务状态和人工确认都会保留下来，不依赖某一次模型调用。
+你可以从一个创意开始做单集短片，也可以按剧集维护稳定资产和制作记录。项目文件、参考素材、生成结果、模型参数、任务状态和人工确认都会保留下来，不依赖某一次模型调用。当前版本同时提供生产治理、批量执行、项目预算、单用户远程控制和外部 Agent MCP 控制能力。
 
 > 当前版本 2.2.0：新增 Tela 加速视频工作流，重构短剧制作工作台，恢复画布放大、裁剪与宫格分割工具，并统一浅色界面和画风预览。完整更新说明见 [SoloDrama 2.2.0 更新文章](./docs/updates/solodramaV220Update.md)。
+> 生产治理更新：已整合 Production Control、CanvasBridge、Batch Execution、Project Budget，以及 Approval / QC / Delivery 正式交付治理。支持本机单用户创作、设备互联远程控制和 WorkBuddy、Codex 等外部 Agent 通过 MCP 控制云端镜像。
 
 ## 这一版重点
 
@@ -21,6 +22,10 @@ SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 
 - **统一浅色主题**：短剧、漫画、首页、任务中心、技能面板、时间线和资产弹窗统一使用 Studio 浅色 token，保留漫画纸张与视频播放器自身区域。
 - **持续短剧流水线**：插件只负责监督生成与断点恢复，创作由 Agent 调用 `v118workflow` 完成；审核清单和节奏建议保留为控制提示，不作为阻断生产的门禁。
 - **REST 占位模型默认隐藏**：`solodramaRest` 仅在显式启用并填写服务地址后出现在模型选择器中。
+- **正式生产治理**：ApprovalEvent、结构化 QcRun、Review Package 核验历史和 DeliveryRecord 绑定 Production revision、内容 Hash 与输出 Hash；生成完成不等于正式交付。
+- **批量执行与项目预算**：BatchJob / BatchItem / Attempt 持久化队列支持并发、取消、失败重试和恢复；Project Budget 与 Wallet 分离，提供原子预占、结算、释放和核对。
+- **本地与远程控制**：单用户项目由本机 owner 运行；通过设备互联配对的远程控制请求映射为同一 owner，并记录 `remoteControl` 来源。
+- **外部 Agent 控制 Skill**：设置 → MCP 可复制 HTTP/stdio 配置，并查看、复制或导出供 WorkBuddy、Codex 等 Agent 使用的外部控制 Skill。
 
 ## 产品入口
 
@@ -28,6 +33,7 @@ SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 
 | --- | --- |
 | 画布 | 自由组合文本、图片、视频、音频、生成节点和 3D 导演台 |
 | 工作台 | 完整短剧生产控制台：剧本、角色、道具、场景、分镜、视频提示词、合成视频与成本台账 |
+| 提审与交付 | Review Package、材料核验、QC findings、Approval 历史、正式交付成片和 Delivery 状态 |
 | 文档 | 编辑项目文本、剧本、说明和创作记录 |
 | 设置 | 配置模型、Provider、ComfyUI、插件、技能、画风和界面 |
 
@@ -122,6 +128,45 @@ SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 
 - `宫格图分割`：支持 2×2、3×3、4×4、5×5 和自定义行列，逐行生成图片节点并保留原图透传。
 - 节点顶部工具条改为紧凑胶囊布局，按内容自适应宽度，溢出时显示细滚动条。
 
+## 生产治理、批量任务与预算
+
+### 正式审批与交付
+
+- `ApprovalEvent` 采用追加式记录，绑定目标对象、Production revision、内容 Hash、服务端 actor 和 `operationId` 幂等键。
+- `QcRun` 输出结构化 `blocking / warning / info` findings；正式导出复用同一 QC 规则，不再只返回布尔结果。
+- `DeliveryRecord` 绑定源版本、登记后版本、Timeline / Selection Hash、QC、Review Package、费用引用和输出文件 SHA-256；输出文件、Production 或 Review Package 变化后自动派生 `stale`。
+- 生成完成、Take Adoption、用户内容确认、正式审批和正式交付是不同语义。`renderProduction` 或 `renderRoughCut` 成功不等于正式交付。
+- `PUT /api/production/save` 保护 `confirmed`、`confirmedSections`、`selectedTakeId` 和 `take.selected`，避免完整文档保存绕过确认与采用接口。
+
+### CanvasBridge 与 Batch Execution
+
+- CanvasBridge 统一处理来源扫描、Preview、Diff、Import、Publish、冲突处理和旧接口兼容；正式 Production 数据仍是唯一权威来源。
+- Batch Execution 使用独立 `.solodrama/batch/` Store 持久化父任务、子任务、Attempt、租约和运行状态，支持排队、最大并发、取消、失败项重试、重启恢复和成本核对。
+- 批量数据写入先完整验证、展示新增/更新/冲突/无效项，再一次原子提交；不会留下写入一半的 Production 数据。
+- 媒体批量任务复用现有生成服务与 Wallet 执行，不允许前端循环调用单项 API 冒充批量系统。
+
+### Project Budget
+
+- Project Budget 与 Wallet 独立管理：Wallet 是实际支付余额，Project Budget 是项目级费用上限。
+- 支持币种隔离、原子预占、结算、释放、冲正、`pendingReview` / `unknown` 状态和 append-only 账本；未知费用不会写成 0。
+- Production、Batch、Episode、长视频、Canvas、Agent、AI Media 和文本模型收费入口统一经过服务端预算门禁。
+- BatchBudgetPort 通过正式 Project Budget 服务汇总父子任务预估、预占、结算和实际费用。
+
+### 本地运行与远程控制
+
+- 当前按单用户项目运行，不实施项目级 RBAC；本机页面使用 `local-owner / localHost`。
+- 通过设备互联网关验证已配对设备令牌的远程请求映射为同一个本机 owner，并记录 `actorSource: "remoteControl"`。
+- 设备配对、撤销和共享目录配置仍只允许本机页面管理；远程控制只能访问已授权共享目录中的创作和治理接口。
+- 详细设计见 [生产控制基线](./docs/architecture/productionControlBaseline.md)、[CanvasBridge 设计](./docs/architecture/canvasBridgeDesign.md)、[Batch Execution 设计](./docs/architecture/batchExecutionDesign.md)、[Project Budget 设计](./docs/architecture/projectBudgetDesign.md) 和 [Phase 4 治理设计](./docs/architecture/phase4GovernanceDesign.md)。
+
+## 外部 Agent 与云端镜像控制
+
+- 在 **设置 → MCP** 开启 MCP，复制 HTTP 或 stdio 配置并添加到 WorkBuddy、Codex 或其他支持 MCP 的客户端。
+- 在 **设置 → MCP → 外部 Agent 控制 Skill** 中查看、复制或导出 `SKILL.md`，发送给同一个外部 Agent。Skill 会指导 Agent 使用 `getAppState`、工作区工具、`productionPipeline` 工具和按需的 `runAgent` 完成创作。
+- 云端镜像通过 `https://<镜像地址>/mcp` 提供 Streamable HTTP MCP，访问凭证只放在 `Authorization: Bearer <token>` 请求头中。
+- 镜像没有打开的 SoloDrama 页面时，外部 Agent 可使用 `target.directory` 指定 `data/workspaces` 下的项目目录；画布、节点和当前文档工具仍需要打开的页面。
+- 正式交付仍必须经过 QC、Review Package、Approval 和 Delivery 控制；外部 Agent 不应把本地合成成功报告为“已正式交付”。
+- Skill 源文件维护在 [packages/mcp/skills/solodrama/SKILL.md](./packages/mcp/skills/solodrama/SKILL.md)，MCP 连接说明见 [packages/mcp/README.md](./packages/mcp/README.md)。
 ## 短剧技能
 
 SoloDrama 内置两套主要制作技能，减少重复技能对模型注意力的干扰：
@@ -284,6 +329,8 @@ bun run start:server
 
 - 项目领域数据：工作区内 `.solodrama/production.json`
 - 成本预算与核验：工作区内 `.solodrama/budget.json`
+- 正式审批、QC 与交付记录：工作区内 `.solodrama/governance.json`
+- 批量任务与 Attempt：工作区内 `.solodrama/batch/`
 - 生成素材：默认 `assets/production/*`
 - 用户项目：由工作区目录管理，不写入可被升级替换的程序资源
 - ComfyUI 配置：数据目录下的 `comfyHub/*`
@@ -301,6 +348,12 @@ bun run start:server
 - [Launcher 用户指南](./docs/guides/SOLODRAMA-LAUNCHER-USER-GUIDE.md)
 - [Provider 接入说明](./docs/SOLODRAMA-PROVIDERS.md)
 - [生产架构设计](./docs/architecture/SOLODRAMA-3.0-PRODUCTION-DESIGN.md)
+- [生产控制基线](./docs/architecture/productionControlBaseline.md)
+- [CanvasBridge 设计](./docs/architecture/canvasBridgeDesign.md)
+- [Batch Execution 设计](./docs/architecture/batchExecutionDesign.md)
+- [Project Budget 设计](./docs/architecture/projectBudgetDesign.md)
+- [Phase 4 审批治理与正式交付设计](./docs/architecture/phase4GovernanceDesign.md)
+- [MCP 外部 Agent 控制说明](./packages/mcp/README.md)
 - [验收报告](./docs/quality/SOLODRAMA-3.0-ACCEPTANCE-REPORT.md)
 
 ## 旧项目导入
