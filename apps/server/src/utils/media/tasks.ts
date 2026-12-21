@@ -8,11 +8,26 @@ import type { ModelOutcome } from "@solodrama/multi-tenant-gateway/types";
 import { audioGenerationSchema, imageGenerationSchema, videoGenerationSchema } from "@/utils/media/schemas";
 import { z } from "zod";
 import { error, errorFromCause, success } from "@/lib/responseFormat";
+import { projectBudgetCurrencySchema, projectBudgetDecimalAmountSchema } from "@solodrama/production";
 import conf from "@/utils/conf";
 import { generateMedia, getMediaPrice, isMediaNotSubmitted, type MediaGenerationCheckpoint } from "@/utils/media/generation";
 import { lockWorkspaceFiles, resolveWorkspacePath } from "@/utils/workspace/files";
 import { modelGateway } from "@/utils/multiTenant/gateway";
 import { readPriceReference } from "@/utils/media/priceReference";
+import {
+  createMediaTaskProjectBudget,
+  ensureMediaTaskProjectBudget,
+  mediaBudgetAttachmentSchema,
+  mediaBudgetAttachmentFromTaskBudget,
+  mediaTaskChargeReceiptSchema,
+  mediaTaskProjectBudgetSchema,
+  releaseMediaTaskProjectBudget,
+  resolveMediaPriceQuote,
+  settleMediaTaskProjectBudget,
+  type MediaBudgetAttachment,
+  type MediaTaskChargeReceipt,
+  type MediaTaskProjectBudget,
+} from "./budget";
 
 const maxRecordSize = 16 * 1024 * 1024;
 const maxBlobSize = 140 * 1024 * 1024;
@@ -44,8 +59,13 @@ const recordSchema = z.strictObject({
   ownerUserId: z.uuid().optional(), modelRouteCipher: z.string().min(1).max(8 * 1024 * 1024).optional(),
   chargeId: z.string().min(1).max(128).optional(),
   chargeStatus: z.enum(["settled", "released", "pendingReview"]).optional(),
-  quote: z.object({ price: z.string().max(256), tips: z.string().max(2000), capturedAt: z.number().finite().nonnegative() }).optional(),
+  quote: z.object({
+    price: z.string().max(256), tips: z.string().max(2000), capturedAt: z.number().finite().nonnegative(),
+    amount: projectBudgetDecimalAmountSchema.optional(), currency: projectBudgetCurrencySchema.optional(),
+  }).optional(),
   quoteError: z.string().max(2000).optional(),
+  chargeReceipt: mediaTaskChargeReceiptSchema.optional(),
+  projectBudget: mediaTaskProjectBudgetSchema.optional(),
   state: z.enum(["running", "interrupted", "succeeded", "failed", "cancelled"]),
   createdAt: z.number().finite().nonnegative(), updatedAt: z.number().finite().nonnegative(),
   checkpoint: checkpointSchema,
@@ -84,14 +104,14 @@ type MediaTask = {
   completion?: Promise<void>;
   chargeFinalized?: boolean;
 };
-type TaskOwner = { nodeId?: string; canvasPath?: string };
+type TaskOwner = { nodeId?: string; canvasPath?: string; projectBudget?: MediaBudgetAttachment };
 
 // ACT: 单进程最多 1000 个执行中任务；磁盘记录保留，结束后只释放五分钟未用的内存缓存。
 const tasks = new Map<string, MediaTask>();
 const operations = new Map<string, Promise<void>>();
 let activeCount = 0;
 
-function invalid(message: string, status = 400): never { throw Object.assign(new Error(message), { status }); }
+function invalid(message: string, status = 400, code?: string): never { throw Object.assign(new Error(message), { status, ...(code ? { code } : {}) }); }
 function requireOwner(owner?: AuthIdentity | null) {
   if (modelGateway.enabled() && !owner) invalid("请先登录 SoloDrama", 401);
 }
@@ -272,19 +292,77 @@ async function snapshot(task: MediaTask, owner?: AuthIdentity | null) {
     ...(owner?.role === "user" ? {} : { providerData: publicData(task) }), ...(result ? { result } : {}) };
 }
 
+async function persistTaskProjectBudget(task: MediaTask, next: MediaTaskProjectBudget) {
+  if (JSON.stringify(next) === JSON.stringify(task.record.projectBudget)) return;
+  task.record.projectBudget = next;
+  try { await persist(task); }
+  catch (cause) {
+    task.persistenceError = cause;
+    console.warn(`媒体任务项目预算状态保存失败：${task.record.taskId}`, cause);
+  }
+}
+
+async function ensureTaskProjectBudget(task: MediaTask) {
+  const current = task.record.projectBudget;
+  if (!current) return;
+  const next = await ensureMediaTaskProjectBudget(task.record.cwd, task.record.taskId, current);
+  if (JSON.stringify(next) !== JSON.stringify(current)) {
+    task.record.projectBudget = next;
+    await persist(task);
+  }
+}
+
+async function settleTaskProjectBudget(
+  task: MediaTask,
+  settlement: { kind: "wallet"; receipt?: MediaTaskChargeReceipt } | { kind: "localSuccess" },
+) {
+  const current = task.record.projectBudget;
+  if (!current) return;
+  const next = await settleMediaTaskProjectBudget(task.record.cwd, task.record.taskId, current, settlement);
+  await persistTaskProjectBudget(task, next);
+}
+
+async function releaseTaskProjectBudget(
+  task: MediaTask,
+  options: { receipt?: MediaTaskChargeReceipt; notSubmitted?: boolean; pendingReview?: boolean; unknown?: boolean; reason?: string },
+) {
+  const current = task.record.projectBudget;
+  if (!current) return;
+  const next = await releaseMediaTaskProjectBudget(task.record.cwd, task.record.taskId, current, options);
+  await persistTaskProjectBudget(task, next);
+}
 async function finalizeCharge(task: MediaTask, outcome: ModelOutcome) {
   const { record } = task;
   if (!record.chargeId) return;
   const charge = await modelGateway.finalize(record.chargeId, record.ownerUserId, outcome);
-  if (charge) record.chargeStatus = charge.status === "held" ? "pendingReview" : charge.status;
+  if (charge) {
+    if (charge.status === "held") {
+      record.chargeStatus = "pendingReview";
+      record.chargeReceipt = { status: "pendingReview" };
+    } else {
+      record.chargeStatus = charge.status;
+      record.chargeReceipt = {
+        status: charge.status,
+        ...(typeof charge.amount === "string" ? { amount: charge.amount } : {}),
+        ...(typeof charge.currency === "string" ? { currency: charge.currency } : {}),
+      };
+    }
+  }
   task.chargeFinalized = charge?.status !== "held";
   return charge;
 }
 
 async function settleCharge(task: MediaTask, files: GeneratedMedia[], signal = task.controller?.signal) {
   const { record } = task;
-  if (!record.chargeId || !record.ownerUserId || task.chargeFinalized) return;
-  if (record.chargeStatus === "settled" || record.chargeStatus === "released") { task.chargeFinalized = true; return; }
+  if (!record.chargeId || !record.ownerUserId) {
+    await settleTaskProjectBudget(task, { kind: "localSuccess" });
+    return;
+  }
+  if (task.chargeFinalized || record.chargeStatus === "settled" || record.chargeStatus === "released") {
+    task.chargeFinalized = true;
+    await settleTaskProjectBudget(task, { kind: "wallet", receipt: record.chargeReceipt });
+    return;
+  }
   if (!record.modelRouteCipher || !record.request || !record.mediaType) invalid("媒体任务扣费记录无效", 409);
   if (!files.length) invalid("媒体任务扣费记录无效", 409);
   let seconds = 0;
@@ -308,28 +386,80 @@ async function settleCharge(task: MediaTask, files: GeneratedMedia[], signal = t
   signal?.throwIfAborted();
   // ACT: 媒体仅证明交付与实际用量，缺失时长是否阻止结算由统一网关按价格快照决定。
   const charge = await finalizeCharge(task, { kind: "usage", usage: { requests: 1, ...(durationKnown ? { seconds } : {}) } });
+  await settleTaskProjectBudget(task, { kind: "wallet", receipt: record.chargeReceipt });
   if (!charge || charge.status === "held") invalid("媒体任务扣费记录无效", 503);
 }
 
 async function releaseCharge(task: MediaTask, notSubmitted = false) {
   const { record } = task;
-  if (!record.ownerUserId || task.chargeFinalized || !record.chargeId && !record.modelRouteCipher) return;
-  if (record.chargeStatus === "settled" || record.chargeStatus === "released") { task.chargeFinalized = true; return; }
+  if (record.chargeStatus === "settled") {
+    task.chargeFinalized = true;
+    await settleTaskProjectBudget(task, { kind: "wallet", receipt: record.chargeReceipt });
+    return;
+  }
+  if (record.chargeStatus === "released") {
+    task.chargeFinalized = true;
+    await releaseTaskProjectBudget(task, { receipt: record.chargeReceipt, notSubmitted: true, reason: "钱包预占已释放" });
+    return;
+  }
+  if (!record.ownerUserId || !record.chargeId && !record.modelRouteCipher) {
+    const evidence = record.checkpoint;
+    const submitted = ["submitted", "accepted", "unknown"].includes(evidence.submissionState ?? "")
+      || !!evidence.providerData || evidence.assetCount !== undefined || !!evidence.files?.length;
+    const pendingReview = !!evidence.files?.length || ["submitted", "accepted"].includes(evidence.submissionState ?? "");
+    const unknown = !notSubmitted && submitted && !pendingReview;
+    await releaseTaskProjectBudget(task, {
+      notSubmitted: notSubmitted || !submitted,
+      pendingReview,
+      unknown,
+      reason: pendingReview ? "本地任务存在交付证据，待核对" : unknown ? "本地任务供应商提交状态未知，费用待核对" : "确认未提交供应商",
+    });
+    return;
+  }
+  if (task.chargeFinalized) {
+    await releaseTaskProjectBudget(task, { receipt: record.chargeReceipt, notSubmitted, pendingReview: record.chargeStatus === "pendingReview" });
+    return;
+  }
   if (!record.chargeId) {
     let existing;
     try { existing = await modelGateway.getCharge(record.taskId, record.ownerUserId); }
-    catch (cause) { if ([403, 404].includes((cause as { status?: number } | null)?.status ?? 0)) return; throw cause; }
-    if (existing.status !== "reserved") return;
+    catch (cause) {
+      if ([403, 404].includes((cause as { status?: number } | null)?.status ?? 0)) {
+        await releaseTaskProjectBudget(task, { notSubmitted, reason: "钱包任务不存在，按未提交处理" });
+        return;
+      }
+      throw cause;
+    }
+    if (existing.status !== "reserved") {
+      if (existing.status === "settled") {
+        record.chargeStatus = "settled";
+        record.chargeReceipt = { status: "settled", amount: existing.amount, currency: existing.currency };
+        await settleTaskProjectBudget(task, { kind: "wallet", receipt: record.chargeReceipt });
+      } else {
+        record.chargeStatus = "released";
+        record.chargeReceipt = { status: "released" };
+        await releaseTaskProjectBudget(task, { receipt: record.chargeReceipt, notSubmitted: true, reason: "钱包预占已释放" });
+      }
+      return;
+    }
     // ACT: taskId 可能被其他工作区或文本请求占用；按冻结快照和原 scope 证明同一预占后才可恢复并释放。
     try { await prepareCharge(task, true); }
-    catch (cause) { if ([403, 409].includes((cause as { status?: number } | null)?.status ?? 0)) return; throw cause; }
+    catch (cause) {
+      if ([403, 409].includes((cause as { status?: number } | null)?.status ?? 0)) {
+        await releaseTaskProjectBudget(task, { notSubmitted, reason: "钱包预占恢复失败，按未提交处理" });
+        return;
+      }
+      throw cause;
+    }
   }
   if (record.checkpoint.files?.length) {
     // 输出记录写在公开文件之前；无法确认交付时保留预占，不能把取消作为拿到部分结果后的全额退款。
     record.chargeStatus = "pendingReview";
+    record.chargeReceipt = { status: "pendingReview" };
     try {
       await settleCharge(task, record.checkpoint.files.map(({ path, mimeType, mediaType }) => ({ path, mimeType, mediaType })), AbortSignal.timeout(15000));
     } catch {
+      await releaseTaskProjectBudget(task, { pendingReview: true, reason: "存在交付证据，费用待核对" });
       await persist(task);
       return;
     }
@@ -338,8 +468,14 @@ async function releaseCharge(task: MediaTask, notSubmitted = false) {
   }
   await finalizeCharge(task, notSubmitted ? { kind: "notSubmitted" }
     : { kind: record.state === "cancelled" ? "cancelled" : "failed", delivered: false });
+  await releaseTaskProjectBudget(task, {
+    receipt: record.chargeReceipt,
+    notSubmitted,
+    pendingReview: record.chargeStatus === "pendingReview",
+    unknown: !notSubmitted && record.chargeStatus === "pendingReview" ? false : undefined,
+    reason: notSubmitted ? "确认未提交供应商" : record.chargeStatus === "pendingReview" ? "钱包结算结果待核对" : "钱包预占已释放",
+  });
 }
-
 async function reconcileCharge(task: MediaTask) {
   const previous = task.record.chargeStatus;
   if (task.record.state === "succeeded") await settleCharge(task, task.record.result?.data ?? []);
@@ -349,6 +485,7 @@ async function reconcileCharge(task: MediaTask) {
 
 async function prepareCharge(task: MediaTask, recoverExisting = false) {
   const { record } = task;
+  await ensureTaskProjectBudget(task);
   if (!record.ownerUserId || record.chargeId) return false;
   if (!record.modelRouteCipher || !record.request || !record.mediaType) invalid("媒体任务扣费记录无效", 409);
   try {
@@ -417,6 +554,11 @@ async function execute(task: MediaTask, resume: boolean) {
         };
         await persist(task);
         if (record.state === "failed") await releaseCharge(task, notSubmitted);
+        else if (record.state === "interrupted") await releaseTaskProjectBudget(task, {
+          pendingReview: !!record.checkpoint.files?.length,
+          unknown: true,
+          reason: "供应商提交结果未知，费用待核对",
+        });
       });
     } catch (failure) { task.persistenceError = failure; console.error("保存媒体任务失败", failure); }
   } finally {
@@ -444,6 +586,9 @@ async function launch(task: MediaTask, resume: boolean, exclusive = false) {
     if (!charge || charge.status !== "reserved") {
       task.record.state = "failed";
       task.record.chargeStatus = charge?.status === "settled" ? "settled" : charge?.status === "released" ? "released" : "pendingReview";
+      task.record.chargeReceipt = charge?.status === "settled"
+        ? { status: "settled", amount: charge.amount, currency: charge.currency }
+        : charge?.status === "released" ? { status: "released" } : { status: "pendingReview" };
       task.record.result = error("媒体任务扣费状态已变更，不能重新提交", null, 409);
       await persist(task);
       invalid("媒体任务扣费状态已变更，不能重新提交", 409);
@@ -485,17 +630,20 @@ export async function start(cwd: string, taskId: string, mediaType: "image" | "v
   cwd = await realpath(cwd);
   const key = taskPath(cwd, taskId);
   const parsed = requestSchemas[mediaType].parse(request);
-  if (attachment.nodeId !== undefined) z.string().min(1).max(512).parse(attachment.nodeId);
-  if (attachment.canvasPath !== undefined) {
-    relativePathSchema.parse(attachment.canvasPath);
-    const resolved = await resolveWorkspacePath(cwd, attachment.canvasPath, true);
-    attachment = { ...attachment, canvasPath: relative(cwd, resolved.path).replace(/\\/g, "/") };
+  const { projectBudget: rawProjectBudget, ...taskAttachment } = attachment;
+  let normalizedAttachment = taskAttachment;
+  const projectBudgetAttachment = rawProjectBudget ? mediaBudgetAttachmentSchema.parse(rawProjectBudget) : undefined;
+  if (normalizedAttachment.nodeId !== undefined) z.string().min(1).max(512).parse(normalizedAttachment.nodeId);
+  if (normalizedAttachment.canvasPath !== undefined) {
+    relativePathSchema.parse(normalizedAttachment.canvasPath);
+    const resolved = await resolveWorkspacePath(cwd, normalizedAttachment.canvasPath, true);
+    normalizedAttachment = { ...normalizedAttachment, canvasPath: relative(cwd, resolved.path).replace(/\\/g, "/") };
   }
   return locked(key, async () => {
     const current = await load(cwd, taskId, key, owner);
     if (current) {
       if (current.record.request && serialize({ mediaType: current.record.mediaType, request: current.record.request, nodeId: current.record.nodeId, canvasPath: current.record.canvasPath })
-        !== serialize({ mediaType, request: parsed, nodeId: attachment.nodeId, canvasPath: attachment.canvasPath })) invalid("相同任务 ID 不能用于不同的生成请求", 409);
+        !== serialize({ mediaType, request: parsed, nodeId: normalizedAttachment.nodeId, canvasPath: normalizedAttachment.canvasPath })) invalid("相同任务 ID 不能用于不同的生成请求", 409);
       if (current.persistenceError) await persist(current);
       if (current.record.state === "running" && !current.active && await prepareCharge(current, true)) await launch(current, false);
       await reconcileCharge(current);
@@ -505,19 +653,34 @@ export async function start(cwd: string, taskId: string, mediaType: "image" | "v
     const modelRouteCipher = modelGateway.enabled()
       ? await modelGateway.capture(mediaType, parsed.providerId, parsed.modelId, parsed) : undefined;
     if (owner?.role === "user" && !modelRouteCipher) invalid("多租户模型路由尚未开启", 403);
-    let quote: { price: string; tips: string; capturedAt: number } | undefined;
+    let quote: { price: string; tips: string; capturedAt: number; amount?: string; currency?: string } | undefined;
     let quoteError: string | undefined;
+    let rawPrice: { price?: string; tips?: string; amount?: unknown; currency?: unknown } | null = null;
     try {
       const price = await getMediaPrice(cwd, mediaType, parsed, AbortSignal.timeout(8000));
-      if (price) quote = { ...price, capturedAt: Date.now() };
+      if (price) {
+        rawPrice = price as unknown as { price?: string; tips?: string; amount?: unknown; currency?: unknown };
+        quote = { ...price, capturedAt: Date.now() };
+      }
     } catch (error) {
       quoteError = error instanceof Error ? error.message : String(error);
     }
+    let projectBudget: MediaTaskProjectBudget | undefined;
+    if (projectBudgetAttachment) {
+      if (!rawPrice) invalid("无法确定本次生成费用，项目预算门禁已阻止派发" + (quoteError ? `：${quoteError}` : ""), 409, "PROJECT_BUDGET_QUOTE_UNAVAILABLE");
+      const money = await resolveMediaPriceQuote(cwd, rawPrice, owner);
+      projectBudget = createMediaTaskProjectBudget(taskId, projectBudgetAttachment, money, owner, parsed.providerId, parsed.modelId);
+      quote = {
+        ...(quote ?? { price: `${money.amount} ${money.currency}`, tips: "", capturedAt: Date.now() }),
+        amount: money.amount,
+        currency: money.currency,
+      };
+    }
     const now = Date.now();
     const task: MediaTask = { key, blobs: [], active: false, record: {
-      version: 1, taskId, cwd, mediaType, request: parsed, ...attachment,
+      version: 1, taskId, cwd, mediaType, request: parsed, ...normalizedAttachment,
       ownerUserId: owner?.role === "user" ? owner.id : undefined, modelRouteCipher,
-      ...(quote ? { quote } : {}), ...(quoteError ? { quoteError } : {}),
+      ...(quote ? { quote } : {}), ...(quoteError ? { quoteError } : {}), ...(projectBudget ? { projectBudget } : {}),
       state: "running", createdAt: now, updatedAt: now, checkpoint: { submissionState: "submitting" },
     } };
     try {
@@ -535,6 +698,7 @@ export async function start(cwd: string, taskId: string, mediaType: "image" | "v
         await persist(task);
         await releaseCharge(task);
       }
+      if (!task.active) await releaseTaskProjectBudget(task, { notSubmitted: true, reason: "媒体任务启动失败，未提交供应商" });
       throw cause;
     }
     return snapshot(task, owner);
@@ -565,6 +729,11 @@ export async function status(cwd: string, taskIds: string[], resume = false, own
           task.record.state = "interrupted";
           task.record.result ??= error("上次生成已中断，缺少可恢复的任务凭据，请先确认供应商任务状态", null, 409);
           await persist(task);
+          await releaseTaskProjectBudget(task, {
+            pendingReview: !!task.record.checkpoint.files?.length,
+            unknown: true,
+            reason: "任务中断且缺少恢复凭据，费用待核对",
+          });
         }
       }
       return snapshot(task, owner);
@@ -616,9 +785,11 @@ export async function retry(cwd: string, taskId: string, owner?: AuthIdentity | 
   }
   if (!source.record.request || !source.record.mediaType) invalid("原任务没有可重试的生成请求", 409);
   const nextTaskId = crypto.randomUUID();
+  const projectBudget = source.record.projectBudget ? mediaBudgetAttachmentFromTaskBudget(source.record.projectBudget) : undefined;
   await start(cwd, nextTaskId, source.record.mediaType, source.record.request, {
     nodeId: source.record.nodeId,
     canvasPath: source.record.canvasPath,
+    ...(projectBudget ? { projectBudget } : {}),
   }, owner);
   return { taskId: nextTaskId, sourceTaskId: taskId };
 }
@@ -642,6 +813,7 @@ export async function listWorkspaceTasks(cwd: string, limit = 500) {
         providerId: record.request?.providerId, modelId: record.request?.modelId,
         prompt: record.request?.prompt?.slice(0, 300), nodeId: record.nodeId, canvasPath: record.canvasPath,
         quote: record.quote, quoteError: record.quoteError, chargeStatus: record.chargeStatus,
+        chargeReceipt: record.chargeReceipt, projectBudget: record.projectBudget,
         createdAt: record.createdAt, updatedAt: record.updatedAt, result: record.result,
       });
     } catch { /* ACT: 单条损坏任务不阻断成本台账读取。 */ }

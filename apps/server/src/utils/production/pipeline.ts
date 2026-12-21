@@ -41,6 +41,14 @@ export type ProductionGenerationInput = {
   other?: Record<string, unknown>;
 };
 
+export type ProductionGenerationBudgetContext = {
+  operationType?: "productionMedia" | "episodeVideo";
+  batchId?: string;
+  batchItemId?: string;
+  episodeId?: string;
+  episodeVideoJobId?: string;
+  attemptId?: string;
+};
 export type PreparedProductionGeneration = {
   input: ProductionGenerationInput;
   prompt: string;
@@ -440,7 +448,7 @@ export async function extractPreviousTailFrame(root: string, document: Productio
   };
 }
 
-export async function startProductionGeneration(cwd: string, expectedRevision: number, input: ProductionGenerationInput, owner?: AuthIdentity | null) {
+export async function startProductionGeneration(cwd: string, expectedRevision: number, input: ProductionGenerationInput, owner?: AuthIdentity | null, budgetContext?: ProductionGenerationBudgetContext) {
   const document = await loadProduction(cwd);
   if (document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后生成", 409);
   const prepared = await prepareProductionGeneration(cwd, document, input);
@@ -469,6 +477,21 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
   if (input.targetType === "propReference" && !document.props.some(item => item.id === input.targetId)) invalid("道具不存在", 404);
   if (input.targetType === "storyboardSheet" && !document.storyboardSheets.some(item => item.id === input.targetId)) invalid("分镜总图不存在", 404);
   if (input.variantId && !targetVariant(document, input)) invalid("资产变体不存在", 404);
+  const episode = shot
+    ? document.episodes.find(item => item.scenes.some(scene => scene.shots.some(candidate => candidate.id === shot.id)))
+    : undefined;
+  const budgetAttachment = {
+    operationType: budgetContext?.operationType ?? "productionMedia" as const,
+    ...(budgetContext?.batchId ? { batchId: budgetContext.batchId } : {}),
+    ...(budgetContext?.batchItemId ? { batchItemId: budgetContext.batchItemId } : {}),
+    ...(budgetContext?.episodeId || episode?.id ? { episodeId: budgetContext?.episodeId ?? episode!.id } : {}),
+    ...(shot ? { shotId: shot.id } : {}),
+    ...(budgetContext?.episodeVideoJobId ? { episodeVideoJobId: budgetContext.episodeVideoJobId } : {}),
+    ...(shot ? { attemptId: budgetContext?.attemptId ?? itemId } : {}),
+    ...(!shot ? { generationJobId: itemId } : {}),
+    provider: input.providerId,
+    model: input.modelId,
+  };
   if (input.targetType === "shot") {
     const numbering = Math.max(0, ...shot!.takes.map(item => item.number)) + 1;
     if (input.mediaType === "video") request = { ...request, outputBaseName: productionVideoOutputBase(document, shot!, numbering) };
@@ -503,7 +526,7 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
     });
   }
   try {
-    const task = await startMediaTask(cwd, taskId, input.mediaType, request, { nodeId: itemId, canvasPath: ".solodrama/production.json" }, owner);
+    const task = await startMediaTask(cwd, taskId, input.mediaType, request, { nodeId: itemId, canvasPath: ".solodrama/production.json", projectBudget: budgetAttachment }, owner);
     return { itemId, taskId, task };
   } catch (error) {
     const latest = await loadProduction(cwd);

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname } from "node:path";
 import { mkdir } from "@solodrama/file";
 import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
+import type { MediaTaskBudgetQuote } from "@/utils/media/budget";
 import type { ProductionAsset, ProductionDocument, ProductionEpisodeVideoJob, ProductionShot, ShotTake } from "@solodrama/production";
 import conf from "@/utils/conf";
 import { runExclusiveLocalGpu } from "@/utils/gpuLease";
@@ -9,6 +10,7 @@ import { resolveTelaQualityProfile, sizeArgument, type TelaQuality } from "@/uti
 import { startTelaServeSession, type TelaServeRenderRequest, type TelaServeSession, type TelaServeWindowOptions } from "@/utils/tela/serve";
 import { resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 import { loadProduction, mutateProduction } from "../store";
+import { longVideoBudgetOperationId, quoteLongVideoSegment, releaseLongVideoSegment, reserveLongVideoSegment, settleLongVideoSegment } from "./budget";
 import { buildLongVideoPlan } from "./planner";
 import { concatLongVideoSegments, extractContinuityAnchor, probeLongVideoMedia } from "./stitch";
 import type { LongVideoGroup, LongVideoPlan, LongVideoQuality, LongVideoRetryInput, LongVideoSegment, LongVideoStartInput } from "./types";
@@ -175,6 +177,9 @@ export async function runLongVideoJob(cwd: string, jobId: string, owner?: AuthId
   if (activeJobs.has(jobId)) return;
   activeJobs.set(jobId, controller);
   let sessionSet: Awaited<ReturnType<typeof createRenderSessions>> | undefined;
+  let activeBudget: { operationId: string; quote: MediaTaskBudgetQuote } | undefined;
+  let renderStarted = false;
+  let renderCompleted = false;
   try {
     await runExclusiveLocalGpu(async () => {
       await updateJob(cwd, jobId, job => {
@@ -196,6 +201,7 @@ export async function runLongVideoJob(cwd: string, jobId: string, owner?: AuthId
         const state = job.segments.find(item => item.index === segment.index) ?? job.segments[segment.index];
         if (!state) invalid(`长视频分段 ${segment.index} 不存在`, 404);
         if (state.status === "completed" && state.assetId && document.assets.some(asset => asset.id === state.assetId)) continue;
+        const segmentStartedAt = state.startedAt ?? Date.now();
 
         const quality = (state.quality ?? job.quality ?? plan.quality) as LongVideoQuality;
         const shotTarget = locateEpisodeShot(document, segment.shotId) ?? invalid(`镜头${segment.number}不存在`, 404);
@@ -205,7 +211,7 @@ export async function runLongVideoJob(cwd: string, jobId: string, owner?: AuthId
           const state = current.segments[segment.index];
           if (!state) return;
           state.status = "running";
-          state.startedAt = Date.now();
+          state.startedAt = segmentStartedAt;
           state.completedAt = undefined;
           state.error = undefined;
           state.quality = quality;
@@ -256,7 +262,23 @@ export async function runLongVideoJob(cwd: string, jobId: string, owner?: AuthId
           ...(windows ? { windows } : {}),
           signal: controller.signal,
         };
+        const quote = await quoteLongVideoSegment(cwd, job, segment, owner, controller.signal);
+        const operationId = longVideoBudgetOperationId(job.id, segment.index, segmentStartedAt);
+        await reserveLongVideoSegment(cwd, job, segment, operationId, quote, owner);
+        activeBudget = { operationId, quote };
+        renderStarted = false;
+        renderCompleted = false;
+        controller.signal.throwIfAborted();
+        renderStarted = true;
         const render = await session.render(request);
+        renderCompleted = true;
+        if (activeBudget) {
+          const completedBudget = activeBudget;
+          activeBudget = undefined;
+          if (!await settleLongVideoSegment(cwd, completedBudget.operationId, completedBudget.quote, owner)) {
+            console.warn(`长视频分段预算结算未完成，保留预占待核对：${completedBudget.operationId}`);
+          }
+        }
         const relativePath = segmentOutputRelative(job, plan, segment);
         const output = await resolveWorkspacePath(cwd, relativePath, true);
         await mkdir(dirname(output.path), { recursive: true });
@@ -428,6 +450,11 @@ export async function runLongVideoJob(cwd: string, jobId: string, owner?: AuthId
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (activeBudget && !renderCompleted) {
+      await releaseLongVideoSegment(cwd, activeBudget.operationId, activeBudget.quote, !renderStarted,
+        controller.signal.aborted ? "任务已取消，长视频分段未完成" : "长视频分段渲染失败，费用待核对", owner);
+      activeBudget = undefined;
+    }
     if (controller.signal.aborted) {
       await updateJob(cwd, jobId, job => {
         if (job.status === "cancelled") return;
@@ -541,6 +568,7 @@ export async function retryLongVideoEpisode(cwd: string, expectedRevision: numbe
       if (!segment) continue;
       segment.status = "queued";
       segment.error = undefined;
+      delete segment.startedAt;
       segment.completedAt = undefined;
       segment.quality = quality;
     }

@@ -105,6 +105,15 @@ function parseChargeMoney(value: unknown): { currency: "CNY" | "USD"; amount: st
 async function readChargeView(cwd: string, taskId: string): Promise<ChargeView> {
   const records = await listWorkspaceTasks(cwd, 1000).catch(() => []);
   const record = records.find(item => item.taskId === taskId) as Record<string, unknown> | undefined;
+  const projectBudget = record?.projectBudget as { status?: unknown; settledAmount?: unknown; currency?: unknown } | undefined;
+  if (projectBudget) {
+    if (projectBudget.status === "settled" && typeof projectBudget.settledAmount === "string" && (projectBudget.currency === "CNY" || projectBudget.currency === "USD")) {
+      return { chargeStatus: "settled", costActual: { currency: projectBudget.currency, amount: projectBudget.settledAmount } };
+    }
+    if (projectBudget.status === "released") return { chargeStatus: "released" };
+    if (projectBudget.status === "pendingReview" || projectBudget.status === "unknown") return { chargeStatus: "pendingReview" };
+    if (projectBudget.status === "reserved") return { chargeStatus: "reserved" };
+  }
   const rawStatus = typeof record?.chargeStatus === "string" ? record.chargeStatus : undefined;
   const quote = record?.quote as { price?: unknown } | undefined;
   const money = parseChargeMoney(quote?.price);
@@ -407,6 +416,20 @@ async function runClaimedItem(scope: BatchScope, claim: BatchClaim, workerId: st
     await markClaimedFailure(scope, batch.batchId, item.itemId, workerId, item, "cancelled", "任务已取消");
     return;
   }
+  const production = await loadProduction(scope.cwd);
+  const targetShot = spec.snapshot.targetType === "shot" ? allShots(production).find(shot => shot.id === spec.snapshot.targetId) : undefined;
+  const targetEpisode = targetShot ? production.episodes.find(episode => episode.scenes.some(scene => scene.shots.some(shot => shot.id === targetShot.id))) : undefined;
+  const projectBudget = {
+    operationType: "mediaTask" as const,
+    batchId: batch.batchId,
+    batchItemId: item.itemId,
+    attemptId: attemptPlan.attempt.attemptId,
+    provider: spec.request.providerId,
+    model: spec.request.modelId,
+    ...(targetEpisode ? { episodeId: targetEpisode.id } : {}),
+    ...(targetShot ? { shotId: targetShot.id } : {}),
+    ...(item.dispatchKind === "generationJob" ? { generationJobId: item.itemId } : {}),
+  };
   const heartbeat = setInterval(() => {
     void (async () => {
       try {
@@ -418,14 +441,15 @@ async function runClaimedItem(scope: BatchScope, claim: BatchClaim, workerId: st
   heartbeat.unref();
   let taskSnapshot: MediaTaskSnapshot;
   try {
-    const started = await startMediaTask(scope.cwd, attemptPlan.executionTaskId, spec.mediaType, spec.request, { nodeId: item.itemId, canvasPath: ".solodrama/production.json" }, owner) as MediaTaskSnapshot;
+    const started = await startMediaTask(scope.cwd, attemptPlan.executionTaskId, spec.mediaType, spec.request, { nodeId: item.itemId, canvasPath: ".solodrama/production.json", projectBudget }, owner) as MediaTaskSnapshot;
     await updateBatchAttempt(scope, batch.batchId, item.itemId, workerId, attemptPlan.attempt.attemptId, { submissionState: batchSubmissionState(started.submissionState) ?? "submitted" }, "generating");
     taskSnapshot = await waitForTask(scope.cwd, attemptPlan.executionTaskId, owner);
   } catch (cause) {
     clearInterval(heartbeat);
-    const value = cause as { status?: number; notSubmitted?: boolean; message?: string } | null;
+    const value = cause as { status?: number; notSubmitted?: boolean; code?: string; message?: string } | null;
     const message = cause instanceof Error ? cause.message : String(cause);
-    const uncertain = value?.notSubmitted !== true && ![400, 401, 403, 404, 409].includes(value?.status ?? 0);
+    const budgetFailure = typeof value?.code === "string" && value.code.startsWith("PROJECT_BUDGET_");
+    const uncertain = !budgetFailure && value?.notSubmitted !== true && ![400, 401, 403, 404, 409].includes(value?.status ?? 0);
     await markClaimedFailure(scope, batch.batchId, item.itemId, workerId, item, uncertain ? "interrupted" : "failed", message, uncertain ? { submissionState: "unknown" } : { submissionState: undefined }, uncertain ? "unknownSubmission" : "none");
     return;
   } finally {

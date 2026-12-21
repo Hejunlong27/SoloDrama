@@ -239,7 +239,7 @@ async function runEpisodeJob(cwd: string, jobId: string, owner?: AuthIdentity | 
         workflowId: job.workflowId, instanceId: job.instanceId, resolution: job.resolution, prompt,
         firstFrameAssetId, referenceAssetIds, duration: shot.duration,
         ...(job.other ? { other: job.other } : {}),
-      }, owner);
+      }, owner, { operationType: "episodeVideo", episodeId: job.episodeId, episodeVideoJobId: job.id, ...(job.batchId ? { batchId: job.batchId } : {}), ...(job.batchItemId ? { batchItemId: job.batchItemId } : {}) });
       await updateJob(cwd, jobId, current => {
         current.segments[index]!.taskId = generation.taskId;
         current.segments[index]!.firstFrameAssetId = firstFrameAssetId;

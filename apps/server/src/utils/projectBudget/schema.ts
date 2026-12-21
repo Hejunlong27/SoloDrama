@@ -45,6 +45,7 @@ const linkageShape = {
   episodeId: z.uuid().optional(),
   shotId: z.uuid().optional(),
   generationJobId: z.uuid().optional(),
+  episodeVideoJobId: z.uuid().optional(),
   mediaTaskId: z.uuid().optional(),
   attemptId: z.uuid().optional(),
   walletRequestId: z.string().trim().min(1).max(128).optional(),

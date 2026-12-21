@@ -40,14 +40,14 @@ export type ProjectBudgetOperationResult = {
   reused: boolean;
 };
 
-type LinkKey = "batchId" | "batchItemId" | "episodeId" | "shotId" | "generationJobId" | "mediaTaskId" | "attemptId" | "walletRequestId" | "provider" | "model";
+type LinkKey = "batchId" | "batchItemId" | "episodeId" | "shotId" | "generationJobId" | "episodeVideoJobId" | "mediaTaskId" | "attemptId" | "walletRequestId" | "provider" | "model";
 type LinkOverride = Partial<Pick<ProjectBudgetLedgerEntry, LinkKey | "requestId">>;
 type FollowUpFields = Pick<ProjectBudgetLedgerEntry, "status"> & Partial<Pick<
   ProjectBudgetLedgerEntry,
   "estimatedAmount" | "reservedAmount" | "settledAmount" | "releasedAmount" | "relatedEntryId" | "reversalOf" | "error" | "note" | "settledAt"
 >>;
 
-const linkKeys: LinkKey[] = ["batchId", "batchItemId", "episodeId", "shotId", "generationJobId", "mediaTaskId", "attemptId", "walletRequestId", "provider", "model"];
+const linkKeys: LinkKey[] = ["batchId", "batchItemId", "episodeId", "shotId", "generationJobId", "episodeVideoJobId", "mediaTaskId", "attemptId", "walletRequestId", "provider", "model"];
 
 function invalid(message: string, status = 400, code?: string): never {
   throw Object.assign(new Error(message), { status, ...(code ? { code } : {}) });

@@ -22,6 +22,7 @@ export const projectBudgetOperationTypeSchema = z.enum([
   "textModel",
   "other",
 ]);
+export type ProjectBudgetOperationType = z.infer<typeof projectBudgetOperationTypeSchema>;
 
 export const projectBudgetLedgerStatusSchema = z.enum([
   "estimated",
@@ -64,6 +65,7 @@ export const projectBudgetLedgerEntrySchema = z.strictObject({
   episodeId: projectBudgetId.optional(),
   shotId: projectBudgetId.optional(),
   generationJobId: projectBudgetId.optional(),
+  episodeVideoJobId: projectBudgetId.optional(),
   mediaTaskId: projectBudgetId.optional(),
   attemptId: projectBudgetId.optional(),
   walletRequestId: z.string().trim().min(1).max(128).optional(),
