@@ -335,9 +335,13 @@ function productionEpisodeProjection(episode: ProductionEpisode | undefined) {
   return episode ? { script: normalizeCanvasText(episode.script) } : null;
 }
 
-export async function hashProductionEntity(cwd: string, document: ProductionDocument, entityType: ProductionCanvasBinding["entityType"], entityId: string) {
-  const root = await realpath(cwd);
-  const hashMedia = mediaHasher(root);
+async function hashProductionEntityWithHasher(
+  root: string,
+  document: ProductionDocument,
+  entityType: ProductionCanvasBinding["entityType"],
+  entityId: string,
+  hashMedia: (path: string | undefined) => Promise<string | undefined>,
+) {
   if (entityType === "asset") {
     return hashCanonical(await assetProjection(root, document.assets.find(asset => asset.id === entityId), hashMedia));
   }
@@ -364,7 +368,6 @@ export async function hashProductionEntity(cwd: string, document: ProductionDocu
         prompt: take.prompt,
         negativePrompt: take.negativePrompt,
         status: take.status,
-        outputAssetId: take.outputAssetId ?? "",
         output: await assetProjection(root, take.outputAssetId ? document.assets.find(asset => asset.id === take.outputAssetId) : undefined, hashMedia),
       } : null,
     });
@@ -374,7 +377,7 @@ export async function hashProductionEntity(cwd: string, document: ProductionDocu
   const prop = entityType === "prop" ? document.props.find(item => item.id === entityId) : undefined;
   const entity = character ?? location ?? prop;
   if (!entity) return hashCanonical(null);
-  const masterId = "masterImageAssetId" in entity ? entity.masterImageAssetId : undefined;
+  const masterId = entity.masterImageAssetId;
   const variants = entity.variants ?? [];
   return hashCanonical({
     name: entity.name,
@@ -402,6 +405,281 @@ export async function hashProductionEntity(cwd: string, document: ProductionDocu
       confirmed: variant.confirmed,
       asset: await assetProjection(root, variant.assetId ? document.assets.find(asset => asset.id === variant.assetId) : undefined, hashMedia),
     }))),
-    references: await referenceProjection(root, document, (entity.referenceImages ?? []).map(reference => reference.assetId), hashMedia),
+    references: await referenceProjection(root, document, entity.referenceImages.map(reference => reference.assetId), hashMedia),
   });
+}
+
+export async function hashProductionEntity(cwd: string, document: ProductionDocument, entityType: ProductionCanvasBinding["entityType"], entityId: string) {
+  const root = await realpath(cwd);
+  return hashProductionEntityWithHasher(root, document, entityType, entityId, mediaHasher(root));
+}
+
+export type CanvasBridgeTarget = {
+  entityType: ProductionCanvasBinding["entityType"];
+  entityId: string;
+  label: string;
+  revision: number;
+  confirmed: boolean;
+  hasOutputBinding: boolean;
+};
+
+export type CanvasBridgePreview = {
+  revision: number;
+  documentId: string;
+  canvasCount: number;
+  boundCount: number;
+  skippedFiles: number;
+  sources: ReturnType<typeof publicCanvasSource>[];
+  targets: CanvasBridgeTarget[];
+};
+
+function productionTargetLabel(document: ProductionDocument, entityType: ProductionCanvasBinding["entityType"], entityId: string) {
+  if (entityType === "episode") {
+    const episode = document.episodes.find(item => item.id === entityId);
+    return episode ? `第${episode.number}集 · ${episode.title || "未命名"}` : "";
+  }
+  if (entityType === "character") return document.characters.find(item => item.id === entityId)?.name ?? "";
+  if (entityType === "location") return document.locations.find(item => item.id === entityId)?.name ?? "";
+  if (entityType === "prop") return document.props.find(item => item.id === entityId)?.name ?? "";
+  if (entityType === "asset") {
+    const asset = document.assets.find(item => item.id === entityId);
+    return asset ? `${asset.name || basename(asset.path)} · ${asset.type}` : "";
+  }
+  for (const episode of document.episodes) for (const scene of episode.scenes) {
+    const shot = scene.shots.find(item => item.id === entityId);
+    if (shot) return `第${episode.number}集 · 镜${shot.number}${shot.title ? ` · ${shot.title}` : ""}`;
+  }
+  return "";
+}
+
+function productionTargetMeta(document: ProductionDocument, entityType: ProductionCanvasBinding["entityType"], entityId: string) {
+  if (entityType === "episode") {
+    const entity = document.episodes.find(item => item.id === entityId);
+    return entity ? { exists: true, revision: entity.revision, confirmed: entity.confirmed } : { exists: false, revision: 0, confirmed: false };
+  }
+  if (entityType === "character") {
+    const entity = document.characters.find(item => item.id === entityId);
+    return entity ? { exists: true, revision: entity.revision, confirmed: entity.confirmed } : { exists: false, revision: 0, confirmed: false };
+  }
+  if (entityType === "location") {
+    const entity = document.locations.find(item => item.id === entityId);
+    return entity ? { exists: true, revision: entity.revision, confirmed: entity.confirmed } : { exists: false, revision: 0, confirmed: false };
+  }
+  if (entityType === "prop") {
+    const entity = document.props.find(item => item.id === entityId);
+    return entity ? { exists: true, revision: entity.revision, confirmed: entity.confirmed } : { exists: false, revision: 0, confirmed: false };
+  }
+  if (entityType === "asset") {
+    const entity = document.assets.find(item => item.id === entityId);
+    return entity ? { exists: true, revision: entity.version, confirmed: entity.confirmed } : { exists: false, revision: 0, confirmed: false };
+  }
+  const shot = document.episodes.flatMap(episode => episode.scenes).flatMap(scene => scene.shots).find(item => item.id === entityId);
+  return shot ? { exists: true, revision: shot.revision, confirmed: shot.confirmed } : { exists: false, revision: 0, confirmed: false };
+}
+
+export function findProductionTarget(document: ProductionDocument, entityType: ProductionCanvasBinding["entityType"], entityId: string) {
+  const meta = productionTargetMeta(document, entityType, entityId);
+  return { ...meta, label: meta.exists ? productionTargetLabel(document, entityType, entityId) : "" };
+}
+
+export async function previewCanvasSync(cwd: string): Promise<CanvasBridgePreview> {
+  const inspection = await inspectCanvasSources(cwd);
+  const outputBindings = new Set(inspection.document.canvasBindings
+    .filter(binding => binding.relation === "output")
+    .map(binding => `${binding.entityType}:${binding.productionEntityId ?? binding.entityId}`));
+  const targets: CanvasBridgeTarget[] = [];
+  const push = (entityType: ProductionCanvasBinding["entityType"], entityId: string, revision: number, confirmed: boolean) => {
+    targets.push({
+      entityType,
+      entityId,
+      label: productionTargetLabel(inspection.document, entityType, entityId),
+      revision,
+      confirmed,
+      hasOutputBinding: outputBindings.has(`${entityType}:${entityId}`),
+    });
+  };
+  for (const episode of inspection.document.episodes) {
+    push("episode", episode.id, episode.revision, episode.confirmed);
+    for (const scene of episode.scenes) for (const shot of scene.shots) push("shot", shot.id, shot.revision, shot.confirmed);
+  }
+  for (const character of inspection.document.characters) push("character", character.id, character.revision, character.confirmed);
+  for (const location of inspection.document.locations) push("location", location.id, location.revision, location.confirmed);
+  for (const prop of inspection.document.props) push("prop", prop.id, prop.revision, prop.confirmed);
+  for (const asset of inspection.document.assets) push("asset", asset.id, asset.version, asset.confirmed);
+  return {
+    revision: inspection.document.revision,
+    documentId: inspection.document.id,
+    canvasCount: inspection.canvasCount,
+    boundCount: inspection.boundCount,
+    skippedFiles: inspection.skippedFiles,
+    sources: inspection.sources.map(publicCanvasSource),
+    targets,
+  };
+}
+
+export type CanvasDiffStatus = "added" | "unchanged" | "canvasChanged" | "productionChanged" | "conflict" | "sourceMissing" | "targetMissing";
+export type CanvasDiffAction = "none" | "import" | "publish" | "resolve" | "rebind";
+
+export type CanvasBridgeDiffItem = {
+  id: string;
+  status: CanvasDiffStatus;
+  suggestedAction: CanvasDiffAction;
+  legacyBaselineUnknown: boolean;
+  bindingId?: string;
+  relation?: ProductionCanvasBinding["relation"];
+  sourceId?: string;
+  canvasPath?: string;
+  nodeId?: string;
+  entityType?: ProductionCanvasBinding["entityType"];
+  entityId?: string;
+  source?: ReturnType<typeof publicCanvasSource>;
+  targetLabel?: string;
+  targetRevision?: number;
+  baselineCanvasHash?: string;
+  baselineProductionHash?: string;
+  canvasHash?: string;
+  productionHash?: string;
+  detail?: string;
+};
+
+export type CanvasBridgeDiff = {
+  revision: number;
+  documentId: string;
+  canvasCount: number;
+  boundCount: number;
+  skippedFiles: number;
+  items: CanvasBridgeDiffItem[];
+  counts: Record<CanvasDiffStatus, number>;
+  conflictCount: number;
+};
+
+export type CanvasDiffOptions = {
+  sourceId?: string;
+  entityType?: ProductionCanvasBinding["entityType"];
+  entityId?: string;
+};
+
+export async function diffCanvasSync(cwd: string, options: CanvasDiffOptions = {}): Promise<CanvasBridgeDiff> {
+  const inspection = await inspectCanvasSources(cwd);
+  const root = inspection.root;
+  const hashMedia = mediaHasher(root);
+  const sourceById = new Map(inspection.sources.map(source => [source.id, source]));
+  const productionHashCache = new Map<string, Promise<string>>();
+  const getProductionHash = (entityType: ProductionCanvasBinding["entityType"], entityId: string) => {
+    const key = `${entityType}:${entityId}`;
+    let pending = productionHashCache.get(key);
+    if (!pending) {
+      pending = hashProductionEntityWithHasher(root, inspection.document, entityType, entityId, hashMedia);
+      productionHashCache.set(key, pending);
+    }
+    return pending;
+  };
+  const items: CanvasBridgeDiffItem[] = [];
+  const seenSourceIds = new Set<string>();
+  for (const binding of inspection.document.canvasBindings) {
+    const source = sourceById.get(binding.sourceId);
+    if (source) seenSourceIds.add(source.id);
+    const entityId = binding.productionEntityId ?? binding.entityId;
+    const target = findProductionTarget(inspection.document, binding.entityType, entityId);
+    if (options.sourceId && binding.sourceId !== options.sourceId) continue;
+    if (options.entityType && binding.entityType !== options.entityType) continue;
+    if (options.entityId && entityId !== options.entityId) continue;
+    const baselineCanvasHash = binding.canvasHash ?? binding.sourceHash;
+    const baselineProductionHash = binding.productionHash;
+    const currentCanvasHash = source?.sourceHash;
+    const currentProductionHash = target.exists ? await getProductionHash(binding.entityType, entityId) : undefined;
+    const legacyBaselineUnknown = !binding.canvasHash || !binding.productionHash || !binding.productionEntityId;
+    const canvasChanged = !!currentCanvasHash && currentCanvasHash !== baselineCanvasHash;
+    const productionChanged = target.exists && (!baselineProductionHash || currentProductionHash !== baselineProductionHash);
+    let status: CanvasDiffStatus;
+    let suggestedAction: CanvasDiffAction;
+    let detail: string | undefined;
+    if (!target.exists && !source) {
+      status = "targetMissing";
+      suggestedAction = "rebind";
+      detail = "来源与 Production 目标均不存在，不执行自动删除或重建";
+    } else if (!target.exists) {
+      status = "targetMissing";
+      suggestedAction = "rebind";
+      detail = "Production 目标不存在；保留来源，需显式重新绑定或创建";
+    } else if (!source) {
+      status = "sourceMissing";
+      suggestedAction = "none";
+      detail = "Canvas 来源不存在；保留 Production 目标，不自动删除";
+    } else if (legacyBaselineUnknown) {
+      if (canvasChanged) {
+        status = "conflict";
+        suggestedAction = "resolve";
+        detail = "旧绑定缺少 Production 基线 Hash，且 Canvas 已变化，必须显式处理";
+      } else {
+        status = "productionChanged";
+        suggestedAction = "resolve";
+        detail = "旧绑定缺少 Production 基线 Hash，需先显式确认同步基线";
+      }
+    } else if (canvasChanged && productionChanged) {
+      status = "conflict";
+      suggestedAction = "resolve";
+      detail = "Canvas 与 Production 在末次同步后均发生变化";
+    } else if (canvasChanged) {
+      status = "canvasChanged";
+      suggestedAction = "import";
+    } else if (productionChanged) {
+      status = "productionChanged";
+      suggestedAction = "publish";
+    } else {
+      status = "unchanged";
+      suggestedAction = "none";
+    }
+    items.push({
+      id: `binding:${binding.id}`,
+      status,
+      suggestedAction,
+      legacyBaselineUnknown,
+      bindingId: binding.id,
+      relation: binding.relation,
+      sourceId: binding.sourceId,
+      canvasPath: binding.canvasPath,
+      nodeId: binding.nodeId,
+      entityType: binding.entityType,
+      entityId,
+      ...(source ? { source: publicCanvasSource(source) } : {}),
+      ...(target.exists ? { targetLabel: target.label, targetRevision: target.revision } : {}),
+      baselineCanvasHash,
+      ...(baselineProductionHash ? { baselineProductionHash } : {}),
+      ...(currentCanvasHash ? { canvasHash: currentCanvasHash } : {}),
+      ...(currentProductionHash ? { productionHash: currentProductionHash } : {}),
+      ...(detail ? { detail } : {}),
+    });
+  }
+  for (const source of inspection.sources) {
+    if (seenSourceIds.has(source.id)) continue;
+    if (options.sourceId && source.id !== options.sourceId) continue;
+    if (options.entityType || options.entityId) continue;
+    items.push({
+      id: `source:${source.id}`,
+      status: "added",
+      suggestedAction: "import",
+      legacyBaselineUnknown: false,
+      sourceId: source.id,
+      canvasPath: source.canvasPath,
+      nodeId: source.nodeId,
+      source: publicCanvasSource(source),
+      canvasHash: source.sourceHash,
+      detail: "发现尚未绑定 Production 的 Canvas 来源",
+    });
+  }
+  const order: Record<CanvasDiffStatus, number> = { conflict: 0, targetMissing: 1, canvasChanged: 2, productionChanged: 3, sourceMissing: 4, added: 5, unchanged: 6 };
+  items.sort((left, right) => order[left.status] - order[right.status] || left.id.localeCompare(right.id));
+  const counts: Record<CanvasDiffStatus, number> = { added: 0, unchanged: 0, canvasChanged: 0, productionChanged: 0, conflict: 0, sourceMissing: 0, targetMissing: 0 };
+  for (const item of items) counts[item.status] += 1;
+  return {
+    revision: inspection.document.revision,
+    documentId: inspection.document.id,
+    canvasCount: inspection.canvasCount,
+    boundCount: inspection.boundCount,
+    skippedFiles: inspection.skippedFiles,
+    items,
+    counts,
+    conflictCount: counts.conflict + counts.targetMissing,
+  };
 }

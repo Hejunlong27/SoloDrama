@@ -846,18 +846,14 @@ async function autoSyncProjectFiles() {
   if (projectSyncBusy || syncDocumentLoading.value || loading.value || saving.value || dirty.value || !document.value || !props.directory) return;
   projectSyncBusy = true;
   try {
-    const synced = await http<ProductionDocument>({
-      method: "POST", url: "/api/production/pack/sync",
-      data: { directory: props.directory, expectedRevision: document.value.revision }, timeout: 120000,
+    // ACT: 自动扫描只计算差异并刷新候选，不写入正式 Production；导入或发布必须由用户显式触发。
+    const diff = await http<{ counts: Record<string, number> }>({
+      method: "GET", url: "/api/production/canvas/diff", params: { directory: props.directory }, timeout: 120000,
     });
-    if (synced.revision === document.value.revision) return;
-    await reloadAfterMutation(synced);
-    const head = await readProductionHead().catch(() => undefined);
-    if (head) documentVersion.value = head.version;
-    await loadCanvasSources();
+    if (Object.entries(diff.counts).some(([status, count]) => status !== "unchanged" && count > 0)) await loadCanvasSources();
   } catch (cause) {
-    // ACT: 并发编辑或暂时冲突不自动覆盖，留给下次画布变更和手动同步处理。
-    if (!(cause instanceof Error) || !/已更新|409/.test(cause.message)) console.warn("自动同步画布项目文档失败", cause);
+    // ACT: 扫描期间发生窗口切换或 revision 竞争时保留现状，不自动重试写入。
+    if (!(cause instanceof Error) || !/已更新|409|取消/.test(cause.message)) console.warn("自动扫描画布差异失败", cause);
   } finally { projectSyncBusy = false; }
 }
 
