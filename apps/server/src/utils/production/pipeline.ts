@@ -41,6 +41,14 @@ export type ProductionGenerationInput = {
   other?: Record<string, unknown>;
 };
 
+export type PreparedProductionGeneration = {
+  input: ProductionGenerationInput;
+  prompt: string;
+  request: MediaGenerationRequest;
+  referenceAssetIds: string[];
+  videoCapability?: VideoModelCapability;
+};
+
 type TaskSnapshot = {
   taskId: string;
   state: string;
@@ -366,7 +374,36 @@ function generationRequest(document: ProductionDocument, input: ProductionGenera
   };
   return { request, referenceAssetIds: images.map(item => item.id) };
 }
-async function extractPreviousTailFrame(root: string, document: ProductionDocument, shotId: string) {
+
+export async function prepareProductionGeneration(cwd: string, document: ProductionDocument, input: ProductionGenerationInput): Promise<PreparedProductionGeneration> {
+  const videoCapability = input.mediaType === "video" ? await resolveProductionVideoCapability(input) : undefined;
+  if (videoCapability?.family === "happywan") {
+    if (input.continueFromPreviousShot) invalid("HappyWan 使用多镜合生提示词完成组内衔接，不使用 H3 尾帧续接模式", 400);
+    if (input.duration !== undefined && (input.duration < 2 || input.duration > videoCapability.maxDurationSeconds)) {
+      invalid(`HappyWan 单个视频任务时长必须在 2–${videoCapability.maxDurationSeconds} 秒之间`, 400);
+    }
+  }
+  const root = await realpath(cwd);
+  const project = await readProductionProjectContext(root, document);
+  const voiceDesignCharacter = input.targetType === "voiceDesign"
+    ? document.characters.find(item => item.id === input.targetId) : undefined;
+  const voiceDesignInstructions = input.targetType === "voiceDesign"
+    ? [voiceDesignCharacter?.voice.designPrompt, voiceDesignCharacter?.visualDescription, voiceDesignCharacter?.personality, input.instructions, input.emotion].filter(Boolean).join("\n")
+    : "";
+  const effectiveInput = input.targetType === "voiceDesign"
+    ? {
+        ...input,
+        ...(!input.prompt?.trim() && voiceDesignCharacter?.voice.previewText?.trim() ? { prompt: voiceDesignCharacter.voice.previewText.trim() } : {}),
+        ...(voiceDesignInstructions ? { instructions: voiceDesignInstructions } : {}),
+      }
+    : input;
+  const basePrompt = promptFor(document, effectiveInput, videoCapability);
+  const prompt = input.mediaType === "audio" ? basePrompt : applyProjectStyle(basePrompt, project.stylePrompt);
+  const { request, referenceAssetIds } = generationRequest(document, effectiveInput, prompt, videoCapability);
+  return { input: effectiveInput, prompt, request, referenceAssetIds, videoCapability };
+}
+
+export async function extractPreviousTailFrame(root: string, document: ProductionDocument, shotId: string) {
   const shots = allShots(document);
   const index = shots.findIndex(shot => shot.id === shotId);
   if (index <= 0) invalid("当前镜头没有可续接的上一个镜头", 409);
@@ -406,32 +443,12 @@ async function extractPreviousTailFrame(root: string, document: ProductionDocume
 export async function startProductionGeneration(cwd: string, expectedRevision: number, input: ProductionGenerationInput, owner?: AuthIdentity | null) {
   const document = await loadProduction(cwd);
   if (document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后生成", 409);
-  const videoCapability = input.mediaType === "video" ? await resolveProductionVideoCapability(input) : undefined;
-  if (videoCapability?.family === "happywan") {
-    if (input.continueFromPreviousShot) invalid("HappyWan 使用多镜合生提示词完成组内衔接，不使用 H3 尾帧续接模式", 400);
-    if (input.duration !== undefined && (input.duration < 2 || input.duration > videoCapability.maxDurationSeconds)) {
-      invalid(`HappyWan 单个视频任务时长必须在 2–${videoCapability.maxDurationSeconds} 秒之间`, 400);
-    }
-  }
+  const prepared = await prepareProductionGeneration(cwd, document, input);
+  const { prompt, videoCapability } = prepared;
+  let { request, referenceAssetIds } = prepared;
   const root = await realpath(cwd);
   const continuation = input.targetType === "shot" && input.mediaType === "video" && input.continueFromPreviousShot
     ? await extractPreviousTailFrame(root, document, input.targetId) : undefined;
-  const project = await readProductionProjectContext(root, document);
-  const voiceDesignCharacter = input.targetType === "voiceDesign"
-    ? document.characters.find(item => item.id === input.targetId) : undefined;
-  const voiceDesignInstructions = input.targetType === "voiceDesign"
-    ? [voiceDesignCharacter?.voice.designPrompt, voiceDesignCharacter?.visualDescription, voiceDesignCharacter?.personality, input.instructions, input.emotion].filter(Boolean).join("\n")
-    : "";
-  const effectiveInput = input.targetType === "voiceDesign"
-    ? {
-        ...input,
-        ...(!input.prompt?.trim() && voiceDesignCharacter?.voice.previewText?.trim() ? { prompt: voiceDesignCharacter.voice.previewText.trim() } : {}),
-        ...(voiceDesignInstructions ? { instructions: voiceDesignInstructions } : {}),
-      }
-    : input;
-  const basePrompt = promptFor(document, effectiveInput, videoCapability);
-  const prompt = input.mediaType === "audio" ? basePrompt : applyProjectStyle(basePrompt, project.stylePrompt);
-  let { request, referenceAssetIds } = generationRequest(document, effectiveInput, prompt, videoCapability);
   if (continuation) {
     const image = { path: continuation.asset.path, mimeType: continuation.asset.mimeType };
     request = { ...request, images: [...(request.images ?? []), image], firstFrame: image };

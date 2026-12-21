@@ -88,6 +88,64 @@ export const batchMoneySchema = z.strictObject({
   currency: batchCurrencySchema,
   amount: decimalAmount,
 });
+export type BatchMoney = z.infer<typeof batchMoneySchema>;
+
+export const mediaBatchGenerationTypeSchema = z.enum(["shotVideo", "assetReference"]);
+export const mediaBatchTargetTypeSchema = z.enum(["shot", "character", "location", "prop"]);
+export type MediaBatchGenerationType = z.infer<typeof mediaBatchGenerationTypeSchema>;
+export type MediaBatchTargetType = z.infer<typeof mediaBatchTargetTypeSchema>;
+
+export const mediaBatchPlanItemSchema = z.object({
+  clientItemId: z.string().trim().min(1).max(128).optional(),
+  targetType: mediaBatchTargetTypeSchema,
+  targetId: id,
+  variantId: id.optional(),
+  targetRevision: z.number().int().nonnegative().optional(),
+  generationType: mediaBatchGenerationTypeSchema,
+  mediaType: z.enum(["image", "video"]),
+  action: z.enum(["create", "conflict", "invalid"]),
+  changes: z.array(z.string().trim().min(1).max(128)).max(20).default([]),
+  conflict: batchWriteConflictSchema.optional(),
+  error: z.string().max(4000).optional(),
+  inputSnapshotHash: sha256.optional(),
+  dependsOnIndexes: z.array(z.number().int().nonnegative()).max(maxBatchItems).default([]),
+  costEstimate: batchMoneySchema.optional(),
+}).superRefine((item, context) => {
+  if (new Set(item.dependsOnIndexes).size !== item.dependsOnIndexes.length) context.addIssue({ code: "custom", message: "依赖索引不能重复", path: ["dependsOnIndexes"] });
+});
+
+export const mediaBatchPlanSchema = z.object({
+  operationType: z.literal("mediaGeneration"),
+  generationType: mediaBatchGenerationTypeSchema,
+  concurrency: z.number().int().min(1).max(maxBatchConcurrency),
+  planHash: sha256,
+  sourceRevision: z.number().int().nonnegative(),
+  summary: batchWritePlanSummarySchema,
+  items: z.array(mediaBatchPlanItemSchema).min(1).max(maxBatchItems),
+}).superRefine((plan, context) => {
+  const counts = { total: plan.items.length, create: 0, update: 0, unchanged: 0, conflict: 0, invalid: 0 };
+  for (const [index, item] of plan.items.entries()) {
+    if (item.action === "create") counts.create += 1;
+    else if (item.action === "conflict") counts.conflict += 1;
+    else counts.invalid += 1;
+    if (item.dependsOnIndexes.some(dependency => dependency >= plan.items.length || dependency === index)) context.addIssue({ code: "custom", message: "依赖索引无效", path: ["items"] });
+  }
+  if (Object.entries(counts).some(([key, value]) => plan.summary[key as keyof typeof counts] !== value)) context.addIssue({ code: "custom", message: "媒体批次汇总与子项不一致", path: ["summary"] });
+  const visiting = new Set<number>();
+  const visited = new Set<number>();
+  const visit = (index: number) => {
+    if (visited.has(index)) return;
+    if (visiting.has(index)) { context.addIssue({ code: "custom", message: "媒体批次依赖存在循环", path: ["items"] }); return; }
+    visiting.add(index);
+    for (const dependency of plan.items[index]!.dependsOnIndexes) if (dependency < plan.items.length && dependency !== index) visit(dependency);
+    visiting.delete(index);
+    visited.add(index);
+  };
+  for (const index of plan.items.keys()) visit(index);
+});
+
+export type MediaBatchPlanItem = z.infer<typeof mediaBatchPlanItemSchema>;
+export type MediaBatchPlan = z.infer<typeof mediaBatchPlanSchema>;
 
 export const batchCostStatusSchema = z.enum(["none", "estimated", "reserved", "settled", "released", "pendingReview", "unknown"]);
 export const batchRecoveryStateSchema = z.enum(["none", "requeue", "resumeTask", "unknownSubmission"]);

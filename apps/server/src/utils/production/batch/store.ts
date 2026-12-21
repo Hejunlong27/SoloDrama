@@ -81,6 +81,13 @@ export type BatchClaim = {
   lease?: { owner: string; expiresAt: number };
 };
 
+export type BatchGenerationLink = {
+  itemId: string;
+  takeId?: string;
+  generationJobId?: string;
+  mediaTaskId?: string;
+};
+
 export type BatchRecoveryReport = {
   scanned: number;
   skippedFiles: string[];
@@ -493,6 +500,38 @@ export async function completeBatchWrite(scope: BatchScope, batchId: string, exp
   }, now);
 }
 
+export async function activateBatchGeneration(scope: BatchScope, batchId: string, expectedRevision: number, links: BatchGenerationLink[], now = Date.now()) {
+  return mutateLockedRecord(scope, batchId, expectedRevision, (record, at) => {
+    if (record.operationType !== "mediaGeneration") invalid("仅媒体生成批次可以激活执行", 409, "BATCH_MEDIA_REQUIRED");
+    if (record.cancelRequested) invalid("已请求取消的批次不能激活执行", 409, "BATCH_CANCEL_REQUESTED");
+    if (links.length !== record.items.length) invalid("媒体批次生成关联不完整", 409, "BATCH_GENERATION_LINKS_INCOMPLETE");
+    const byItem = new Map<string, BatchGenerationLink>();
+    for (const link of links) {
+      if (byItem.has(link.itemId)) invalid("媒体批次生成关联存在重复子项", 409, "BATCH_GENERATION_LINKS_INVALID");
+      byItem.set(link.itemId, link);
+    }
+    for (const item of record.items) {
+      const link = byItem.get(item.itemId) ?? invalid("媒体批次生成关联缺少子项", 409, "BATCH_GENERATION_LINKS_INCOMPLETE");
+      if (item.executionStatus !== "queued") invalid("媒体批次只能在子项排队时激活", 409, "BATCH_GENERATION_STATE_INVALID");
+      if (item.dispatchKind === "shotTake") {
+        if (!link.takeId) invalid("镜头视频子项缺少 Take 关联", 409, "BATCH_GENERATION_LINKS_INVALID");
+        item.takeId = link.takeId;
+      } else if (item.dispatchKind === "generationJob") {
+        if (!link.generationJobId) invalid("素材参考图子项缺少 GenerationJob 关联", 409, "BATCH_GENERATION_LINKS_INVALID");
+        item.generationJobId = link.generationJobId;
+      } else {
+        invalid("媒体批次子项派发类型无效", 409, "BATCH_GENERATION_LINKS_INVALID");
+      }
+      if (!link.mediaTaskId) invalid("媒体批次子项缺少媒体任务关联", 409, "BATCH_GENERATION_LINKS_INVALID");
+      item.mediaTaskId = link.mediaTaskId;
+      item.updatedAt = at;
+    }
+    record.scheduleStatus = "running";
+    record.startedAt ??= at;
+    return record;
+  }, now);
+}
+
 export async function failBatchWrite(scope: BatchScope, batchId: string, expectedRevision: number, errorCode: string, now = Date.now()) {
   const normalizedError = z.string().trim().min(1).max(128).parse(errorCode);
   return mutateLockedRecord(scope, batchId, expectedRevision, (record, at) => {
@@ -501,6 +540,24 @@ export async function failBatchWrite(scope: BatchScope, batchId: string, expecte
     for (const item of record.items) {
       if (item.executionStatus === "completed" || item.executionStatus === "failed") continue;
       if (item.executionStatus !== "queued") invalid("写入批次存在执行中的子项，不能直接标记失败", 409, "BATCH_WRITE_STATE_INVALID");
+      item.executionStatus = "failed";
+      item.recoveryState = "none";
+      item.error = normalizedError;
+      item.completedAt = at;
+      item.updatedAt = at;
+      delete item.leaseOwner;
+      delete item.leaseExpiresAt;
+    }
+    return record;
+  }, now);
+}
+
+export async function failBatchSetup(scope: BatchScope, batchId: string, expectedRevision: number, errorCode: string, now = Date.now()) {
+  const normalizedError = z.string().trim().min(1).max(128).parse(errorCode);
+  return mutateLockedRecord(scope, batchId, expectedRevision, (record, at) => {
+    if (record.status === "completed") invalid("已完成的批次不能标记失败", 409, "BATCH_COMPLETED");
+    for (const item of record.items) {
+      if (item.executionStatus !== "queued") continue;
       item.executionStatus = "failed";
       item.recoveryState = "none";
       item.error = normalizedError;
@@ -745,6 +802,8 @@ export interface BatchStore {
   updateItem(scope: BatchScope, batchId: string, itemId: string, expectedRevision: number, patch: BatchItemPatch, options?: BatchPatchOptions, now?: number): Promise<BatchRecord>;
   completeWrite(scope: BatchScope, batchId: string, expectedRevision: number, now?: number): Promise<BatchRecord>;
   failWrite(scope: BatchScope, batchId: string, expectedRevision: number, errorCode: string, now?: number): Promise<BatchRecord>;
+  failSetup(scope: BatchScope, batchId: string, expectedRevision: number, errorCode: string, now?: number): Promise<BatchRecord>;
+  activateGeneration(scope: BatchScope, batchId: string, expectedRevision: number, links: BatchGenerationLink[], now?: number): Promise<BatchRecord>;
   setSchedule(scope: BatchScope, batchId: string, expectedRevision: number, scheduleStatus: BatchRecord["scheduleStatus"], now?: number): Promise<BatchRecord>;
   requestCancel(scope: BatchScope, batchId: string, expectedRevision: number, now?: number): Promise<BatchRecord>;
   claimNext(scope: BatchScope, batchId: string, workerId: string, leaseDurationMs: number, now?: number): Promise<BatchClaim>;
@@ -771,6 +830,8 @@ export const batchStore: BatchStore = {
   updateItem: updateBatchItem,
   completeWrite: completeBatchWrite,
   failWrite: failBatchWrite,
+  failSetup: failBatchSetup,
+  activateGeneration: activateBatchGeneration,
   setSchedule: setBatchScheduleStatus,
   requestCancel: requestBatchCancel,
   claimNext: claimBatchItem,
