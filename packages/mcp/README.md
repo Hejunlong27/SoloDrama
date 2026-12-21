@@ -43,6 +43,14 @@ Authorization: Bearer <设置中的访问凭证>
 
 MCP 凭证只保护 MCP 入口。现有 Web 页面及其接口本身就是管理端，不属于全站认证方案；Linux 远程部署应由反向代理身份认证或私有网络等部署侧措施保护整个站点。
 
+## 外部 Agent 与云端镜像
+
+Settings → MCP 中的 **SoloDrama Skill** 可以查看、复制或导出当前外部调用 Skill。推荐流程：
+
+1. 在目标 SoloDrama 的 **设置 → MCP** 复制 HTTP 或 stdio 配置，先添加到 WorkBuddy、Codex 或其他 MCP 客户端。
+2. 再复制或导出 `SKILL.md`，发送给同一个外部 Agent。该 Skill 会指导 Agent 使用 `getAppState`、服务端工作区工具、`productionPipeline` 工具和按需的 `runAgent` 完成创作。
+3. 云端镜像通过公网 HTTPS 的 `<镜像地址>/mcp` 提供 MCP；访问凭证只放在 `Authorization: Bearer <token>` 请求头中。镜像没有打开的 SoloDrama 页面时，Agent 应使用 `target.directory` 指定 `data/workspaces` 下的项目目录；画布、节点和当前文档工具仍需要打开的页面。
+4. 当前按单用户本地项目运行：本机页面和经过配对验证的远程控制/MCP 客户端代表同一个项目所有者，不要求项目级 RBAC。正式交付仍必须通过 QC、Review Package 和 Delivery 控制，`renderProduction` 成功不等同于正式交付。
 ## stdio
 
 优先点击目标实例设置中的 **复制 stdio 配置**，其中已填写当前宿主的运行时、入口产物和运行信息文件的绝对路径。以下仅为配置结构示意：
