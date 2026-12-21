@@ -47,7 +47,7 @@
               <el-dropdown-item command="overview" :icon="IconLayoutDashboard" divided>项目总览</el-dropdown-item>
               <el-dropdown-item v-if="studioKind === 'shortDrama'" command="canvas" :icon="IconVector">画布来源</el-dropdown-item>
               <el-dropdown-item v-if="studioKind === 'shortDrama'" command="cost" :icon="IconReceipt">成本台账</el-dropdown-item>
-              <el-dropdown-item v-if="studioKind === 'shortDrama'" command="review" :icon="IconCheck">提审包</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind === 'shortDrama'" command="review" :icon="IconCheck">提审与交付</el-dropdown-item>
               <el-dropdown-item command="refresh" :icon="IconRefresh" divided>刷新</el-dropdown-item>
               <el-dropdown-item command="openFolder" :icon="IconFolderOpen">打开项目文件夹</el-dropdown-item>
             </el-dropdown-menu>
@@ -137,13 +137,15 @@
 
       <main class="studioWorkspace">
         <div class="stagePane" :class="{ scriptPane: activeTab === 'script', assetsPane: activeTab === 'assets', storyboardPane: activeTab === 'storyboard' }">
-          <productionOverview
-            v-if="activeTab === 'overview'"
-            :document="document"
-            :canvasTotal="canvasSourceCount"
-            :canvasBound="canvasBoundCount"
-            :canvasPending="canvasPendingCount"
-            @navigate="activeTab = $event" />
+          <div v-if="activeTab === 'overview'" class="overviewStack">
+            <governanceSummary :directory="directory" :document="document" @openReview="activeTab = 'review'" />
+            <productionOverview
+              :document="document"
+              :canvasTotal="canvasSourceCount"
+              :canvasBound="canvasBoundCount"
+              :canvasPending="canvasPendingCount"
+              @navigate="activeTab = $event" />
+          </div>
 
           <template v-else-if="activeTab === 'script'">
             <scriptReader
@@ -264,7 +266,10 @@
             @exportDraft="exportTimelineDraft" />
 
           <costLedger v-else-if="activeTab === 'cost'" :directory="directory" />
-          <reviewPackagePanel v-else-if="activeTab === 'review'" :directory="directory" :documentName="document.name" />
+          <div v-else-if="activeTab === 'review'" class="reviewDeliveryStack">
+            <reviewPackagePanel :directory="directory" :documentName="document.name" />
+            <deliveryPanel :directory="directory" :document="document" :flushSave="() => save(true)" @changed="reloadAfterDelivery" />
+          </div>
           <canvasSources
             v-else-if="activeTab === 'canvas'"
             :document="document"
@@ -347,6 +352,8 @@ import batchExecutionDialog from "./batchExecutionDialog.vue";
 import generationModelDialog from "./generationModelDialog.vue";
 import costLedger from "./costLedger.vue";
 import reviewPackagePanel from "./reviewPackagePanel.vue";
+import deliveryPanel from "./deliveryPanel.vue";
+import governanceSummary from "./governanceSummary.vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import type { CanvasImportRequest, CanvasPublishResult, CanvasSource, CanvasSourcePreview } from "./canvasSourceTypes";
 
@@ -355,7 +362,7 @@ type ShortDramaStage = { value: string; tab: string; label: string; step: string
 type LanguageModel = { providerId: string; providerLabel: string; modelId: string; label: string };
 type MediaModel = { providerId: string; providerLabel: string; modelId: string; label: string; type: "image" | "video" | "audio"; category?: string; durationResolutionMap?: { duration: number[]; resolution: string[] }[] };
 type GenerationResult = { itemId: string; taskId: string };
-type ExportResult = { outputPath: string; bytes: number; assetId: string; mode?: "draft" | "formal" };
+type ExportResult = { outputPath: string; bytes: number; assetId?: string | null; mode?: "draft" | "formal"; deliveryId?: string; deliveryEffectiveStatus?: string };
 type JianyingResult = { draftPath: string; metaPath: string; readmePath: string; durationSeconds: number; clips: number; subtitles: number; hasNarration: boolean; hasBgm: boolean };
 type DreaminaStatus = {
   available: boolean;
@@ -509,7 +516,7 @@ const missingStoryboardCount = computed(() => allShots.value.filter(item => !ite
 const shortDramaTools = [
   { value: "canvas", label: "画布来源" },
   { value: "cost", label: "成本台账" },
-  { value: "review", label: "提审包" },
+  { value: "review", label: "提审与交付" },
 ];
 const projectStyleLabel = computed(() => {
   const key = projectSettings.value?.styleKey?.trim();
@@ -1678,10 +1685,14 @@ async function exportTimelineFile(mode: "draft" | "formal") {
       timeout: 30 * 60 * 1000,
     });
     await load();
-    ElMessage.success(mode === "formal" ? "正式成片导出完成" : "粗剪已导出（草稿）");
+    ElMessage.success(mode === "formal" ? "交付成片已生成，请在提审与交付中完成审批和正式交付" : "粗剪已导出（草稿）");
   } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : mode === "formal" ? "正式成片导出失败" : "粗剪导出失败"); }
   finally { exporting.value = false; }
 }
+async function reloadAfterDelivery() {
+  await load();
+}
+
 async function loadDreaminaStatus() {
   dreaminaStatusLoading.value = true;
   try {
@@ -1769,6 +1780,7 @@ defineExpose({ flushSave: () => save(true), reload: load, syncExternal });
   .studioMode { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; padding: 7px 11px; border: 1px solid var(--studioBorder); border-radius: 999px; background: color-mix(in srgb, var(--el-color-primary) 7%, var(--studioSurfaceSoft)); }
   .studioMode span { color: var(--el-color-primary); font-size: 9px; font-weight: 800; letter-spacing: .14em; }
   .studioMode strong { font-size: 12px; font-weight: 650; }
+  .overviewStack, .reviewDeliveryStack { display: grid; gap: 14px; align-content: start; }
   .studioShell { display: grid; flex: 1 1 auto; grid-template-columns: 224px minmax(0, 1fr); min-height: 0; gap: 14px; }
   .studioRail { display: flex; min-height: 0; flex-direction: column; gap: 16px; overflow: auto; padding: 16px 12px 12px; border: 1px solid var(--studioBorder); border-radius: 16px; background: linear-gradient(180deg, color-mix(in srgb, var(--el-color-primary) 4%, var(--studioSurface)), var(--studioSurface)); box-shadow: 0 10px 30px #0000000d; }
   .studioRailHeader { display: grid; gap: 4px; padding: 2px 7px 13px; border-bottom: 1px solid var(--studioBorder); }

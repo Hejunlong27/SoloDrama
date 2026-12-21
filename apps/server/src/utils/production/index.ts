@@ -12,7 +12,7 @@ export { cancelLongVideoEpisode, retryLongVideoEpisode, startLongVideoEpisode } 
 export { importPackProduction, syncPackProduction } from "./packImport";
 export { syncProjectFiles } from "./projectSync";
 export { exportCreationRecord } from "./creationRecord";
-export { getReviewPackageInfo, prepareReviewPackage, saveReviewPackageInfo, verifyReviewMaterial } from "./reviewPackage";
+export { getReviewPackageInfo, listReviewVerificationEvents, prepareReviewPackage, saveReviewPackageInfo, verifyReviewMaterial } from "./reviewPackage";
 export { getApprovalList, recordApprovalEvent } from "./governance/approval";
 export { getProjectQcRun, productionQcRuleSetVersion, runProjectQc } from "./qc/engine";
 export { governancePath } from "./governance/store";

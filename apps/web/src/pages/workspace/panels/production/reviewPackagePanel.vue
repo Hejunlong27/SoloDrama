@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">SHORT DRAMA REVIEW PACKAGE</p>
         <h2>短剧提审包</h2>
-        <p>查看已准备的剧壳、权利声明、AI 创作记录和原始资料；权利声明与剧名确认书可直接编辑并重新生成 Word 文件。</p>
+        <p>查看已准备的剧壳、权利声明、AI 创作记录和原始资料；材料核验会写入治理事件，但不替代正式审批。</p>
       </div>
       <div class="packagePath">
         <el-switch v-model="preparationEnabled" activeText="已启动" inactiveText="未启动" :loading="preparing" @change="togglePreparation" />
@@ -127,6 +127,8 @@ type ReviewPackageManifest = {
   modules?: ReviewModule[];
 };
 type ReviewPackageResponse = { packageDirectory: string; manifest: ReviewPackageManifest | null; editable?: Record<string, unknown> | null };
+type ReviewVerificationEvent = { id: string; material: "rights" | "titleConfirmation"; status: string; fileHash: string; actorId: string; actorRole: string; createdAt: number; comment?: string };
+type ReviewVerificationResponse = { governanceRevision: number; packageDirectory: string; events: ReviewVerificationEvent[] };
 const props = defineProps<{ directory: string; documentName: string }>();
 const files = useWorkspaceFiles(() => props.directory);
 const packageDirectory = ref("09-发行/短剧提审包");
@@ -137,6 +139,7 @@ const verifyingMaterial = ref<ReviewMaterialKey | "">("");
 const preparationEnabled = ref(false);
 const error = ref("");
 const manifest = ref<ReviewPackageManifest | null>(null);
+const verifications = ref<ReviewVerificationEvent[]>([]);
 const coverUrl = ref("");
 const rightsMarkdown = ref("");
 const titleMarkdown = ref("");
@@ -150,6 +153,18 @@ const packageModules = computed<ReviewModule[]>(() => manifest.value?.modules?.l
 ]);
 const requirementsReadyLabel = computed(() => !manifest.value ? "未加载" : manifest.value.requirements?.ready ? "通过" : "未通过");
 const requirementMissing = computed(() => manifest.value?.requirements?.missing ?? []);
+function verificationStatusLabel(status: string) {
+  return ({ verified: "已核验", rejected: "已退回", stale: "已失效" } as Record<string, string>)[status] ?? status;
+}
+async function loadVerifications() {
+  if (!props.directory) return;
+  try {
+    const result = await http<ReviewVerificationResponse>({ method: "GET", url: "/api/production/reviewPackage/verification/list", params: { directory: props.directory, packageDirectory: packageDirectory.value }, timeout: 30000 });
+    verifications.value = result.events ?? [];
+  } catch {
+    verifications.value = [];
+  }
+}
 function moduleDescription(id: string) {
   return ({ cover: "剧名确认书、剧壳封面与基础信息", rights: "未签章模板不计为正式材料；用户提供文件需核验通过", aiCreation: "真实工作台创作截图，至少 4 张，不生成伪造截图", rawMaterials: "从 Production 索引剧本、角色、场景、道具和成片素材", platform: "按平台要求检查缺项并生成可提交材料" } as Record<string, string>)[id] ?? "提审资料模块";
 }
@@ -240,6 +255,7 @@ async function load() {
     rightsMarkdown.value = await readOptionalText(result.manifest.rights?.editablePath) || defaultRightsMarkdown();
     titleMarkdown.value = await readOptionalText(result.manifest.titleConfirmation?.editablePath) || defaultTitleMarkdown();
     await setCover(result.manifest.cover?.path);
+    await loadVerifications();
   } catch (cause) {
     manifest.value = null;
     error.value = cause instanceof Error ? cause.message : "读取提审包失败";
@@ -263,9 +279,10 @@ async function verifyMaterial(material: ReviewMaterialKey) {
   verifyingMaterial.value = material;
   try {
     const result = await http<ReviewPackageResponse>({ method: "POST", url: "/api/production/reviewPackage/verify", data: {
-      directory: props.directory, packageDirectory: packageDirectory.value, material,
+      directory: props.directory, packageDirectory: packageDirectory.value, material, operationId: crypto.randomUUID(),
     }, timeout: 30000 });
     manifest.value = result.manifest;
+    await loadVerifications();
     ElMessage.success(material === "rights" ? "权利声明已核验并记录文件哈希" : "剧名确认书已核验并记录文件哈希");
   } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "材料核验失败"); }
   finally { verifyingMaterial.value = ""; }
@@ -278,4 +295,9 @@ onScopeDispose(() => { if (coverUrl.value) URL.revokeObjectURL(coverUrl.value); 
 .materialState > span { color: var(--el-text-color-secondary); font-size: 11px; }
 .materialVerification { overflow-wrap: anywhere; }
 .requirementBlockers { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px; color: var(--el-text-color-secondary); font-size: 11px; }
-.requirementBlockers code { padding: 3px 6px; border-radius: 5px; color: var(--el-color-warning-dark-2); background: var(--el-color-warning-light-9); }</style>
+.requirementBlockers code { padding: 3px 6px; border-radius: 5px; color: var(--el-color-warning-dark-2); background: var(--el-color-warning-light-9); }.verificationList { display: grid; gap: 6px; }
+.verificationRow { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 8px; border-radius: 8px; background: var(--el-fill-color-lighter); }
+.verificationRow span { min-width: 0; }
+.verificationRow strong { display: block; font-size: 11px; overflow-wrap: anywhere; }
+.verificationRow small, .verificationRow em { display: block; margin-top: 2px; color: var(--el-text-color-secondary); font-size: 10px; font-style: normal; line-height: 1.5; overflow-wrap: anywhere; }
+</style>

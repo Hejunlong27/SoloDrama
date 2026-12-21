@@ -44,7 +44,16 @@
             </div>
           </article>
         </div>
-        <div class="taskList" v-loading="loading && !tasks.length">
+        <div v-if="visibleDeliveries.length" class="deliveryListPanel">
+          <header class="deliveryPanelHeader"><strong>QC 与交付状态</strong><span>只读摘要；正式审批和交付请在“提审与交付”中操作</span></header>
+          <div class="deliveryPanelBody">
+            <article v-for="view in visibleDeliveries" :key="view.delivery.id" class="deliveryCard">
+              <div class="deliveryCardHeader"><strong>{{ view.delivery.output.path }}</strong><el-tag size="small" effect="plain" :type="deliveryStatusTagType(view.effectiveStatus)">{{ deliveryStatusLabel(view.effectiveStatus) }}</el-tag></div>
+              <div class="deliveryCardMeta"><span>QC {{ view.delivery.qcSummary.status }} · 阻塞 {{ view.delivery.qcSummary.blockingCount }} · 警告 {{ view.delivery.qcSummary.warningCount }}</span><span>审批 {{ approvalStatusLabel(view.approval.status) }} · 费用引用 {{ view.delivery.costReferences.length }}</span></div>
+              <small v-if="view.blockers.length" class="deliveryCardBlocker">{{ view.blockers[0].message }}</small>
+            </article>
+          </div>
+        </div>        <div class="taskList" v-loading="loading && !tasks.length">
           <article v-for="task in visibleTasks" :key="task.id" class="taskItem" :class="task.state">
             <div class="stateMark" aria-hidden="true"><component :is="stateIcon(task.state)" :size="17" /></div>
             <div class="taskBody">
@@ -72,11 +81,25 @@ import { projectStudioMediaTask, projectStudioProductionJob, projectStudioSkillR
 import { studioSkillRunsPath, type StudioSkillRun } from "@solodrama/node-shared/studioSkills";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import http from "@/lib/http";
+type StudioTaskDeliveryView = {
+  delivery: {
+    id: string;
+    output: { path: string };
+    qcSummary: { status: string; blockingCount: number; warningCount: number };
+    costReferences: unknown[];
+  };
+  effectiveStatus: string;
+  blockers: Array<{ message: string }>;
+  approval: { status: string };
+};
+type StudioTaskDeliveryResponse = { deliveries: StudioTaskDeliveryView[] };
+
 const visible = defineModel<boolean>({ default: false });
 const props = defineProps<{ directory: string }>();
 const loading = ref(false);
 const tasks = ref<StudioTask[]>([]);
 const batches = ref<BatchRecord[]>([]);
+const deliveries = ref<StudioTaskDeliveryView[]>([]);
 const filter = ref<"all" | "running" | "failed" | "history">("all");
 const actionTaskId = ref("");
 const drawerRef = ref<HTMLElement>();
@@ -85,6 +108,7 @@ const productionRevision = ref(0);
 const filters = [{ label: "全部", value: "all" as const }, { label: "进行中", value: "running" as const }, { label: "失败", value: "failed" as const }, { label: "历史", value: "history" as const }];
 const visibleTasks = computed(() => tasks.value.filter(task => filter.value === "all" ? true : filter.value === "running" ? task.state === "running" || task.state === "queued" : filter.value === "failed" ? task.state === "failed" || task.state === "timeout" || task.state === "interrupted" || task.state === "needsReview" : ["succeeded", "cancelled", "failed", "timeout", "needsReview"].includes(task.state)));
 const visibleBatches = computed(() => batches.value.filter(batch => matchesBatchFilter(batch, filter.value)));
+const visibleDeliveries = computed(() => deliveries.value.filter(view => matchesDeliveryFilter(view, filter.value)));
 const summary = computed(() => [
   { label: "进行中", value: tasks.value.filter(task => task.state === "running" || task.state === "queued").length + batches.value.filter(batch => ["queued", "generating"].includes(batch.status)).length, hint: "正在执行或等待执行" },
   { label: "成功", value: tasks.value.filter(task => task.state === "succeeded").length + batches.value.filter(batch => batch.status === "completed").length, hint: "已完成的任务" },
@@ -93,7 +117,7 @@ const summary = computed(() => [
 ]);
 function filterCount(value: typeof filter.value) {
   const taskCount = value === "all" ? tasks.value.length : value === "running" ? tasks.value.filter(task => task.state === "running" || task.state === "queued").length : value === "failed" ? tasks.value.filter(task => task.state === "failed" || task.state === "timeout" || task.state === "interrupted" || task.state === "needsReview").length : tasks.value.filter(task => ["succeeded", "cancelled", "failed", "timeout", "needsReview"].includes(task.state)).length;
-  return taskCount + batches.value.filter(batch => matchesBatchFilter(batch, value)).length;
+  return taskCount + batches.value.filter(batch => matchesBatchFilter(batch, value)).length + deliveries.value.filter(view => matchesDeliveryFilter(view, value)).length;
 }
 async function readStudioSkillRuns(directory: string) {
   const files = useWorkspaceFiles(directory);
@@ -107,15 +131,17 @@ async function load() {
   if (!props.directory || loading.value) return;
   loading.value = true;
   try {
-    const [mediaResponse, production, skillRuns, batchResponse] = await Promise.all([
+    const [mediaResponse, production, skillRuns, batchResponse, deliveryResponse] = await Promise.all([
       axios.get<{ code: number; data: StudioMediaTaskRecord[]; message?: string }>("/api/ai/media/tasks/list", { params: { directory: props.directory, limit: 500 }, headers: { "x-solodrama-workspace": "1" } }),
       http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } }),
       readStudioSkillRuns(props.directory),
       http<{ batches: BatchRecord[] }>({ method: "GET", url: "/api/production/batch/list", params: { directory: props.directory, limit: 50 } }).catch(() => ({ batches: [] })),
+      http<StudioTaskDeliveryResponse>({ method: "GET", url: "/api/production/delivery/list", params: { directory: props.directory, limit: 20 } }).catch(() => ({ deliveries: [] })),
     ]);
     if (mediaResponse.data.code !== 200 || !Array.isArray(mediaResponse.data.data)) throw new Error(mediaResponse.data.message || "读取媒体任务失败");
     productionRevision.value = production.revision;
     batches.value = batchResponse.batches ?? [];
+    deliveries.value = deliveryResponse.deliveries ?? [];
     const batchTaskIds = new Set(batches.value.flatMap(batch => batch.items.flatMap(item => [item.mediaTaskId, item.generationJobId, item.itemId].filter((value): value is string => !!value))));
     const batchJobIds = new Set(batches.value.flatMap(batch => batch.items.map(item => item.generationJobId ?? item.itemId)));
     tasks.value = sortStudioTasks([
@@ -125,6 +151,24 @@ async function load() {
     ]);
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "读取任务失败"); }
   finally { loading.value = false; }
+}
+function matchesDeliveryFilter(view: StudioTaskDeliveryView, value: typeof filter.value) {
+  if (value === "all") return true;
+  if (value === "running") return ["prepared", "deliveryReady", "deliveryApproved"].includes(view.effectiveStatus);
+  if (value === "failed") return ["stale", "rejected", "revoked"].includes(view.effectiveStatus);
+  return view.effectiveStatus === "delivered";
+}
+function deliveryStatusLabel(status: string) {
+  return ({ prepared: "准备中", deliveryReady: "待审批", deliveryApproved: "已批准", delivered: "已交付", stale: "已失效", rejected: "已驳回", revoked: "已撤销" } as Record<string, string>)[status] ?? status;
+}
+function deliveryStatusTagType(status: string): "success" | "warning" | "danger" | "info" {
+  if (["delivered", "deliveryApproved"].includes(status)) return "success";
+  if (["stale", "rejected", "revoked"].includes(status)) return "danger";
+  if (status === "deliveryReady") return "warning";
+  return "info";
+}
+function approvalStatusLabel(status: string) {
+  return ({ not_requested: "未申请", pending: "待审批", approved: "已批准", rejected: "已驳回", revoked: "已撤销", stale: "已失效" } as Record<string, string>)[status] ?? status;
 }
 function batchState(batch: BatchRecord): StudioTaskState {
   if (batch.status === "generating") return "running";
@@ -288,7 +332,7 @@ watch([visible, () => props.directory], ([open]) => {
   document.addEventListener("keydown", handleDialogKeydown);
   void nextTick(() => drawerRef.value?.querySelector<HTMLElement>("button")?.focus());
   void load();
-  timer = setInterval(() => { if (!loading.value && (tasks.value.some(task => task.state === "running" || task.state === "queued") || batches.value.some(batch => ["queued", "generating", "interrupted"].includes(batch.status)))) void load(); }, 3000);
+  timer = setInterval(() => { if (!loading.value && (tasks.value.some(task => task.state === "running" || task.state === "queued") || batches.value.some(batch => ["queued", "generating", "interrupted"].includes(batch.status)) || deliveries.value.some(view => ["prepared", "deliveryReady", "deliveryApproved"].includes(view.effectiveStatus)))) void load(); }, 3000);
 }, { immediate: true });
 onBeforeUnmount(() => { if (timer) clearInterval(timer); document.removeEventListener("keydown", handleDialogKeydown); });
 </script>
@@ -345,4 +389,15 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); document.removeEventLis
 .attemptRow .attemptError { flex-basis: 100%; color: var(--studio-danger); }
 .batchCard.failed .batchProgress span, .batchCard.interrupted .batchProgress span, .batchCard.timeout .batchProgress span { background: var(--studio-danger); }
 .batchCard.completed .batchProgress span { background: var(--studio-success); }
+.deliveryListPanel { max-height: 30vh; overflow: auto; padding: 12px 22px 0; }
+.deliveryPanelHeader, .deliveryCardHeader, .deliveryCardMeta { display: flex; align-items: center; }
+.deliveryPanelHeader { justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+.deliveryPanelHeader strong { font-size: 11px; }
+.deliveryPanelHeader span, .deliveryCardMeta { color: var(--studio-text-muted); font-size: 9px; }
+.deliveryPanelBody { display: grid; gap: 6px; }
+.deliveryCard { display: grid; gap: 5px; padding: 9px 10px; border: 1px solid var(--studio-border); border-radius: 9px; background: var(--studio-surface-soft); }
+.deliveryCardHeader { justify-content: space-between; gap: 8px; }
+.deliveryCardHeader strong { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.deliveryCardMeta { flex-wrap: wrap; gap: 4px 10px; }
+.deliveryCardBlocker { color: var(--studio-danger); font-size: 9px; overflow-wrap: anywhere; }
 </style>

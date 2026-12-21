@@ -519,3 +519,16 @@ export async function verifyReviewMaterial(cwd: string, input: ReviewMaterialVer
   if (!verificationEvent) invalid("材料核验事件写入失败", 503);
   return { packageDirectory: input.packageDirectory, manifest: normalized, editable: null, verificationEvent };
 }
+export async function listReviewVerificationEvents(cwd: string, packageDirectory = defaultPackageDirectory, actor?: ReviewVerificationActor | null) {
+  const paths = await packagePaths(cwd, packageDirectory);
+  const normalizedDirectory = relativePath(paths.root, paths.packageRoot) || defaultPackageDirectory;
+  const scope = await resolveGovernanceScope(paths.root, actor ? { id: actor.id, role: actor.role } : null);
+  const governance = await readGovernanceFile(scope);
+  return {
+    governanceRevision: governance.file.revision,
+    packageDirectory: normalizedDirectory,
+    events: governance.file.reviewVerificationEvents
+      .filter(event => event.packageDirectory === normalizedDirectory)
+      .sort((left, right) => right.createdAt - left.createdAt),
+  };
+}
