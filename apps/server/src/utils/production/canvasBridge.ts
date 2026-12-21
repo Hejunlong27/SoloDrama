@@ -1696,6 +1696,7 @@ async function applyCanvasVersionUse(root: string, document: ProductionDocument,
       };
       shot.takes.push(take);
     }
+// ACT: Canvas 历史导入保持兼容；自动采用只作为旧项目内容同步，不代表正式审批。
     for (const item of shot.takes) item.selected = item.id === take.id;
     shot.selectedTakeId = take.id;
     shot.confirmed = false;

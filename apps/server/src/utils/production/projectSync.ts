@@ -382,6 +382,7 @@ function changedShot(shot: ProductionShot, row: StoryboardRow, document: Product
 }
 export type ProjectFileSyncMode = "scan" | "apply";
 
+// ACT: 历史项目同步路径保持兼容；自动写入的 confirmed/selectedTakeId 仅作为旧内容投影，不构成正式审批或交付批准，正式交付仍需当前版本 QC 与 ApprovalEvent。
 export async function syncProjectFiles(cwd: string, expectedRevision: number, options: { mode?: ProjectFileSyncMode } = {}) {
   const document = await loadProduction(cwd);
   if (document.revision !== expectedRevision) throw Object.assign(new Error("制作数据已更新，请重新加载后保存"), { status: 409 });

@@ -361,6 +361,7 @@ export async function runLongVideoJob(cwd: string, jobId: string, owner?: AuthId
             completedAt: now,
             durationMs: Math.max(0, now - (state.startedAt ?? now)),
           };
+          // ACT: 长视频旧执行器保持兼容；自动采用只用于历史工作流，不触发正式交付审批。
           for (const item of currentShot.takes) item.selected = false;
           currentShot.takes.push(take);
           currentShot.selectedTakeId = take.id;

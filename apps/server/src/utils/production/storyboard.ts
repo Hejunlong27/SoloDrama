@@ -97,6 +97,7 @@ async function cropImage(cwd: string, input: string, output: string, crop: Produ
   });
 }
 
+// ACT: 分镜切片结果仍标记为内容确认；正式交付必须另走 QC 与 ApprovalEvent。
 export async function sliceStoryboardSheet(cwd: string, expectedRevision: number, sheetId: string) {
   const document = await loadProduction(cwd);
   const sheet = document.storyboardSheets.find(item => item.id === sheetId) ?? invalid("分镜总图不存在", 404);

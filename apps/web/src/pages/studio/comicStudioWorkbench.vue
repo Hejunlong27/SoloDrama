@@ -884,8 +884,8 @@ function mergeNextShot() {
   current.description = [current.description, next.description].filter(Boolean).join("\n");
   current.action = [current.action, next.action].filter(Boolean).join("\n");
   current.dialogue = [current.dialogue, next.dialogue].filter(Boolean).join("\n");
-  for (const take of next.takes) { take.shotId = current.id; current.takes.push(take); }
-  if (!current.selectedTakeId) current.selectedTakeId = next.selectedTakeId;
+  for (const take of next.takes) { take.shotId = current.id; take.selected = false; current.takes.push(take); }
+  // ACT: 合并后由用户通过 Take 采用接口重新选择正式 Take；完整保存不得自动采用。
   current.updatedAt = Date.now();
   current.revision += 1;
   context.scene.shots.splice(index + 1, 1);

@@ -262,6 +262,7 @@ async function runEpisodeJob(cwd: string, jobId: string, owner?: AuthIdentity | 
           contextFrames: job.contextFrames, prefixTrimFrames: 0,
         } : { mode: "none", contextAssetIds: [] };
       });
+// ACT: 旧 runEpisodeJob() 语义保持不变；Batch Execution 路径不调用此自动采用逻辑。
       await selectProductionTake(cwd, withTakeMetadata.revision, shot.id, take.id);
       await updateJob(cwd, jobId, current => {
         const target = current.segments[index]!;

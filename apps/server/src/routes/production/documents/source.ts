@@ -19,6 +19,7 @@ async function markdownFiles(directory: string) {
 }
 
 export default Router().get("/", validateFields({ directory: z.string().min(1).max(4096) }, "query"), async (req, res) => {
+  u.mcpControl.assertAppRequest(req);
   const cwd = await realpath(await u.workspace.resolveWorkspace(req, req.query.directory as string));
   const paths = [...knownFiles];
   for (const directory of knownDirectories) for (const name of await markdownFiles(join(cwd, directory))) paths.push(`${directory}/${name}`);

@@ -201,6 +201,7 @@ export async function importPackProduction(cwd: string, manifestRelativePath = "
   return saveProduction(cwd, doc as ProductionDocument, 0, "pack:production:import");
 }
 
+// ACT: 旧提审包导入路径保持兼容；confirmed=true 仅表示导入内容确认，不参与正式 Approval/Delivery。
 export async function syncPackProduction(cwd: string, expectedRevision: number, manifestRelativePath = "imported/solodrama/production-manifest.json") {
   const manifestPath = await resolveWorkspacePath(cwd, manifestRelativePath, true);
   const info = await lstat(manifestPath.path).catch(() => null);

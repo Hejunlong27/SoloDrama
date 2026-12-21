@@ -20,3 +20,7 @@ export { resolveGovernanceActor } from "./governance/actor";
 export * from "./batch";
 
 export { deliverProject, exportDelivery, getDelivery, listDeliveries } from "./governance/delivery";
+
+export { assertAuthoritativeFieldsPreserved, authoritativeFieldConflicts } from "./governance/authority";
+
+export { reconcileGovernance } from "./governance/reconcile";
