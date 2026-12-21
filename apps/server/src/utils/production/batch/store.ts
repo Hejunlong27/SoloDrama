@@ -19,7 +19,7 @@ import {
   type BatchRecoveryState,
 } from "@solodrama/production";
 import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
-import { loadProduction, productionPath } from "../store";
+import { productionPath, readProduction } from "../store";
 import {
   batchInputSnapshotBytes,
   computeBatchIdempotencyKey,
@@ -136,7 +136,8 @@ export async function resolveBatchScope(cwd: string, actor?: BatchActor | null):
   const production = await resolveWorkspacePath(root, productionPath, true);
   const info = await lstat(production.path).catch((cause: NodeJS.ErrnoException) => { if (cause.code === "ENOENT") return null; throw cause; });
   if (!info?.isFile() || info.isSymbolicLink()) invalid("Production 数据尚未初始化，无法创建 Batch", 409, "BATCH_PROJECT_NOT_READY");
-  const document = await loadProduction(root);
+  const document = await readProduction(root);
+  if (!document) invalid("Production 数据不存在或无效，无法访问 Batch", 409, "BATCH_PROJECT_NOT_READY");
   const normalizedActor = actor ?? { id: "system", role: "system" as const };
   const actorId = normalizedActor.id.trim();
   const tenantId = normalizedActor.tenantId?.trim() || null;
@@ -159,7 +160,8 @@ async function verifyBatchProject(scope: BatchScope) {
   const production = await resolveWorkspacePath(root, productionPath, true);
   const info = await lstat(production.path).catch((cause: NodeJS.ErrnoException) => { if (cause.code === "ENOENT") return null; throw cause; });
   if (!info?.isFile() || info.isSymbolicLink()) invalid("Production 数据不存在或无效，无法访问 Batch", 409, "BATCH_PROJECT_NOT_READY");
-  const document = await loadProduction(root);
+  const document = await readProduction(root);
+  if (!document) invalid("Production 数据不存在或无效，无法访问 Batch", 409, "BATCH_PROJECT_NOT_READY");
   if (document.id !== scope.projectId) invalid("Batch 不属于当前项目", 403, "BATCH_SCOPE_MISMATCH");
 }
 function assertRecordScope(scope: BatchScope, record: BatchRecord) {
@@ -398,6 +400,20 @@ export async function listBatches(scope: BatchScope, options: { limit?: number; 
   return { batches: filtered.slice(offset, offset + limit), total: filtered.length, skippedFiles, truncated };
 }
 
+export async function findBatchByRequestId(scope: BatchScope, requestId: string) {
+  await verifyBatchProject(scope);
+  const normalizedRequestId = z.string().trim().min(1).max(128).parse(requestId);
+  const idempotencyKey = computeBatchIdempotencyKey(scope.projectId, scope.tenantId, normalizedRequestId);
+  const { batches, skippedFiles, truncated } = await readJobFiles(scope);
+  if (skippedFiles.length) invalid("项目 BatchStore 存在无法验证的记录，暂不能安全读取", 503, "BATCH_STORE_CORRUPT");
+  if (truncated) invalid("项目 Batch 数量超过扫描上限，暂不能安全读取", 503, "BATCH_SCAN_LIMIT");
+  const matches = batches.filter(record => record.idempotencyKey === idempotencyKey && record.requestId === normalizedRequestId);
+  if (matches.length > 1) invalid("发现重复的 Batch 幂等记录，请先恢复 BatchStore", 503, "BATCH_IDEMPOTENCY_CORRUPT");
+  if (!matches.length) return undefined;
+  assertRecordScope(scope, matches[0]!);
+  return matches[0]!;
+}
+
 function finalizeRecord(previous: BatchRecord, next: BatchRecord, now: number) {
   propagateFailedDependencies(next, now);
   let derived = applyDerivedBatchSummary(next);
@@ -454,6 +470,47 @@ async function mutateLockedRecord(scope: BatchScope, batchId: string, expectedRe
 export async function updateBatchItem(scope: BatchScope, batchId: string, itemId: string, expectedRevision: number, patch: BatchItemPatch, options: BatchPatchOptions = {}, now = Date.now()) {
   const normalizedOptions = options.leaseOwner === undefined ? options : { ...options, leaseOwner: normalizeWorkerId(options.leaseOwner) };
   return mutateLockedRecord(scope, batchId, expectedRevision, (record, at) => patchBatchItem(record, itemId, patch, normalizedOptions, at), now);
+}
+
+export async function completeBatchWrite(scope: BatchScope, batchId: string, expectedRevision: number, now = Date.now()) {
+  return mutateLockedRecord(scope, batchId, expectedRevision, (record, at) => {
+    if (record.operationType !== "write") invalid("仅数据写入批次可以执行完成提交", 409, "BATCH_WRITE_REQUIRED");
+    if (record.cancelRequested) invalid("已请求取消的批次不能完成提交", 409, "BATCH_CANCEL_REQUESTED");
+    for (const item of record.items) {
+      if (item.executionStatus === "completed") continue;
+      if (item.executionStatus !== "queued") invalid("写入批次存在非排队子项，不能完成提交", 409, "BATCH_WRITE_STATE_INVALID");
+      item.executionStatus = "completed";
+      item.recoveryState = "none";
+      item.error = undefined;
+      delete item.error;
+      item.completedAt = at;
+      item.updatedAt = at;
+      delete item.leaseOwner;
+      delete item.leaseExpiresAt;
+    }
+    record.startedAt ??= at;
+    return record;
+  }, now);
+}
+
+export async function failBatchWrite(scope: BatchScope, batchId: string, expectedRevision: number, errorCode: string, now = Date.now()) {
+  const normalizedError = z.string().trim().min(1).max(128).parse(errorCode);
+  return mutateLockedRecord(scope, batchId, expectedRevision, (record, at) => {
+    if (record.operationType !== "write") invalid("仅数据写入批次可以标记写入失败", 409, "BATCH_WRITE_REQUIRED");
+    if (record.status === "completed") invalid("已完成的写入批次不能标记失败", 409, "BATCH_WRITE_COMPLETED");
+    for (const item of record.items) {
+      if (item.executionStatus === "completed" || item.executionStatus === "failed") continue;
+      if (item.executionStatus !== "queued") invalid("写入批次存在执行中的子项，不能直接标记失败", 409, "BATCH_WRITE_STATE_INVALID");
+      item.executionStatus = "failed";
+      item.recoveryState = "none";
+      item.error = normalizedError;
+      item.completedAt = at;
+      item.updatedAt = at;
+      delete item.leaseOwner;
+      delete item.leaseExpiresAt;
+    }
+    return record;
+  }, now);
 }
 
 export async function setBatchScheduleStatus(scope: BatchScope, batchId: string, expectedRevision: number, scheduleStatus: BatchRecord["scheduleStatus"], now = Date.now()) {
@@ -683,8 +740,11 @@ export interface BatchStore {
   resolveScope(cwd: string, actor?: BatchActor | null): Promise<BatchScope>;
   create(scope: BatchScope, input: BatchCreateInput): Promise<BatchCreateResult>;
   get(scope: BatchScope, batchId: string): Promise<BatchRecord>;
+  findByRequestId(scope: BatchScope, requestId: string): Promise<BatchRecord | undefined>;
   list(scope: BatchScope, options?: Parameters<typeof listBatches>[1]): Promise<BatchListResult>;
   updateItem(scope: BatchScope, batchId: string, itemId: string, expectedRevision: number, patch: BatchItemPatch, options?: BatchPatchOptions, now?: number): Promise<BatchRecord>;
+  completeWrite(scope: BatchScope, batchId: string, expectedRevision: number, now?: number): Promise<BatchRecord>;
+  failWrite(scope: BatchScope, batchId: string, expectedRevision: number, errorCode: string, now?: number): Promise<BatchRecord>;
   setSchedule(scope: BatchScope, batchId: string, expectedRevision: number, scheduleStatus: BatchRecord["scheduleStatus"], now?: number): Promise<BatchRecord>;
   requestCancel(scope: BatchScope, batchId: string, expectedRevision: number, now?: number): Promise<BatchRecord>;
   claimNext(scope: BatchScope, batchId: string, workerId: string, leaseDurationMs: number, now?: number): Promise<BatchClaim>;
@@ -706,8 +766,11 @@ export const batchStore: BatchStore = {
   resolveScope: resolveBatchScope,
   create: createBatch,
   get: getBatch,
+  findByRequestId: findBatchByRequestId,
   list: listBatches,
   updateItem: updateBatchItem,
+  completeWrite: completeBatchWrite,
+  failWrite: failBatchWrite,
   setSchedule: setBatchScheduleStatus,
   requestCancel: requestBatchCancel,
   claimNext: claimBatchItem,

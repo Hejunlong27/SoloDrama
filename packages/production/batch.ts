@@ -14,6 +14,74 @@ export const batchExecutionStatusSchema = z.enum(["queued", "generating", "compl
 export const batchScheduleStatusSchema = z.enum(["preparing", "running", "paused", "terminated"]);
 export const batchOperationTypeSchema = z.enum(["write", "mediaGeneration"]);
 export const batchTargetTypeSchema = z.enum(["episode", "scene", "shot", "asset", "character", "location", "prop", "productionDocument", "canvasNode", "comicPanel", "comicVoice"]);
+export const episodeScriptBatchOperationKind = "episodeScriptImport" as const;
+
+export const episodeScriptBatchItemSchema = z.object({
+  clientItemId: z.string().trim().min(1).max(128).optional(),
+  episodeId: id.optional(),
+  episodeNumber: z.number().int().positive().optional(),
+  targetRevision: z.number().int().nonnegative().optional(),
+  title: z.string().max(200).optional(),
+  synopsis: z.string().max(20000).optional(),
+  script: z.string().min(1).max(2000000).refine(value => value.trim().length > 0, "剧本正文不能为空"),
+}).superRefine((item, context) => {
+  if (!item.episodeId && item.episodeNumber === undefined) {
+    context.addIssue({ code: "custom", message: "必须指定 episodeId 或 episodeNumber", path: ["episodeId"] });
+  }
+});
+
+export type EpisodeScriptBatchItem = z.infer<typeof episodeScriptBatchItemSchema>;
+
+export const batchWriteActionSchema = z.enum(["create", "update", "unchanged", "conflict", "invalid"]);
+export const batchWriteConflictSchema = z.object({
+  reason: z.string().trim().min(1).max(128),
+  existingRevision: z.number().int().nonnegative().optional(),
+  existingConfirmed: z.boolean().optional(),
+});
+
+export const batchWritePlanSummarySchema = z.object({
+  total: z.number().int().nonnegative(),
+  create: z.number().int().nonnegative(),
+  update: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(),
+  conflict: z.number().int().nonnegative(),
+  invalid: z.number().int().nonnegative(),
+});
+
+export const batchWritePlanItemSchema = z.object({
+  clientItemId: z.string().trim().min(1).max(128).optional(),
+  targetType: z.literal("episode"),
+  targetId: z.string().trim().min(1).max(128).optional(),
+  episodeNumber: z.number().int().positive().optional(),
+  action: batchWriteActionSchema,
+  changes: z.array(z.string().trim().min(1).max(128)).max(20).default([]),
+  conflict: batchWriteConflictSchema.optional(),
+  error: z.string().max(4000).optional(),
+});
+
+export const batchWritePlanSchema = z.object({
+  operationType: z.literal("write"),
+  operationKind: z.literal(episodeScriptBatchOperationKind),
+  planHash: sha256,
+  sourceRevision: z.number().int().nonnegative(),
+  summary: batchWritePlanSummarySchema,
+  items: z.array(batchWritePlanItemSchema).min(1).max(maxBatchItems),
+}).superRefine((plan, context) => {
+  const expected = {
+    total: plan.items.length,
+    create: plan.items.filter(item => item.action === "create").length,
+    update: plan.items.filter(item => item.action === "update").length,
+    unchanged: plan.items.filter(item => item.action === "unchanged").length,
+    conflict: plan.items.filter(item => item.action === "conflict").length,
+    invalid: plan.items.filter(item => item.action === "invalid").length,
+  };
+  if (Object.entries(expected).some(([key, value]) => plan.summary[key as keyof typeof expected] !== value)) {
+    context.addIssue({ code: "custom", message: "批量写入计划汇总与子项不一致", path: ["summary"] });
+  }
+});
+
+export type BatchWritePlanItem = z.infer<typeof batchWritePlanItemSchema>;
+export type BatchWritePlan = z.infer<typeof batchWritePlanSchema>;
 
 export const batchCurrencySchema = z.enum(["CNY", "USD"]);
 export const batchMoneySchema = z.strictObject({

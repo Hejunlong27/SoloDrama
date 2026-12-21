@@ -107,11 +107,10 @@ async function projectName(cwd: string) {
   } catch { /* ACT: 旧项目没有设置时使用目录名。 */ }
   return cwd.split(/[\\/]/).filter(Boolean).at(-1) || "SoloDrama 项目";
 }
-export async function loadProduction(cwd: string): Promise<ProductionDocument> {
-  const root = await realpath(cwd);
+async function readProductionFile(root: string): Promise<ProductionDocument | null> {
   const { path } = await resolveWorkspacePath(root, productionPath, true);
   const info = await lstat(path).catch((cause: NodeJS.ErrnoException) => cause.code === "ENOENT" ? null : Promise.reject(cause));
-  if (!info) return saveProduction(root, emptyProductionDocument(await projectName(root)), 0, "create");
+  if (!info) return null;
   if (!info.isFile() || info.isSymbolicLink() || info.size > 20 * 1024 * 1024) invalid("制作领域数据文件无效", 503);
   try {
     const document = productionDocumentSchema.parse(JSON.parse(await readFile(path, "utf8")));
@@ -120,6 +119,18 @@ export async function loadProduction(cwd: string): Promise<ProductionDocument> {
     if (typeof cause === "object" && cause && "status" in cause) throw cause;
     invalid("制作领域数据文件损坏，请从备份恢复", 503);
   }
+}
+
+export async function loadProduction(cwd: string): Promise<ProductionDocument> {
+  const root = await realpath(cwd);
+  const document = await readProductionFile(root);
+  if (!document) return saveProduction(root, emptyProductionDocument(await projectName(root)), 0, "create");
+  return document;
+}
+
+export async function readProduction(cwd: string): Promise<ProductionDocument | null> {
+  const root = await realpath(cwd);
+  return readProductionFile(root);
 }
 export async function saveProduction(cwd: string, input: ProductionDocument, expectedRevision: number, action: string) {
   const root = await realpath(cwd);

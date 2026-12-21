@@ -1,4 +1,4 @@
-export { applyUnderstanding, loadProduction, mutateProduction, productionPath, restoreProductionRevision, saveProduction } from "./store";
+export { applyUnderstanding, loadProduction, mutateProduction, productionPath, readProduction, restoreProductionRevision, saveProduction } from "./store";
 export { optimizeShotPrompt, understandScript } from "./ai";
 export { exportProduction } from "./export";
 export { exportJianyingDraft } from "./jianying";
