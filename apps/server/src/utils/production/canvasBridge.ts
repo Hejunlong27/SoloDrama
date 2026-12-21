@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { basename, extname, join, relative } from "node:path";
+import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
 import { createReadStream, lstat, readFile, readdir, realpath } from "@solodrama/file";
 import type {
   ProductionAsset,
@@ -129,13 +129,16 @@ async function canvasFiles(root: string) {
   const files: string[] = [];
   async function walk(directory: string, depth: number) {
     if (depth > 12 || files.length >= maxCanvasFiles) return;
-    const entries = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    const actual = await realpath(directory).catch(() => "");
+    const offset = actual ? relative(root, actual) : "..";
+    if (!actual || offset === ".." || offset.startsWith(`..${sep}`) || isAbsolute(offset)) return;
+    const entries = await readdir(actual, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return [];
       throw error;
     });
     for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
       if (files.length >= maxCanvasFiles) break;
-      const path = join(directory, entry.name);
+      const path = join(actual, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         if (!skippedDirectories.has(entry.name.toLowerCase())) await walk(path, depth + 1);
@@ -252,7 +255,7 @@ async function describeCanvasNode(
     mediaPath = media ? await safeCanvasPath(root, media.path) : undefined;
     mediaMimeType = media?.mimeType;
     mediaHash = await hashMedia(mediaPath);
-    mediaMissing = !!mediaPath && !mediaHash;
+    mediaMissing = !!media?.path && (!mediaPath || !mediaHash);
     preview = prompt || text(data.description);
   }
   const sourceHash = hashCanonical({
@@ -721,6 +724,16 @@ function invalid(message: string, status = 400, code?: string): never {
   throw Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 }
 
+function canvasCommitError(cause: unknown, canvasWritten: boolean): Error {
+  if (!canvasWritten) return cause instanceof Error ? cause : new Error(String(cause));
+  const failure = cause as { status?: number; code?: unknown } | null;
+  const code = typeof failure?.code === "string" ? failure.code : "";
+  const message = cause instanceof Error ? cause.message : String(cause);
+  return Object.assign(new Error(`画布已更新，但 Production 绑定提交失败，可直接重试恢复绑定${code ? ` [${code}]` : ""}：${message}`, { cause }), {
+    status: failure?.status && failure.status >= 400 && failure.status <= 599 ? failure.status : 500,
+    code: "CANVAS_BINDING_PENDING",
+  });
+}
 function importRequestHash(input: CanvasImportInput) {
   return hashCanonical({
     kind: "import",
@@ -731,9 +744,9 @@ function importRequestHash(input: CanvasImportInput) {
   });
 }
 
-function matchingOperation(document: ProductionDocument, requestId: string | undefined, kind: "import" | "publish" | "resolve") {
+function matchingOperation(document: ProductionDocument, requestId: string | undefined) {
   if (!requestId) return undefined;
-  return document.canvasOperations.find(operation => operation.requestId === requestId && operation.kind === kind);
+  return document.canvasOperations.find(operation => operation.requestId === requestId);
 }
 
 async function sourceMediaAsset(root: string, document: ProductionDocument, source: CanvasBridgeSource) {
@@ -873,9 +886,9 @@ export async function importCanvasChanges(cwd: string, expectedRevision: number,
   const inspection = await inspectCanvasSources(cwd);
   const root = inspection.root;
   const requestHash = importRequestHash(input);
-  const applied = matchingOperation(inspection.document, input.requestId, "import");
+  const applied = matchingOperation(inspection.document, input.requestId);
   if (applied) {
-    if (applied.requestHash !== requestHash) invalid("requestId 已被用于不同的导入请求", 409, "CANVAS_REQUEST_CONFLICT");
+    if (applied.kind !== "import" || applied.requestHash !== requestHash) invalid("requestId 已被用于不同的导入请求", 409, "CANVAS_REQUEST_CONFLICT");
     const binding = applied.bindingId ? inspection.document.canvasBindings.find(item => item.id === applied.bindingId) : undefined;
     return { document: inspection.document, ...(binding ? { binding } : {}), status: applied.result === "created" ? "created" : "updated", idempotent: true };
   }
@@ -999,6 +1012,13 @@ async function readPublishCanvas(root: string, canvasPath: string): Promise<Canv
     || ![data.viewport.x, data.viewport.y, data.viewport.zoom].every(Number.isFinite) || Number(data.viewport.zoom) <= 0) {
     invalid("目标画布结构无效", 409, "CANVAS_FILE_INVALID");
   }
+  const nodeIds = new Set<string>();
+  for (const node of data.nodes) {
+    const nodeId = typeof node?.id === "string" ? node.id : "";
+    if (!nodeId || /[\\/\0]/.test(nodeId) || nodeId === "." || nodeId === ".." || nodeIds.has(nodeId)) invalid("目标画布包含无效或重复节点 ID", 409, "CANVAS_FILE_INVALID");
+    nodeIds.add(nodeId);
+  }
+  if (data.edges.some(edge => !edge || typeof edge !== "object" || Array.isArray(edge))) invalid("目标画布连线结构无效", 409, "CANVAS_FILE_INVALID");
   return { canvasPath: normalized, absolutePath: resolved.path, fileHash: createHash("sha256").update(bytes).digest("hex"), data };
 }
 
@@ -1025,6 +1045,15 @@ function entityText(entity: { description: string; appearance?: string; visualDe
   return [entity.description, entity.appearance, entity.visualDescription].filter(Boolean).join("\n\n");
 }
 
+async function publishableAsset(root: string, asset: ProductionAsset, label: string) {
+  const path = await safeCanvasPath(root, asset.path);
+  if (!path) invalid(`Production 素材路径无效，不能发布：${label}`, 400, "CANVAS_ASSET_PATH_INVALID");
+  return { ...asset, path };
+}
+
+function assertPublishSpecLimit(specs: PublishNodeSpec[]) {
+  if (specs.length > 500) invalid("单次 Canvas 发布目标超过 500 个节点上限", 413, "CANVAS_PUBLISH_TOO_MANY_TARGETS");
+}
 async function publishSpecs(root: string, document: ProductionDocument, targets?: CanvasPublishTarget[]): Promise<PublishNodeSpec[]> {
   const hashMedia = mediaHasher(root);
   const productionHashes = new Map<string, Promise<string>>();
@@ -1038,7 +1067,8 @@ async function publishSpecs(root: string, document: ProductionDocument, targets?
     return pending;
   };
   const specs: PublishNodeSpec[] = [];
-  const addAsset = async (asset: ProductionAsset, label: string, group?: string) => {
+  const addAsset = async (assetInput: ProductionAsset, label: string, group?: string) => {
+    const asset = await publishableAsset(root, assetInput, label);
     specs.push({
       entityType: "asset", entityId: asset.id, nodeType: publishNodeType(asset.type), label, media: asset,
       entityRevision: asset.version, productionHash: await getProductionHash("asset", asset.id), ...(group ? { group } : {}),
@@ -1049,7 +1079,8 @@ async function publishSpecs(root: string, document: ProductionDocument, targets?
       : entityType === "location" ? document.locations.find(item => item.id === entityId)
         : document.props.find(item => item.id === entityId);
     if (!entity) invalid("Production 目标不存在", 404, "CANVAS_TARGET_NOT_FOUND");
-    const asset = entityVisualAsset(document, entity.masterImageAssetId, entity.referenceImages);
+    const visual = entityVisualAsset(document, entity.masterImageAssetId, entity.referenceImages);
+    const asset = visual ? await publishableAsset(root, visual, entity.name) : undefined;
     const baseLabel = entityPublishLabel(entityType, entity.name);
     if (asset) {
       specs.push({ entityType, entityId, nodeType: publishNodeType(asset.type), label: baseLabel, media: asset, entityRevision: entity.revision, productionHash: await getProductionHash(entityType, entityId) });
@@ -1071,8 +1102,9 @@ async function publishSpecs(root: string, document: ProductionDocument, targets?
       const shot = scene.shots.find(item => item.id === shotId);
       if (!shot) continue;
       const take = selectedTake(shot);
-      const output = take?.outputAssetId ? document.assets.find(asset => asset.id === take.outputAssetId) : undefined;
+      const rawOutput = take?.outputAssetId ? document.assets.find(asset => asset.id === take.outputAssetId) : undefined;
       const label = `[工作台] 第${episode.number}集 · 镜${shot.number}${shot.title ? ` · ${shot.title}` : ""}`;
+      const output = rawOutput ? await publishableAsset(root, rawOutput, label) : undefined;
       if (output) {
         specs.push({ entityType: "shot", entityId: shot.id, nodeType: publishNodeType(output.type), label, media: output, entityRevision: shot.revision, productionHash: await getProductionHash("shot", shot.id) });
       } else {
@@ -1097,6 +1129,7 @@ async function publishSpecs(root: string, document: ProductionDocument, targets?
       else if (target.entityType === "shot") await addShot(target.entityId);
       else await addEntity(target.entityType, target.entityId);
     }
+    assertPublishSpecLimit(specs);
     return specs;
   }
   for (const episode of document.episodes) await addEpisode(episode.id);
@@ -1114,6 +1147,7 @@ async function publishSpecs(root: string, document: ProductionDocument, targets?
     const asset = document.assets.find(item => item.id === assetId);
     if (asset) await addAsset(asset, `[工作台] 成片 · ${asset.name || basename(asset.path) || "视频"}`, "成片");
   }
+  assertPublishSpecLimit(specs);
   return specs;
 }
 
@@ -1197,9 +1231,9 @@ export async function publishProductionChanges(cwd: string, expectedRevision: nu
   const root = inspection.root;
   const document = inspection.document;
   const requestHash = publishRequestHash(input);
-  const appliedOperation = matchingOperation(document, input.requestId, "publish");
+  const appliedOperation = matchingOperation(document, input.requestId);
   if (appliedOperation) {
-    if (appliedOperation.requestHash !== requestHash) invalid("requestId 已被用于不同的发布请求", 409, "CANVAS_REQUEST_CONFLICT");
+    if (appliedOperation.kind !== "publish" || appliedOperation.requestHash !== requestHash) invalid("requestId 已被用于不同的发布请求", 409, "CANVAS_REQUEST_CONFLICT");
     const counts = parseOperationCounts(appliedOperation.detail);
     const bindings = appliedOperation.bindingId ? document.canvasBindings.filter(item => item.id === appliedOperation.bindingId) : [];
     return { document, ...counts, bindings, idempotent: true, canvasWritten: false };
@@ -1358,12 +1392,17 @@ export async function publishProductionChanges(cwd: string, expectedRevision: nu
       await writeWorkspaceFile(canvasState.absolutePath, serialized);
       canvasWritten = true;
     }
+    let saved: ProductionDocument;
+    try {
+      saved = await saveProduction(root, nextDocument!, expectedRevision, "canvas:publish");
+    } catch (cause) {
+      throw canvasCommitError(cause, canvasWritten);
+    }
+    const changedIds = new Set(changedBindings.map(binding => binding.id));
+    return { document: saved, created, updated, unchanged, bindings: saved.canvasBindings.filter(binding => changedIds.has(binding.id)), idempotent: created === 0 && updated === 0 && bindingChanges === 0, canvasWritten };
   } finally {
     releaseCanvasLock();
   }
-  const saved = await saveProduction(root, nextDocument!, expectedRevision, "canvas:publish");
-  const changedIds = new Set(changedBindings.map(binding => binding.id));
-  return { document: saved, created, updated, unchanged, bindings: saved.canvasBindings.filter(binding => changedIds.has(binding.id)), idempotent: created === 0 && updated === 0 && bindingChanges === 0, canvasWritten };
 }
 
 export type CanvasConflictStrategy = "useCanvas" | "keepProduction" | "createCopy" | "merge";
@@ -1595,7 +1634,7 @@ async function resolveKeepProduction(root: string, document: ProductionDocument,
   try {
     const nextCanvas = structuredClone(canvasState.data) as StoredCanvasFile & { nodes: StoredCanvasNode[] };
     let node = nextCanvas.nodes.find(item => item.id === binding.nodeId);
-      const productionRevision = document.revision + 1;
+    const productionRevision = document.revision + 1;
     const nodeId = node ? String(node.id) : crypto.randomUUID();
     const candidate = candidateNodeForSpec(spec, nodeId, node?.position ?? nextCanvasNodePosition(nextCanvas.nodes));
     const candidateSource = await describeCanvasNode(root, canvasState.canvasPath, candidate, mediaHasher(root));
@@ -1630,9 +1669,14 @@ async function resolveKeepProduction(root: string, document: ProductionDocument,
       entityId, entityRevision: spec.entityRevision, productionRevision, result: "resolved",
       requestHash: resolveRequestHash(input), detail: JSON.stringify({ strategy: "keepProduction" }), createdAt: Date.now(),
     });
+    let saved: ProductionDocument;
+    try {
+      saved = await saveProduction(root, nextDocument!, document.revision, "canvas:resolve:keepProduction");
+    } catch (cause) {
+      throw canvasCommitError(cause, canvasWritten);
+    }
+    return { document: saved, binding: saved.canvasBindings.find(item => item.id === bindingId) ?? nextBinding, strategy: input.strategy, status: "resolved" as const, idempotent: false, canvasWritten };
   } finally { release(); }
-  const saved = await saveProduction(root, nextDocument!, document.revision, "canvas:resolve:keepProduction");
-  return { document: saved, binding: saved.canvasBindings.find(item => item.id === bindingId) ?? nextBinding, strategy: input.strategy, status: "resolved" as const, idempotent: false, canvasWritten };
 }
 
 async function resolveMerge(root: string, document: ProductionDocument, binding: ProductionCanvasBinding, source: CanvasBridgeSource | undefined, input: CanvasConflictInput, actor?: CanvasBridgeActor) {
@@ -1693,9 +1737,14 @@ async function resolveMerge(root: string, document: ProductionDocument, binding:
       entityRevision: nextEpisode.revision, productionRevision: savedRevision, result: "resolved",
       requestHash: resolveRequestHash(input), detail: JSON.stringify({ strategy: "merge" }), createdAt: Date.now(),
     });
+    let saved: ProductionDocument;
+    try {
+      saved = await saveProduction(root, nextDocument!, document.revision, "canvas:resolve:merge");
+    } catch (cause) {
+      throw canvasCommitError(cause, canvasWritten);
+    }
+    return { document: saved, binding: saved.canvasBindings.find(item => item.id === binding.id) ?? nextBinding, strategy: input.strategy, status: "resolved" as const, idempotent: false, canvasWritten };
   } finally { release(); }
-  const saved = await saveProduction(root, nextDocument!, document.revision, "canvas:resolve:merge");
-  return { document: saved, binding: saved.canvasBindings.find(item => item.id === binding.id) ?? nextBinding, strategy: input.strategy, status: "resolved" as const, idempotent: false, canvasWritten };
 }
 
 async function canvasRequestAlreadyApplied(root: string, binding: ProductionCanvasBinding, requestId: string | undefined) {
@@ -1715,9 +1764,9 @@ export async function resolveCanvasConflict(cwd: string, expectedRevision: numbe
   const root = inspection.root;
   const document = inspection.document;
   const requestHash = resolveRequestHash(input);
-  const applied = matchingOperation(document, input.requestId, "resolve");
+  const applied = matchingOperation(document, input.requestId);
   if (applied) {
-    if (applied.requestHash !== requestHash) invalid("requestId 已被用于不同的冲突处理请求", 409, "CANVAS_REQUEST_CONFLICT");
+    if (applied.kind !== "resolve" || applied.requestHash !== requestHash) invalid("requestId 已被用于不同的冲突处理请求", 409, "CANVAS_REQUEST_CONFLICT");
     return {
       document,
       binding: applied.bindingId ? document.canvasBindings.find(item => item.id === applied.bindingId) : undefined,
