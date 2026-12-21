@@ -194,3 +194,30 @@ export type ProjectBudgetSummary = {
   pendingReviewCount: number;
   unknownCount: number;
 };
+
+export type ProjectBudgetBreakdownRow = {
+  key: string;
+  label: string;
+  currency: string;
+  operationCount: number;
+  entryCount: number;
+  estimated: string;
+  reserved: string;
+  settled: string;
+  released: string;
+  pendingReview: string;
+  unknownCount: number;
+  pendingReviewCount: number;
+  firstActivityAt: number;
+  lastActivityAt: number;
+};
+
+export type ProjectBudgetBreakdowns = {
+  byEpisode: ProjectBudgetBreakdownRow[];
+  byShot: ProjectBudgetBreakdownRow[];
+  byAssetGeneration: ProjectBudgetBreakdownRow[];
+  byBatch: ProjectBudgetBreakdownRow[];
+  byAttempt: ProjectBudgetBreakdownRow[];
+  byProviderModel: ProjectBudgetBreakdownRow[];
+  byDay: ProjectBudgetBreakdownRow[];
+};

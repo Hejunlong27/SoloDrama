@@ -189,11 +189,13 @@ function replayEntries(entries: ProjectBudgetLedgerEntry[], entriesById: Map<str
   return states;
 }
 
-export function replayProjectBudgetOperation(file: ProjectBudgetFile, operationId: string): ProjectBudgetOperationState | undefined {
-  const entries = file.ledger.filter(entry => entry.operationId === operationId);
-  if (!entries.length) return undefined;
-  const entriesById = new Map(file.ledger.map(entry => [entry.id, entry]));
+function operationStateOf(
+  operationId: string,
+  entries: ProjectBudgetLedgerEntry[],
+  entriesById: Map<string, ProjectBudgetLedgerEntry>,
+): ProjectBudgetOperationState {
   const state = replayEntries(entries, entriesById).get(operationId) ?? emptyReplayState();
+  const reservationEntry = entries.find(entry => entry.status === "reserved");
   return {
     operationId,
     currency: normalizeProjectBudgetCurrency(entries[0]!.currency),
@@ -207,8 +209,26 @@ export function replayProjectBudgetOperation(file: ProjectBudgetFile, operationI
     unknownUnpriced: state.unknownUnpriced,
     entries,
     latestEntry: entries.at(-1)!,
-    ...(entries.find(entry => entry.status === "reserved") ? { reservationEntry: entries.find(entry => entry.status === "reserved") } : {}),
+    ...(reservationEntry ? { reservationEntry } : {}),
   };
+}
+
+export function listProjectBudgetOperations(file: ProjectBudgetFile): ProjectBudgetOperationState[] {
+  const entriesByOperation = new Map<string, ProjectBudgetLedgerEntry[]>();
+  for (const entry of file.ledger) {
+    const entries = entriesByOperation.get(entry.operationId);
+    if (entries) entries.push(entry);
+    else entriesByOperation.set(entry.operationId, [entry]);
+  }
+  const entriesById = new Map(file.ledger.map(entry => [entry.id, entry]));
+  return [...entriesByOperation].map(([operationId, entries]) => operationStateOf(operationId, entries, entriesById));
+}
+
+export function replayProjectBudgetOperation(file: ProjectBudgetFile, operationId: string): ProjectBudgetOperationState | undefined {
+  const entries = file.ledger.filter(entry => entry.operationId === operationId);
+  if (!entries.length) return undefined;
+  const entriesById = new Map(file.ledger.map(entry => [entry.id, entry]));
+  return operationStateOf(operationId, entries, entriesById);
 }
 
 export function summarizeProjectBudget(file: ProjectBudgetFile, options: { currency?: string } = {}): ProjectBudgetSummary {

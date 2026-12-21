@@ -3,6 +3,7 @@ import {
   projectBudgetCurrencySchema,
   projectBudgetDecimalAmountSchema,
   projectBudgetLedgerEntrySchema,
+  projectBudgetLedgerStatusSchema,
   projectBudgetOperationTypeSchema,
 } from "@solodrama/production";
 
@@ -52,6 +53,23 @@ const linkageShape = {
   provider: z.string().trim().min(1).max(256).optional(),
   model: z.string().trim().min(1).max(256).optional(),
 };
+
+export const projectBudgetLedgerQuerySchema = z.strictObject({
+  currency: projectBudgetCurrencySchema.optional(),
+  operationId: z.string().trim().min(1).max(160).optional(),
+  operationType: projectBudgetOperationTypeSchema.optional(),
+  status: projectBudgetLedgerStatusSchema.optional(),
+  ...linkageShape,
+  from: z.coerce.number().finite().nonnegative().optional(),
+  to: z.coerce.number().finite().nonnegative().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+  offset: z.coerce.number().int().min(0).default(0),
+}).superRefine((input, context) => {
+  if (input.from !== undefined && input.to !== undefined && input.from > input.to) {
+    context.addIssue({ code: "custom", message: "查询起始时间不能晚于结束时间", path: ["from"] });
+  }
+});
+export type ProjectBudgetLedgerQuery = z.infer<typeof projectBudgetLedgerQuerySchema>;
 
 export const projectBudgetReserveInputSchema = z.strictObject({
   operationId: z.string().trim().min(1).max(160),

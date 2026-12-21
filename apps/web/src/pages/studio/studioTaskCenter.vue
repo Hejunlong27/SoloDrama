@@ -23,13 +23,22 @@
               </div>
             </header>
             <div class="batchProgress" :aria-label="`批次进度 ${Math.round(batch.progress * 100)}%`"><span :style="{ width: `${Math.round(batch.progress * 100)}%` }"></span></div>
-            <div class="batchMeta"><span>进度 {{ Math.round(batch.progress * 100) }}%</span><span>成功 {{ batch.succeeded }} · 失败 {{ batch.failed }} · 等待 {{ batch.queued }}</span><span>{{ formatBatchCost(batch.costActual) }}</span></div>
+            <div class="batchMeta"><span>进度 {{ Math.round(batch.progress * 100) }}%</span><span>成功 {{ batch.succeeded }} · 失败 {{ batch.failed }} · 等待 {{ batch.queued }}</span><span class="batchCost">{{ formatBatchCost(batch.costActual) }}</span></div>
             <div class="batchChildren">
               <div v-for="item in batch.items" :key="item.itemId" class="batchChild">
                 <span class="childIndex">#{{ item.index + 1 }}</span>
                 <span class="childTarget">{{ childTarget(item) }}</span>
                 <el-tag size="small" effect="plain" :type="stateTagType(batchItemState(item))">{{ stateLabel(batchItemState(item)) }}</el-tag>
-                <small v-if="item.error">{{ item.error }}</small>
+                <small v-if="item.error" class="childError">{{ item.error }}</small>
+                <div v-if="formatBatchItemCost(item)" class="childCost">费用：{{ formatBatchItemCost(item) }}</div>
+                <details v-if="item.attempts.length" class="attemptDetails">
+                  <summary>尝试记录 {{ item.attempts.length }} 次</summary>
+                  <div v-for="attempt in item.attempts" :key="attempt.attemptId" class="attemptRow">
+                    <span>#{{ attempt.attemptNo }} · {{ stateLabel(batchStatusState(attempt.state)) }} · {{ shortId(attempt.attemptId) }}</span>
+                    <small>{{ formatAttemptCost(attempt) }}</small>
+                    <small v-if="attempt.error" class="attemptError">{{ attempt.error }}</small>
+                  </div>
+                </details>
                 <button v-if="item.executionStatus === 'failed' || item.executionStatus === 'timeout'" type="button" :disabled="actionTaskId === `batch:${batch.batchId}`" @click="retryBatch(batch, [item.itemId])">重试</button>
               </div>
             </div>
@@ -58,7 +67,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import axios from "axios";
 import { ElButton, ElMessage, ElTag } from "element-plus";
 import { IconAlertTriangle, IconCheck, IconChecklist, IconClock, IconLoader2, IconRefresh, IconRotateClockwise, IconX } from "@tabler/icons-vue";
-import type { BatchCostSummary, BatchItem, BatchRecord, ProductionDocument } from "@solodrama/production";
+import type { BatchCostSummary, BatchItem, BatchItemAttempt, BatchRecord, ProductionDocument } from "@solodrama/production";
 import { projectStudioMediaTask, projectStudioProductionJob, projectStudioSkillRun, sortStudioTasks, type StudioMediaTaskRecord, type StudioTask, type StudioTaskState } from "@solodrama/node-shared/studioTasks";
 import { studioSkillRunsPath, type StudioSkillRun } from "@solodrama/node-shared/studioSkills";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
@@ -122,11 +131,14 @@ function batchState(batch: BatchRecord): StudioTaskState {
   if (batch.status === "completed") return "succeeded";
   return batch.status;
 }
+function batchStatusState(value: BatchItem["executionStatus"]): StudioTaskState {
+  if (value === "generating") return "running";
+  if (value === "completed") return "succeeded";
+  if (value === "queued") return "queued";
+  return value;
+}
 function batchItemState(item: BatchItem): StudioTaskState {
-  if (item.executionStatus === "generating") return "running";
-  if (item.executionStatus === "completed") return "succeeded";
-  if (item.executionStatus === "queued") return "queued";
-  return item.executionStatus;
+  return batchStatusState(item.executionStatus);
 }
 function matchesBatchFilter(batch: BatchRecord, value: typeof filter.value) {
   const state = batchState(batch);
@@ -139,14 +151,51 @@ function batchTitle(batch: BatchRecord) {
 function childTarget(item: BatchItem) {
   return `${item.targetType} · ${item.clientItemId || item.targetEntityId.slice(0, 12)}`;
 }
+function formatDecimal(value: string) {
+  const [whole, fraction = ""] = value.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const trimmed = fraction.replace(/0+$/, "");
+  return trimmed ? `${grouped}.${trimmed}` : grouped;
+}
+function moneyPart(label: string, cost?: { amount: string; currency: string }) {
+  if (!cost || cost.amount === "0") return "";
+  return `${label} ${cost.currency} ${formatDecimal(cost.amount)}`;
+}
+function joinCostParts(parts: string[], fallback: string, unknownCount = 0, pendingReviewCount = 0) {
+  const values = parts.filter(Boolean);
+  if (unknownCount) values.push(`未知 ${unknownCount} 项`);
+  if (pendingReviewCount) values.push(`待核对 ${pendingReviewCount} 项`);
+  return values.length ? values.join(" · ") : fallback;
+}
 function formatBatchCost(cost: BatchCostSummary) {
-  const parts = cost.entries.flatMap(entry => {
-    const amount = entry.settled !== "0" ? entry.settled : entry.reserved !== "0" ? entry.reserved : entry.estimated !== "0" ? entry.estimated : "0";
-    return amount === "0" ? [] : [`${entry.currency} ${amount}`];
-  });
-  if (cost.unknownCount) parts.push(`未知 ${cost.unknownCount}`);
-  if (cost.pendingReviewCount) parts.push(`待核对 ${cost.pendingReviewCount}`);
-  return parts.length ? parts.join(" · ") : "成本未知";
+  const parts = cost.entries.flatMap(entry => [
+    moneyPart("预估", { amount: entry.estimated, currency: entry.currency }),
+    moneyPart("预占", { amount: entry.reserved, currency: entry.currency }),
+    moneyPart("结算", { amount: entry.settled, currency: entry.currency }),
+    moneyPart("释放", { amount: entry.released, currency: entry.currency }),
+    moneyPart("待核对", { amount: entry.pendingReview, currency: entry.currency }),
+  ]);
+  return joinCostParts(parts, "无成本记录", cost.unknownCount, cost.pendingReviewCount);
+}
+function formatBatchItemCost(item: BatchItem) {
+  const parts = [
+    moneyPart("预估", item.costEstimate),
+    moneyPart("预占", item.costReserved),
+    moneyPart("结算", item.costActual),
+    moneyPart("释放", item.costReleased),
+    moneyPart("待核对", item.costPendingReview),
+  ];
+  return joinCostParts(parts, item.chargeStatus === "unknown" ? "费用未知" : item.chargeStatus === "pendingReview" ? "待核对金额未知" : "");
+}
+function formatAttemptCost(attempt: BatchItemAttempt) {
+  const parts = [
+    moneyPart("预估", attempt.costEstimate),
+    moneyPart("预占", attempt.costReserved),
+    moneyPart("结算", attempt.costActual),
+    moneyPart("释放", attempt.costReleased),
+    moneyPart("待核对", attempt.costPendingReview),
+  ];
+  return joinCostParts(parts, attempt.chargeStatus === "unknown" ? "费用未知" : attempt.chargeStatus === "pendingReview" ? "待核对金额未知" : "无费用记录");
 }
 function canCancelBatch(batch: BatchRecord) {
   return !batch.cancelRequested && ["queued", "generating"].includes(batch.status);
@@ -286,7 +335,14 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); document.removeEventLis
 .batchChild { flex-wrap: wrap; gap: 7px; min-height: 26px; font-size: 10px; }
 .batchChild .childIndex { color: var(--studio-text-muted); }
 .batchChild .childTarget { min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.batchChild small { flex-basis: 100%; color: var(--studio-danger); overflow-wrap: anywhere; }
+.batchChild .childError { flex-basis: 100%; color: var(--studio-danger); overflow-wrap: anywhere; }
+.batchChild .childCost { flex-basis: 100%; color: var(--studio-text-muted); font-size: 10px; }
+.batchCost { color: var(--studio-text); font-variant-numeric: tabular-nums; }
+.attemptDetails { flex-basis: 100%; margin: 2px 0 4px 14px; color: var(--studio-text-muted); font-size: 10px; }
+.attemptDetails summary { cursor: pointer; }
+.attemptRow { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 5px; padding-left: 8px; border-left: 2px solid var(--studio-border); }
+.attemptRow small { flex-basis: auto; color: var(--studio-text-muted); overflow-wrap: anywhere; }
+.attemptRow .attemptError { flex-basis: 100%; color: var(--studio-danger); }
 .batchCard.failed .batchProgress span, .batchCard.interrupted .batchProgress span, .batchCard.timeout .batchProgress span { background: var(--studio-danger); }
 .batchCard.completed .batchProgress span { background: var(--studio-success); }
 </style>
