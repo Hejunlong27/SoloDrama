@@ -13,6 +13,28 @@
           <div class="taskFilters"><button v-for="item in filters" :key="item.value" type="button" :class="{ active: filter === item.value }" @click="filter = item.value">{{ item.label }}<b>{{ filterCount(item.value) }}</b></button></div>
           <el-button :icon="IconRefresh" :loading="loading" @click="load">刷新</el-button>
         </div>
+        <div v-if="visibleBatches.length" class="batchList">
+          <article v-for="batch in visibleBatches" :key="batch.batchId" class="batchCard" :class="batchState(batch)">
+            <header class="batchHeader">
+              <div class="batchTitle"><strong>{{ batchTitle(batch) }}</strong><el-tag size="small" effect="plain" :type="stateTagType(batchState(batch))">{{ stateLabel(batchState(batch)) }}</el-tag></div>
+              <div class="batchActions">
+                <button v-if="canCancelBatch(batch)" type="button" :disabled="actionTaskId === `batch:${batch.batchId}`" @click="cancelBatch(batch)">取消批次</button>
+                <button v-if="canRetryBatch(batch)" type="button" :disabled="actionTaskId === `batch:${batch.batchId}`" @click="retryBatch(batch)">重试失败项</button>
+              </div>
+            </header>
+            <div class="batchProgress" :aria-label="`批次进度 ${Math.round(batch.progress * 100)}%`"><span :style="{ width: `${Math.round(batch.progress * 100)}%` }"></span></div>
+            <div class="batchMeta"><span>进度 {{ Math.round(batch.progress * 100) }}%</span><span>成功 {{ batch.succeeded }} · 失败 {{ batch.failed }} · 等待 {{ batch.queued }}</span><span>{{ formatBatchCost(batch.costActual) }}</span></div>
+            <div class="batchChildren">
+              <div v-for="item in batch.items" :key="item.itemId" class="batchChild">
+                <span class="childIndex">#{{ item.index + 1 }}</span>
+                <span class="childTarget">{{ childTarget(item) }}</span>
+                <el-tag size="small" effect="plain" :type="stateTagType(batchItemState(item))">{{ stateLabel(batchItemState(item)) }}</el-tag>
+                <small v-if="item.error">{{ item.error }}</small>
+                <button v-if="item.executionStatus === 'failed' || item.executionStatus === 'timeout'" type="button" :disabled="actionTaskId === `batch:${batch.batchId}`" @click="retryBatch(batch, [item.itemId])">重试</button>
+              </div>
+            </div>
+          </article>
+        </div>
         <div class="taskList" v-loading="loading && !tasks.length">
           <article v-for="task in visibleTasks" :key="task.id" class="taskItem" :class="task.state">
             <div class="stateMark" aria-hidden="true"><component :is="stateIcon(task.state)" :size="17" /></div>
@@ -36,7 +58,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import axios from "axios";
 import { ElButton, ElMessage, ElTag } from "element-plus";
 import { IconAlertTriangle, IconCheck, IconChecklist, IconClock, IconLoader2, IconRefresh, IconRotateClockwise, IconX } from "@tabler/icons-vue";
-import type { ProductionDocument } from "@solodrama/production";
+import type { BatchCostSummary, BatchItem, BatchRecord, ProductionDocument } from "@solodrama/production";
 import { projectStudioMediaTask, projectStudioProductionJob, projectStudioSkillRun, sortStudioTasks, type StudioMediaTaskRecord, type StudioTask, type StudioTaskState } from "@solodrama/node-shared/studioTasks";
 import { studioSkillRunsPath, type StudioSkillRun } from "@solodrama/node-shared/studioSkills";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
@@ -45,6 +67,7 @@ const visible = defineModel<boolean>({ default: false });
 const props = defineProps<{ directory: string }>();
 const loading = ref(false);
 const tasks = ref<StudioTask[]>([]);
+const batches = ref<BatchRecord[]>([]);
 const filter = ref<"all" | "running" | "failed" | "history">("all");
 const actionTaskId = ref("");
 const drawerRef = ref<HTMLElement>();
@@ -52,14 +75,16 @@ let previousFocus: HTMLElement | null = null;
 const productionRevision = ref(0);
 const filters = [{ label: "全部", value: "all" as const }, { label: "进行中", value: "running" as const }, { label: "失败", value: "failed" as const }, { label: "历史", value: "history" as const }];
 const visibleTasks = computed(() => tasks.value.filter(task => filter.value === "all" ? true : filter.value === "running" ? task.state === "running" || task.state === "queued" : filter.value === "failed" ? task.state === "failed" || task.state === "timeout" || task.state === "interrupted" || task.state === "needsReview" : ["succeeded", "cancelled", "failed", "timeout", "needsReview"].includes(task.state)));
+const visibleBatches = computed(() => batches.value.filter(batch => matchesBatchFilter(batch, filter.value)));
 const summary = computed(() => [
-  { label: "进行中", value: tasks.value.filter(task => task.state === "running" || task.state === "queued").length, hint: "正在执行或等待执行" },
-  { label: "成功", value: tasks.value.filter(task => task.state === "succeeded").length, hint: "已完成的任务" },
-  { label: "异常", value: tasks.value.filter(task => task.state === "failed" || task.state === "timeout" || task.state === "interrupted" || task.state === "needsReview").length, hint: "失败、超时、结果未知或待处理" },
+  { label: "进行中", value: tasks.value.filter(task => task.state === "running" || task.state === "queued").length + batches.value.filter(batch => ["queued", "generating"].includes(batch.status)).length, hint: "正在执行或等待执行" },
+  { label: "成功", value: tasks.value.filter(task => task.state === "succeeded").length + batches.value.filter(batch => batch.status === "completed").length, hint: "已完成的任务" },
+  { label: "异常", value: tasks.value.filter(task => ["failed", "timeout", "interrupted", "needsReview"].includes(task.state)).length + batches.value.filter(batch => ["failed", "timeout", "interrupted"].includes(batch.status)).length, hint: "失败、超时、结果未知或待处理" },
   { label: "结果", value: tasks.value.reduce((sum, task) => sum + (task.resultCount ?? 0), 0), hint: "已登记结果数量" },
 ]);
 function filterCount(value: typeof filter.value) {
-  return value === "all" ? tasks.value.length : value === "running" ? tasks.value.filter(task => task.state === "running" || task.state === "queued").length : value === "failed" ? tasks.value.filter(task => task.state === "failed" || task.state === "timeout" || task.state === "interrupted" || task.state === "needsReview").length : tasks.value.filter(task => ["succeeded", "cancelled", "failed", "timeout", "needsReview"].includes(task.state)).length;
+  const taskCount = value === "all" ? tasks.value.length : value === "running" ? tasks.value.filter(task => task.state === "running" || task.state === "queued").length : value === "failed" ? tasks.value.filter(task => task.state === "failed" || task.state === "timeout" || task.state === "interrupted" || task.state === "needsReview").length : tasks.value.filter(task => ["succeeded", "cancelled", "failed", "timeout", "needsReview"].includes(task.state)).length;
+  return taskCount + batches.value.filter(batch => matchesBatchFilter(batch, value)).length;
 }
 async function readStudioSkillRuns(directory: string) {
   const files = useWorkspaceFiles(directory);
@@ -73,20 +98,83 @@ async function load() {
   if (!props.directory || loading.value) return;
   loading.value = true;
   try {
-    const [mediaResponse, production, skillRuns] = await Promise.all([
+    const [mediaResponse, production, skillRuns, batchResponse] = await Promise.all([
       axios.get<{ code: number; data: StudioMediaTaskRecord[]; message?: string }>("/api/ai/media/tasks/list", { params: { directory: props.directory, limit: 500 }, headers: { "x-solodrama-workspace": "1" } }),
       http<ProductionDocument>({ method: "GET", url: "/api/production/get", params: { directory: props.directory } }),
       readStudioSkillRuns(props.directory),
+      http<{ batches: BatchRecord[] }>({ method: "GET", url: "/api/production/batch/list", params: { directory: props.directory, limit: 50 } }).catch(() => ({ batches: [] })),
     ]);
     if (mediaResponse.data.code !== 200 || !Array.isArray(mediaResponse.data.data)) throw new Error(mediaResponse.data.message || "读取媒体任务失败");
     productionRevision.value = production.revision;
+    batches.value = batchResponse.batches ?? [];
+    const batchTaskIds = new Set(batches.value.flatMap(batch => batch.items.flatMap(item => [item.mediaTaskId, item.generationJobId, item.itemId].filter((value): value is string => !!value))));
+    const batchJobIds = new Set(batches.value.flatMap(batch => batch.items.map(item => item.generationJobId ?? item.itemId)));
     tasks.value = sortStudioTasks([
-      ...mediaResponse.data.data.map(projectStudioMediaTask),
-      ...production.generationJobs.map(projectStudioProductionJob),
+      ...mediaResponse.data.data.filter(task => !batchTaskIds.has(task.taskId)).map(projectStudioMediaTask),
+      ...production.generationJobs.filter(job => !job.batchId && !batchJobIds.has(job.id)).map(projectStudioProductionJob),
       ...skillRuns.map(projectStudioSkillRun),
     ]);
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "读取任务失败"); }
   finally { loading.value = false; }
+}
+function batchState(batch: BatchRecord): StudioTaskState {
+  if (batch.status === "generating") return "running";
+  if (batch.status === "completed") return "succeeded";
+  return batch.status;
+}
+function batchItemState(item: BatchItem): StudioTaskState {
+  if (item.executionStatus === "generating") return "running";
+  if (item.executionStatus === "completed") return "succeeded";
+  if (item.executionStatus === "queued") return "queued";
+  return item.executionStatus;
+}
+function matchesBatchFilter(batch: BatchRecord, value: typeof filter.value) {
+  const state = batchState(batch);
+  return value === "all" ? true : value === "running" ? state === "running" || state === "queued" : value === "failed" ? ["failed", "timeout", "interrupted"].includes(state) : ["succeeded", "cancelled", "failed", "timeout", "interrupted"].includes(state);
+}
+function batchTitle(batch: BatchRecord) {
+  const labels: Record<string, string> = { shotVideo: "批量镜头视频", assetReference: "批量素材参考图", episodeScriptImport: "批量分集剧本写入", write: "批量数据写入" };
+  return `${labels[batch.operationKind] ?? batch.operationKind} · ${batch.total} 项`;
+}
+function childTarget(item: BatchItem) {
+  return `${item.targetType} · ${item.clientItemId || item.targetEntityId.slice(0, 12)}`;
+}
+function formatBatchCost(cost: BatchCostSummary) {
+  const parts = cost.entries.flatMap(entry => {
+    const amount = entry.settled !== "0" ? entry.settled : entry.reserved !== "0" ? entry.reserved : entry.estimated !== "0" ? entry.estimated : "0";
+    return amount === "0" ? [] : [`${entry.currency} ${amount}`];
+  });
+  if (cost.unknownCount) parts.push(`未知 ${cost.unknownCount}`);
+  if (cost.pendingReviewCount) parts.push(`待核对 ${cost.pendingReviewCount}`);
+  return parts.length ? parts.join(" · ") : "成本未知";
+}
+function canCancelBatch(batch: BatchRecord) {
+  return !batch.cancelRequested && ["queued", "generating"].includes(batch.status);
+}
+function canRetryBatch(batch: BatchRecord) {
+  return !batch.cancelRequested && batch.items.some(item => item.executionStatus === "failed" || item.executionStatus === "timeout");
+}
+async function cancelBatch(batch: BatchRecord) {
+  if (actionTaskId.value) return;
+  const id = `batch:${batch.batchId}`;
+  actionTaskId.value = id;
+  try {
+    await http({ method: "POST", url: "/api/production/batch/cancel", data: { directory: props.directory, batchId: batch.batchId, expectedBatchRevision: batch.revision } });
+    ElMessage.success("已发送批次取消请求");
+    await load();
+  } catch (error) { ElMessage.error(error instanceof Error ? error.message : "取消批次失败"); }
+  finally { actionTaskId.value = ""; }
+}
+async function retryBatch(batch: BatchRecord, itemIds?: string[]) {
+  if (actionTaskId.value) return;
+  const id = `batch:${batch.batchId}`;
+  actionTaskId.value = id;
+  try {
+    await http({ method: "POST", url: "/api/production/batch/retry", data: { directory: props.directory, batchId: batch.batchId, expectedBatchRevision: batch.revision, requestId: crypto.randomUUID(), ...(itemIds ? { itemIds } : {}) } });
+    ElMessage.success("已创建重试批次");
+    await load();
+  } catch (error) { ElMessage.error(error instanceof Error ? error.message : "重试批次失败"); }
+  finally { actionTaskId.value = ""; }
 }
 
 async function cancelTask(task: StudioTask) {
@@ -151,7 +239,7 @@ watch([visible, () => props.directory], ([open]) => {
   document.addEventListener("keydown", handleDialogKeydown);
   void nextTick(() => drawerRef.value?.querySelector<HTMLElement>("button")?.focus());
   void load();
-  timer = setInterval(() => { if (!loading.value && tasks.value.some(task => task.state === "running" || task.state === "queued")) void load(); }, 3000);
+  timer = setInterval(() => { if (!loading.value && (tasks.value.some(task => task.state === "running" || task.state === "queued") || batches.value.some(batch => ["queued", "generating", "interrupted"].includes(batch.status)))) void load(); }, 3000);
 }, { immediate: true });
 onBeforeUnmount(() => { if (timer) clearInterval(timer); document.removeEventListener("keydown", handleDialogKeydown); });
 </script>
@@ -181,4 +269,24 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); document.removeEventLis
 .taskItem.failed .stateMark, .taskItem.interrupted .stateMark { color: var(--studio-danger); background: var(--el-color-danger-light-9); }
 .emptyTasks strong { color: var(--studio-text); }
 .taskItem.timeout .stateMark { color: #ff8d8d; background: #332020; }
+.batchList { max-height: 46vh; overflow: auto; padding: 12px 22px 0; }
+.batchCard { padding: 12px; border: 1px solid var(--studio-border); border-radius: 11px; background: var(--studio-surface-soft); }
+.batchCard + .batchCard { margin-top: 8px; }
+.batchHeader, .batchTitle, .batchActions, .batchMeta, .batchChild { display: flex; align-items: center; }
+.batchHeader { justify-content: space-between; gap: 10px; }
+.batchTitle { gap: 8px; min-width: 0; }
+.batchTitle strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.batchActions { gap: 5px; }
+.batchActions button, .batchChild button { min-height: 25px; padding: 0 8px; border: 1px solid var(--studio-border); border-radius: 6px; color: var(--studio-text-soft); background: var(--studio-surface); font: inherit; font-size: 10px; cursor: pointer; }
+.batchActions button:hover, .batchChild button:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+.batchProgress { height: 5px; margin-top: 10px; overflow: hidden; border-radius: 999px; background: var(--studio-surface-muted); }
+.batchProgress span { display: block; height: 100%; border-radius: inherit; background: var(--el-color-primary); }
+.batchMeta { flex-wrap: wrap; gap: 12px; margin-top: 8px; color: var(--studio-text-muted); font-size: 10px; }
+.batchChildren { display: grid; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--studio-border-soft); }
+.batchChild { flex-wrap: wrap; gap: 7px; min-height: 26px; font-size: 10px; }
+.batchChild .childIndex { color: var(--studio-text-muted); }
+.batchChild .childTarget { min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batchChild small { flex-basis: 100%; color: var(--studio-danger); overflow-wrap: anywhere; }
+.batchCard.failed .batchProgress span, .batchCard.interrupted .batchProgress span, .batchCard.timeout .batchProgress span { background: var(--studio-danger); }
+.batchCard.completed .batchProgress span { background: var(--studio-success); }
 </style>

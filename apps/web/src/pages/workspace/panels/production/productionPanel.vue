@@ -21,6 +21,7 @@
         </div>
       </div>
       <div class="headerActions">
+        <el-button v-if="studioKind === 'shortDrama' && props.directory" size="small" :icon="IconChecklist" @click="batchVisible = true">批量生产</el-button>
         <el-button v-if="props.openTasks" size="small" :icon="IconReceipt" @click="props.openTasks?.()">任务</el-button>
         <el-button v-if="props.openAgent" size="small" :icon="IconMessageChatbot" @click="props.openAgent?.()">Agent</el-button>
         <el-dropdown v-if="studioKind === 'shortDrama'" trigger="click" @command="handleAiCommand">
@@ -317,13 +318,14 @@
       <template #footer><el-button @click="scriptAnalysisVisible = false">关闭</el-button><el-button type="primary" :loading="understanding" @click="understand">开始解析</el-button></template>
     </el-dialog>
     <voiceDesignDialog v-if="document" v-model="voiceDesignerVisible" :directory="directory" :document="document" :characterId="voiceDesignerCharacterId" :audioModels="audioModels" @dirty="markDirty" @generate="generateVoiceDesign" />
+    <batchExecutionDialog v-if="document" v-model="batchVisible" :directory="directory" :document="document" :mediaModels="mediaModels" @submitted="onBatchSubmitted" />
   </section>
 </template><script setup lang="ts">
 import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { computed, nextTick, onMounted, onScopeDispose, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { IconArrowLeft, IconCheck, IconCpu, IconDots, IconFolderOpen, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconReceipt, IconRefresh, IconSparkles, IconVector } from "@tabler/icons-vue";
+import { IconArrowLeft, IconCheck, IconChecklist, IconCpu, IconDots, IconFolderOpen, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconReceipt, IconRefresh, IconSparkles, IconVector } from "@tabler/icons-vue";
 import { episodeScriptPath, groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveGenerationExecutionStatus, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, summarizeProductionStages, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type StageIssue, type StageStatus, type StageSummary, type ScriptUnderstanding, type VideoModelCapability, type VideoPromptMode } from "@solodrama/production";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { dimensionsFor, projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
@@ -341,6 +343,7 @@ import productionTimeline from "./productionTimeline.vue";
 import creationProcess from "./creationProcess.vue";
 import scriptReader from "./scriptReader.vue";
 import voiceDesignDialog from "./voiceDesignDialog.vue";
+import batchExecutionDialog from "./batchExecutionDialog.vue";
 import generationModelDialog from "./generationModelDialog.vue";
 import costLedger from "./costLedger.vue";
 import reviewPackagePanel from "./reviewPackagePanel.vue";
@@ -422,6 +425,7 @@ const assetView = ref<"design" | "creation">("design");
 const storyboardModule = ref<"shot" | "creation">("shot");
 const globalStyleVisible = ref(false);
 const modelSettingsVisible = ref(false);
+const batchVisible = ref(false);
 const scriptAnalysisVisible = ref(false);
 const scriptAnalysisTitle = ref("");
 const syncDocumentLoading = ref(false);
@@ -954,6 +958,11 @@ function openAssetDesigner(kind: "character" | "location" | "prop", id: string, 
 function openVoiceDesigner(characterId: string) {
   voiceDesignerCharacterId.value = characterId;
   voiceDesignerVisible.value = true;
+}
+
+function onBatchSubmitted() {
+  void load();
+  props.openTasks?.();
 }
 function addAssetEntity(kind: "character" | "location" | "prop") {
   if (!document.value) return;
