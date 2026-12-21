@@ -19,8 +19,8 @@ export type ReviewPackageInfoInput = {
 
 export type ReviewMaterialKey = "rights" | "titleConfirmation";
 
-type ReviewMaterialStatus = "missing" | "draft" | "unsigned" | "provided" | "verified" | "rejected";
-type ReviewMaterialPolicy = {
+export type ReviewMaterialStatus = "missing" | "draft" | "unsigned" | "provided" | "verified" | "rejected";
+export type ReviewMaterialPolicy = {
   rights: "verified";
   titleConfirmation: "template" | "verified";
 };
@@ -237,6 +237,77 @@ async function ensureUnsignedTemplate(root: string, value: unknown, unsignedRela
   if (!text(material.editablePath)) material.editablePath = editableRelative;
   if (!text(material.editableDocxPath)) material.editableDocxPath = editableDocxRelative;
   return material;
+}
+
+export type ReviewPackageMaterialSnapshot = {
+  status: ReviewMaterialStatus;
+  path: string;
+  fileHash: string | null;
+  fileExists: boolean;
+  verificationStale: boolean;
+  verifiedAt: string | null;
+  verifiedBy: string | null;
+  version: number;
+};
+
+export type ReviewPackageSnapshot = {
+  packageDirectory: string;
+  manifestPath: string;
+  manifestSha256: string | null;
+  exists: boolean;
+  requirements: {
+    ready: boolean;
+    missing: string[];
+    materialPolicy: ReviewMaterialPolicy;
+  };
+  rights: ReviewPackageMaterialSnapshot;
+  titleConfirmation: ReviewPackageMaterialSnapshot;
+};
+
+function materialSnapshot(material: ReviewMaterialRecord): ReviewPackageMaterialSnapshot {
+  return {
+    status: materialStatus(material.status) ?? "missing",
+    path: text(material.path),
+    fileHash: text(material.fileHash) || null,
+    fileExists: material.fileExists === true,
+    verificationStale: material.verificationStale === true,
+    verifiedAt: text(material.verifiedAt) || null,
+    verifiedBy: text(material.verifiedBy) || null,
+    version: Number.isFinite(Number(material.version)) ? Math.max(0, Math.trunc(Number(material.version))) : 0,
+  };
+}
+
+export async function getReviewPackageSnapshot(cwd: string, packageDirectory = defaultPackageDirectory): Promise<ReviewPackageSnapshot> {
+  const paths = await packagePaths(cwd, packageDirectory);
+  const manifestLabel = relativePath(paths.root, paths.manifest);
+  const info = await lstat(paths.manifest).catch((error: NodeJS.ErrnoException) => error.code === "ENOENT" ? null : Promise.reject(error));
+  if (!info?.isFile() || info.isSymbolicLink()) {
+    return {
+      packageDirectory: relativePath(paths.root, paths.packageRoot) || defaultPackageDirectory,
+      manifestPath: manifestLabel,
+      manifestSha256: null,
+      exists: false,
+      requirements: { ready: false, missing: ["review-package.json"], materialPolicy: legacyMaterialPolicy },
+      rights: { status: "missing", path: "", fileHash: null, fileExists: false, verificationStale: false, verifiedAt: null, verifiedBy: null, version: 0 },
+      titleConfirmation: { status: "missing", path: "", fileHash: null, fileExists: false, verificationStale: false, verifiedAt: null, verifiedBy: null, version: 0 },
+    };
+  }
+  const bytes = await readFile(paths.manifest);
+  const manifest = await normalizeReviewManifest(paths.root, JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, "")) as Record<string, unknown>);
+  const requirements = record(manifest.requirements);
+  return {
+    packageDirectory: relativePath(paths.root, paths.packageRoot) || defaultPackageDirectory,
+    manifestPath: manifestLabel,
+    manifestSha256: createHash("sha256").update(bytes).digest("hex"),
+    exists: true,
+    requirements: {
+      ready: requirements.ready === true,
+      missing: Array.isArray(requirements.missing) ? requirements.missing.flatMap(item => typeof item === "string" ? [item] : []) : [],
+      materialPolicy: materialPolicy(manifest),
+    },
+    rights: materialSnapshot(record(manifest.rights)),
+    titleConfirmation: materialSnapshot(record(manifest.titleConfirmation)),
+  };
 }
 
 export async function getReviewPackageInfo(cwd: string, packageDirectory = defaultPackageDirectory) {

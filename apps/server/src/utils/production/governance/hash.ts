@@ -191,3 +191,18 @@ export async function resolveApprovalTarget(root: string, document: ProductionDo
 export function productionDocumentHash(document: ProductionDocument) {
   return hashCanonical(stableValue(document));
 }
+
+export function timelineHash(document: ProductionDocument) {
+  return hashCanonical(stableValue(document.timeline));
+}
+
+export function selectionHash(document: ProductionDocument) {
+  return hashCanonical(selectedTakeSnapshots(document));
+}
+
+export function selectedTakeSnapshots(document: ProductionDocument) {
+  return document.episodes.flatMap(episode => episode.scenes.flatMap(scene => scene.shots.flatMap(shot => {
+    const take = shot.selectedTakeId ? shot.takes.find(item => item.id === shot.selectedTakeId) : undefined;
+    return take ? [{ episodeId: episode.id, shotId: shot.id, takeId: take.id, assetId: take.outputAssetId ?? null }] : [];
+  })));
+}

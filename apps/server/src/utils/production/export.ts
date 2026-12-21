@@ -76,7 +76,7 @@ function timelineVideoClips(document: ProductionDocument): ExportClip[] {
       }] : [];
     });
 }
-async function inspectWorkspaceFile(root: string, path: string) {
+export async function inspectWorkspaceFile(root: string, path: string) {
   if (!path) return { ok: false, resolvedPath: "", bytes: 0, reason: "missing" };
   try {
     const resolved = await resolveWorkspacePath(root, path);
@@ -119,7 +119,7 @@ async function sourceFiles(root: string, document: ProductionDocument, assetIds:
   }
   return { files, blockers };
 }
-async function formalQc(document: ProductionDocument, root: string, width: number, height: number, fps: number, options: { requireAudio?: boolean; requireSubtitle?: boolean }) {
+export async function formalQc(document: ProductionDocument, root: string, width: number, height: number, fps: number, options: { requireAudio?: boolean; requireSubtitle?: boolean }) {
   const blockers = validOutputConfig(width, height, fps);
   const warnings: ProductionExportBlocker[] = [];
   const seen = new Set<string>();
