@@ -25,16 +25,45 @@ export const productionAssetSchema = z.object({
   createdAt: timestamp,
 });
 
+export const canvasSyncStatusSchema = z.enum(["synced", "canvasChanged", "productionChanged", "conflict", "sourceMissing", "targetMissing"]);
+
 export const canvasBindingSchema = z.object({
   id,
   sourceId: z.string().regex(/^[a-f0-9]{64}$/),
   entityType: z.enum(["episode", "character", "location", "prop", "shot", "asset"]),
   entityId: id,
+  productionEntityId: id.optional(),
+  productionRevision: z.number().int().nonnegative().optional(),
+  entityRevision: z.number().int().nonnegative().optional(),
   canvasPath: z.string().min(1).max(4096),
   nodeId: z.string().min(1).max(512),
   relation: z.enum(["source", "reference", "output"]).default("source"),
   sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
+  canvasHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  productionHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  syncStatus: canvasSyncStatusSchema.optional(),
+  lastSyncedAt: timestamp.optional(),
   importedAt: timestamp,
+  updatedAt: timestamp.optional(),
+});
+
+export const canvasOperationSchema = z.object({
+  id,
+  requestId: z.string().min(1).max(128).optional(),
+  kind: z.enum(["import", "publish", "resolve"]),
+  action: z.enum(["create", "update", "noop", "resolve"]),
+  actorId: z.string().min(1).max(128).optional(),
+  actorRole: z.enum(["admin", "user", "system"]).optional(),
+  sourceId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  canvasPath: z.string().min(1).max(4096).optional(),
+  entityType: z.enum(["episode", "character", "location", "prop", "shot", "asset"]).optional(),
+  entityId: id.optional(),
+  entityRevision: z.number().int().nonnegative().optional(),
+  productionRevision: z.number().int().nonnegative().optional(),
+  result: z.enum(["created", "updated", "unchanged", "resolved"]),
+  requestHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  detail: z.string().max(2000).optional(),
+  createdAt: timestamp,
 });
 
 export const generationJobSchema = z.object({
@@ -511,6 +540,7 @@ export const productionDocumentSchema = z.object({
   episodes: z.array(episodeSchema).default([]),
   assets: z.array(productionAssetSchema).default([]),
   canvasBindings: z.array(canvasBindingSchema).default([]),
+  canvasOperations: z.array(canvasOperationSchema).max(100).default([]),
   generationJobs: z.array(generationJobSchema).default([]),
   storyboardSheets: z.array(storyboardSheetSchema).default([]),
   episodeVideoJobs: z.array(episodeVideoJobSchema).default([]),
@@ -564,6 +594,8 @@ export const scriptUnderstandingSchema = z.object({
 
 export type ProductionAsset = z.infer<typeof productionAssetSchema>;
 export type ProductionCanvasBinding = z.infer<typeof canvasBindingSchema>;
+export type ProductionCanvasOperation = z.infer<typeof canvasOperationSchema>;
+export type CanvasSyncStatus = z.infer<typeof canvasSyncStatusSchema>;
 export type GenerationExecutionStatus = z.infer<typeof generationExecutionStatusSchema>;
 export type ProductionGenerationJob = z.infer<typeof generationJobSchema>;
 export type ProductionStoryboardCell = z.infer<typeof storyboardCellSchema>;
@@ -596,5 +628,5 @@ export function emptyComicDocument(): ComicDocument {
 
 export function emptyProductionDocument(name: string): ProductionDocument {
   const now = Date.now();
-  return { schemaVersion: 2, revision: 0, id: crypto.randomUUID(), name, description: "", storyIdea: "", synopsis: "", world: "", characters: [], locations: [], props: [], storyTimeline: [], continuityWarnings: [], episodes: [], assets: [], timeline: [], canvasBindings: [], generationJobs: [], storyboardSheets: [], episodeVideoJobs: [], output: { aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4", subtitle: { enabled: true, preset: "tiktok", fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.08 } }, sources: [], revisions: [], confirmedSections: {}, createdAt: now, updatedAt: now };
+  return { schemaVersion: 2, revision: 0, id: crypto.randomUUID(), name, description: "", storyIdea: "", synopsis: "", world: "", characters: [], locations: [], props: [], storyTimeline: [], continuityWarnings: [], episodes: [], assets: [], timeline: [], canvasBindings: [], canvasOperations: [], generationJobs: [], storyboardSheets: [], episodeVideoJobs: [], output: { aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, format: "mp4", subtitle: { enabled: true, preset: "tiktok", fontFamily: "思源黑体", fontSize: 42, textColor: "#FFFFFF", strokeColor: "#111111", backgroundColor: "transparent", safeArea: 0.08 } }, sources: [], revisions: [], confirmedSections: {}, createdAt: now, updatedAt: now };
 }
