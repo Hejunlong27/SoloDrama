@@ -27,6 +27,7 @@ import { prepareProductionGeneration, type PreparedProductionGeneration, type Pr
 import { mutateProduction, readProduction } from "../store";
 import { batchInputSnapshotBytes, canonicalBatchJson, computeBatchInputSnapshotHash, computeBatchPlanHash, hashBatchValue, type BatchPlanFingerprintItem } from "./state";
 import { batchStore, type BatchActor, type BatchGenerationLink, type BatchScope } from "./store";
+import { batchBudgetPort } from "./budget";
 
 const mediaTargetSchema = z.strictObject({
   clientItemId: z.string().trim().min(1).max(128).optional(),
@@ -301,7 +302,7 @@ async function buildMediaPlan(cwd: string, document: ProductionDocument, input: 
     concurrency: input.concurrency,
     ...(input.costLimit ? { costLimit: input.costLimit } : {}),
   });
-  if (parsed.costLimit) invalid("Phase 3 项目预算服务尚未接入，不能启用 costLimit", 409, "BATCH_BUDGET_UNAVAILABLE");
+  if (parsed.costLimit && batchBudgetPort.capability() !== "projectBudget") invalid("Phase 3 项目预算服务尚未接入，不能启用 costLimit", 409, "BATCH_BUDGET_UNAVAILABLE");
   const clientCounts = new Map<string, number>();
   const targetCounts = new Map<string, number>();
   for (const target of parsed.targets) targetCounts.set(targetKey(target), (targetCounts.get(targetKey(target)) ?? 0) + 1);
@@ -501,7 +502,7 @@ export async function previewMediaGenerationBatch(cwd: string, expectedRevision:
 
 export async function submitMediaGenerationBatch(cwd: string, rawInput: MediaBatchSubmitInput, actor?: BatchActor | null): Promise<MediaBatchSubmitResult> {
   const input = mediaSubmitInputSchema.parse(rawInput);
-  if (input.costLimit) invalid("Phase 3 项目预算服务尚未接入，不能启用 costLimit", 409, "BATCH_BUDGET_UNAVAILABLE");
+  if (input.costLimit && batchBudgetPort.capability() !== "projectBudget") invalid("Phase 3 项目预算服务尚未接入，不能启用 costLimit", 409, "BATCH_BUDGET_UNAVAILABLE");
   const scope = await batchStore.resolveScope(cwd, actor);
   const document = await readProduction(cwd);
   if (!document) invalid("Production 数据尚未初始化，无法提交媒体批次", 409, "BATCH_PROJECT_NOT_READY");

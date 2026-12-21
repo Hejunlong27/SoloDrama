@@ -945,6 +945,161 @@ export async function importCanvasChanges(cwd: string, expectedRevision: number,
   };
 }
 
+export type CanvasBatchImportItem = {
+  sourceId: string;
+  targetType?: CanvasSuggestedTarget;
+  targetId?: string;
+  expectedSourceHash?: string;
+};
+
+export type CanvasBatchImportInput = {
+  items: CanvasBatchImportItem[];
+  requestId?: string;
+};
+
+export type CanvasBatchImportPlanItem = {
+  sourceId: string;
+  canvasPath?: string;
+  nodeId?: string;
+  label?: string;
+  kind?: CanvasSourceKind;
+  sourceHash?: string;
+  action: "create" | "update" | "unchanged" | "conflict" | "invalid";
+  targetType?: CanvasSuggestedTarget;
+  targetId?: string;
+  reason?: string;
+};
+
+export type CanvasBatchImportPlan = {
+  revision: number;
+  documentId: string;
+  items: CanvasBatchImportPlanItem[];
+  summary: { total: number; create: number; update: number; unchanged: number; conflict: number; invalid: number };
+};
+
+export type CanvasBatchImportResult = {
+  document: ProductionDocument;
+  items: Array<{ sourceId: string; entityType: ProductionCanvasBinding["entityType"]; entityId: string; entityRevision: number; action: "create" | "update" | "unchanged" }>;
+  idempotent: boolean;
+};
+
+function batchImportRequestHash(input: CanvasBatchImportInput) {
+  return hashCanonical({
+    kind: "batch-import",
+    items: input.items.map(item => ({
+      sourceId: item.sourceId,
+      targetType: item.targetType ?? null,
+      targetId: item.targetId ?? null,
+      expectedSourceHash: item.expectedSourceHash ?? null,
+    })),
+  });
+}
+
+export async function previewCanvasBatchImport(cwd: string, options: { sourceIds?: string[] } = {}): Promise<CanvasBatchImportPlan> {
+  const inspection = await inspectCanvasSources(cwd);
+  const diff = await diffCanvasSync(cwd);
+  const selected = new Set(options.sourceIds?.length ? options.sourceIds : inspection.sources.map(source => source.id));
+  const bySource = new Map(diff.items.filter(item => item.sourceId).map(item => [item.sourceId!, item]));
+  const items: CanvasBatchImportPlanItem[] = [];
+  for (const source of inspection.sources) {
+    if (!selected.has(source.id)) continue;
+    const item = bySource.get(source.id);
+    let action: CanvasBatchImportPlanItem["action"];
+    let reason: string | undefined;
+    if (!item || item.status === "added") action = "create";
+    else if (item.status === "canvasChanged") action = "update";
+    else if (item.status === "unchanged") action = "unchanged";
+    else {
+      action = "conflict";
+      reason = `CANVAS_${item.status.toUpperCase()}`;
+    }
+    items.push({
+      sourceId: source.id, canvasPath: source.canvasPath, nodeId: source.nodeId, label: source.label, kind: source.kind,
+      sourceHash: source.sourceHash, action,
+      ...(item?.entityType ? { targetType: item.entityType } : {}),
+      ...(item?.entityId ? { targetId: item.entityId } : {}),
+      ...(reason ? { reason } : {}),
+    });
+  }
+  for (const sourceId of selected) if (!items.some(item => item.sourceId === sourceId)) items.push({ sourceId, action: "invalid", reason: "CANVAS_SOURCE_NOT_FOUND" });
+  const summary = {
+    total: items.length,
+    create: items.filter(item => item.action === "create").length,
+    update: items.filter(item => item.action === "update").length,
+    unchanged: items.filter(item => item.action === "unchanged").length,
+    conflict: items.filter(item => item.action === "conflict").length,
+    invalid: items.filter(item => item.action === "invalid").length,
+  };
+  return { revision: diff.revision, documentId: diff.documentId, items, summary };
+}
+
+export async function importCanvasBatch(cwd: string, expectedRevision: number, input: CanvasBatchImportInput, actor?: CanvasBridgeActor): Promise<CanvasBatchImportResult> {
+  if (!input.items.length) invalid("画布批量导入至少需要一个来源", 400, "CANVAS_BATCH_EMPTY");
+  if (input.items.length > 100) invalid("画布批量导入最多支持 100 个来源", 413, "CANVAS_BATCH_LIMIT");
+  if (new Set(input.items.map(item => item.sourceId)).size !== input.items.length) invalid("画布批量导入来源不能重复", 409, "CANVAS_BATCH_DUPLICATE");
+  const inspection = await inspectCanvasSources(cwd);
+  const root = inspection.root;
+  const requestHash = batchImportRequestHash(input);
+  const applied = input.requestId ? inspection.document.canvasOperations.filter(operation => operation.requestId === input.requestId && operation.kind === "import") : [];
+  if (applied.length) {
+    if (applied.some(operation => operation.requestHash !== requestHash)) invalid("requestId 已被用于不同的画布批量导入", 409, "CANVAS_REQUEST_CONFLICT");
+    const ids = new Set(applied.map(operation => operation.sourceId));
+    if (input.items.some(item => !ids.has(item.sourceId))) invalid("requestId 画布批量导入记录不完整", 409, "CANVAS_REQUEST_CONFLICT");
+    return {
+      document: inspection.document,
+      items: applied.map(operation => ({
+        sourceId: operation.sourceId!, entityType: operation.entityType!, entityId: operation.entityId!,
+        entityRevision: operation.entityRevision ?? 0, action: operation.action === "create" ? "create" : "update",
+      })),
+      idempotent: true,
+    };
+  }
+  if (inspection.document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后导入", 409, "CANVAS_REVISION_CONFLICT");
+  const results: CanvasBatchImportResult["items"] = [];
+  const document = await mutateProduction(root, expectedRevision, "canvas:batch-import", async latest => {
+    const current = await inspectCanvasSources(root, latest);
+    for (const inputItem of input.items) {
+      const currentSource = current.sources.find(item => item.id === inputItem.sourceId);
+      if (!currentSource) invalid("画布来源不存在或已变化，请刷新后重试", 404, "CANVAS_SOURCE_NOT_FOUND");
+      if (inputItem.expectedSourceHash && inputItem.expectedSourceHash !== currentSource.sourceHash) invalid("画布来源内容已变化，请刷新差异后重试", 409, "CANVAS_SOURCE_CHANGED");
+      const existingBinding = latest.canvasBindings.find(item => item.sourceId === currentSource.id && item.relation === "source");
+      if (existingBinding) {
+        const existingEntityId = existingBinding.productionEntityId ?? existingBinding.entityId;
+        const target = findProductionTarget(latest, existingBinding.entityType, existingEntityId);
+        const productionHash = target.exists ? await hashProductionEntityWithHasher(root, latest, existingBinding.entityType, existingEntityId, mediaHasher(root)) : undefined;
+        if (existingBinding.canvasHash === currentSource.sourceHash && existingBinding.productionHash === productionHash) {
+          results.push({ sourceId: inputItem.sourceId, entityType: existingBinding.entityType, entityId: existingEntityId, entityRevision: target.revision, action: "unchanged" });
+          continue;
+        }
+        invalid("已绑定的画布来源需先通过 CanvasBridge Diff 处理冲突", 409, "CANVAS_SYNC_CONFLICT");
+      }
+      const result = await applyCanvasImport(root, latest, currentSource, {
+        sourceId: inputItem.sourceId, ...(inputItem.targetType ? { targetType: inputItem.targetType } : {}),
+        ...(inputItem.targetId ? { targetId: inputItem.targetId } : {}), ...(inputItem.expectedSourceHash ? { expectedSourceHash: inputItem.expectedSourceHash } : {}),
+      });
+      const savedRevision = latest.revision + 1;
+      const productionHash = await hashProductionEntityWithHasher(root, latest, result.entityType, result.entityId, mediaHasher(root));
+      const bindingId = crypto.randomUUID();
+      latest.canvasBindings.push({
+        id: bindingId, sourceId: currentSource.id, entityType: result.entityType, entityId: result.entityId,
+        productionEntityId: result.entityId, productionRevision: savedRevision, entityRevision: result.entityRevision,
+        canvasPath: currentSource.canvasPath, nodeId: currentSource.nodeId, relation: "source",
+        sourceHash: currentSource.sourceHash, canvasHash: currentSource.sourceHash, productionHash,
+        syncStatus: "synced", lastSyncedAt: Date.now(), importedAt: Date.now(), updatedAt: Date.now(),
+      });
+      appendCanvasOperation(latest, {
+        id: crypto.randomUUID(), ...(input.requestId ? { requestId: input.requestId } : {}), kind: "import", action: result.action,
+        ...(actor?.id ? { actorId: actor.id } : {}), ...(actor?.role ? { actorRole: actor.role } : {}),
+        sourceId: currentSource.id, canvasPath: currentSource.canvasPath, entityType: result.entityType, entityId: result.entityId,
+        bindingId, entityRevision: result.entityRevision, productionRevision: savedRevision,
+        result: result.action === "create" ? "created" : "updated", requestHash, createdAt: Date.now(),
+      });
+      results.push({ sourceId: inputItem.sourceId, entityType: result.entityType, entityId: result.entityId, entityRevision: result.entityRevision, action: result.action });
+    }
+  });
+  return { document, items: results, idempotent: false };
+}
+
 export type CanvasPublishTarget = {
   entityType: ProductionCanvasBinding["entityType"];
   entityId: string;
