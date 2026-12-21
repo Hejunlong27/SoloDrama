@@ -10,8 +10,9 @@ import { getRequestFiles, type RequestFile } from "@/utils/ai/requestFiles";
 import { createFileTransport, FileRequestLimitError } from "@/utils/ai/files";
 import { getConfiguredProviders, publicAiMessage } from "@/utils/ai";
 import { createBillingUsageTracker } from "@/utils/ai/billingUsage";
+import { finalizeTextBudget, reserveTextBudget } from "@/utils/ai/budget";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
-import type { ModelOutcome } from "@solodrama/multi-tenant-gateway/types";
+import type { BillingUsage, ModelFinalization, ModelOutcome } from "@solodrama/multi-tenant-gateway/types";
 import { getRuntimeModelConfiguration } from "@/agent/runtime/model";
 import { t } from "@/lib/i18n";
 
@@ -90,6 +91,9 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
     void (async () => {
       let partial: AssistantMessage | undefined;
       let hasOutput = false;
+      let latestUsage: BillingUsage | undefined;
+      let budgetReservation: Awaited<ReturnType<typeof reserveTextBudget>> | undefined;
+      let budgetFinalized = false;
       const usageTracker = createBillingUsageTracker(model.api);
       const failure = (): ModelOutcome => !usageTracker.submitted() ? { kind: "notSubmitted" }
         : usageTracker.rejected() ? { kind: "rejected", delivered: hasOutput } : { kind: "unknown" };
@@ -371,14 +375,27 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
         }
       }
       try {
+        const requestId = randomUUID();
+        const budgetPayload = {
+          providerId: configured?.publicProviderId ?? model.provider,
+          modelId: configured?.publicModelId ?? model.id,
+          context,
+          thinkingLevel: configured?.thinkingLevel,
+        };
+        budgetReservation = await reserveTextBudget(cwd, {
+          requestId,
+          providerId: configured?.publicProviderId ?? model.provider,
+          modelId: configured?.publicModelId ?? model.id,
+          payload: budgetPayload,
+          actor: configured?.actor ?? null,
+        });
         const result = configured?.execution ? await modelGateway.run({
           execution: configured.execution,
-          context: { actor: configured.actor ?? null, requestId: randomUUID(), payload: {
-            providerId: configured.publicProviderId, modelId: configured.publicModelId, context, thinkingLevel: configured.thinkingLevel,
-          }, scope: cwd },
+          context: { actor: configured.actor ?? null, requestId, payload: budgetPayload, scope: cwd },
           async execute() {
             const event = await execute();
             const usage = await usageTracker.usage();
+            latestUsage = usage;
             const message = event.type === "done" ? event.message : event.error;
             hasOutput ||= message.content.some(part => part.type === "toolCall" || part.type === "text" && !!part.text || part.type === "thinking" && !!part.thinking);
             const publicMessage = publishMessage(usage ? { ...message, usage: { ...message.usage, ...usage,
@@ -388,9 +405,26 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
           },
           failure,
         }) : { value: await execute(), billing: undefined };
+        const budgetResult = await finalizeTextBudget(cwd, budgetReservation, {
+          submitted: usageTracker.submitted(),
+          billing: result.billing,
+          execution: configured?.execution,
+          usage: latestUsage,
+        });
+        budgetFinalized = true;
+        if (!budgetResult.ok) console.warn(`Agent 文本项目预算结算未完成：${budgetReservation.operationId} ${budgetResult.error ?? ""}`);
         if (result.billing?.status === "held") throw new Error("模型账务处理失败，请联系管理员");
         output.push(result.value);
       } catch (error) {
+        if (budgetReservation && !budgetFinalized) {
+          await finalizeTextBudget(cwd, budgetReservation, {
+            submitted: usageTracker.submitted(),
+            billing: (error as { billing?: ModelFinalization } | null)?.billing,
+            execution: configured?.execution,
+            usage: latestUsage,
+          });
+          budgetFinalized = true;
+        }
         const reason = runSignal?.aborted ? runSignal.reason : operationSignal?.aborted ? operationSignal.reason : error;
         const message: AssistantMessage = {
           role: "assistant", content: partial?.content ?? [], api: model.api, provider: model.provider, model: model.id,

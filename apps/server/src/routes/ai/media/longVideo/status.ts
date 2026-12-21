@@ -10,5 +10,5 @@ export default Router().post("/", validateFields({
 }), async (req, res) => {
   u.mcpControl.assertAppRequest(req);
   const cwd = await u.workspace.resolveWorkspace(req, req.body.directory);
-  res.set("Cache-Control", "no-store").json(success(await u.longVideo.getCanvasLongVideoStatus(cwd, req.body.jobId)));
+  res.set("Cache-Control", "no-store").json(success(await u.longVideo.getCanvasLongVideoStatus(cwd, req.body.jobId, u.multiTenant.requestIdentity(req))));
 });

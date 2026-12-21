@@ -12,10 +12,12 @@ import {
   projectBudgetReleaseInputSchema,
   projectBudgetReserveInputSchema,
   projectBudgetSettleInputSchema,
+  projectBudgetUnknownReserveInputSchema,
   type ProjectBudgetReconcileInput,
   type ProjectBudgetReleaseInput,
   type ProjectBudgetReserveInput,
   type ProjectBudgetSettleInput,
+  type ProjectBudgetUnknownReserveInput,
 } from "./schema";
 import {
   decimalToMicros,
@@ -207,6 +209,63 @@ export async function reserveProjectBudget(
   return { entry, status, summary: summarizeProjectBudget(result.file), reused };
 }
 
+export async function reserveUnknownProjectBudget(
+  cwd: string,
+  rawInput: ProjectBudgetUnknownReserveInput,
+  actor?: ProjectBudgetActor | null,
+): Promise<ProjectBudgetOperationResult> {
+  const input = projectBudgetUnknownReserveInputSchema.parse(rawInput);
+  const currency = normalizeProjectBudgetCurrency(input.currency);
+  const scope = await resolveProjectBudgetScope(cwd, actor);
+  const requestHash = projectBudgetRequestHash({
+    operationId: input.operationId,
+    operationType: input.operationType,
+    currency,
+    unknown: true,
+    ...pickLinks(undefined, input),
+  });
+  let entry: ProjectBudgetLedgerEntry | undefined;
+  let status: ProjectBudgetLedgerStatus | null = null;
+  let reused = false;
+  const result = await mutateProjectBudgetFile(scope, (current, context) => {
+    const existing = replayProjectBudgetOperation(current, input.operationId);
+    if (existing) {
+      const existingHash = existing.reservationEntry?.requestHash ?? existing.entries.find(item => item.requestHash)?.requestHash;
+      if (!existingHash || existingHash !== requestHash) invalid("相同 operationId 已用于不同预算请求", 409, "PROJECT_BUDGET_IDEMPOTENCY_CONFLICT");
+      entry = existing.latestEntry;
+      status = existing.status;
+      reused = true;
+      return null;
+    }
+    const summary = summarizeProjectBudget(current, { currency }).currencies[0];
+    if (summary && summary.limit !== null) {
+      invalid("项目已设置预算上限，缺少可核验报价时不能派发", 409, "PROJECT_BUDGET_QUOTE_UNAVAILABLE");
+    }
+    const unknownEntry = projectBudgetLedgerEntrySchema.parse({
+      id: randomUUID(),
+      operationId: input.operationId,
+      projectId: scope.projectId,
+      tenantId: scope.tenantId,
+      operationType: input.operationType,
+      currency,
+      ...pickLinks(undefined, input),
+      status: "unknown",
+      requestHash,
+      actorId: scope.actorId,
+      ...(input.requestId ? { requestId: input.requestId } : {}),
+      budgetRevision: context.nextRevision,
+      createdAt: context.now,
+      updatedAt: context.now,
+    });
+    const next = structuredClone(current) as ProjectBudgetFile;
+    next.ledger.push(unknownEntry);
+    entry = unknownEntry;
+    status = "unknown";
+    return next;
+  });
+  if (!entry) invalid("项目预算未知费用登记失败", 503, "PROJECT_BUDGET_STORE_INVALID");
+  return { entry, status, summary: summarizeProjectBudget(result.file), reused };
+}
 export async function settleProjectBudget(
   cwd: string,
   rawInput: ProjectBudgetSettleInput,

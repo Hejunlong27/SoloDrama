@@ -1,12 +1,17 @@
 import type { Context } from "@earendil-works/pi-ai";
+import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
+import type { BillingUsage, ModelOutcome, ModelRunFailure } from "@solodrama/multi-tenant-gateway/types";
 import { z } from "zod";
 import { scriptUnderstandingSchema, type ScriptUnderstanding } from "@solodrama/production";
+import { randomUUID } from "node:crypto";
 import { realpath } from "@solodrama/file";
 import { loadProduction } from "./store";
 import { shotReferenceAssets } from "./pipeline";
 import { applyProjectStyle, readProductionProjectContext } from "./projectContext";
 import { getConfiguredModel, streamAi } from "@/utils/ai";
 import { translateError } from "@/lib/i18n";
+import { modelGateway } from "@/utils/multiTenant/gateway";
+import { finalizeTextBudget, reserveTextBudget, type TextBudgetLinks } from "@/utils/ai/budget";
 
 const maxChunkChars = 50000;
 
@@ -128,8 +133,28 @@ JSON 顶层必须包含：
 ${input.sourceText}`;
 }
 
-export async function generateText(providerId: string, modelId: string, systemPrompt: string, prompt: string, signal: AbortSignal, timeoutMessage: string) {
+export async function generateText(
+  cwd: string,
+  providerId: string,
+  modelId: string,
+  systemPrompt: string,
+  prompt: string,
+  signal: AbortSignal,
+  timeoutMessage: string,
+  actor?: AuthIdentity | null,
+  links?: TextBudgetLinks,
+) {
   const configured = await getConfiguredModel(providerId, modelId);
+  const requestId = randomUUID();
+  const payload = { providerId, modelId, systemPrompt, prompt };
+  const budget = await reserveTextBudget(cwd, {
+    requestId,
+    providerId,
+    modelId,
+    payload,
+    actor: actor ? { id: actor.id, role: actor.role } : null,
+    ...(links ? { links } : {}),
+  });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error(timeoutMessage)), 5 * 60 * 1000);
   const combined = AbortSignal.any([signal, controller.signal]);
@@ -137,15 +162,55 @@ export async function generateText(providerId: string, modelId: string, systemPr
     systemPrompt,
     messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
   };
-  const stream = streamAi(configured, context, combined);
-  let text = "";
-  try {
-    for await (const event of stream) if (event.type === "text_delta" && event.delta) text += event.delta;
+  let stream: ReturnType<typeof streamAi> | undefined;
+  let latestUsage: BillingUsage | undefined;
+  let budgetFinalized = false;
+  const execute = async () => {
+    stream = streamAi(configured, context, combined);
+    let text = "";
+    for await (const event of stream) {
+      if (event.type === "text_delta" && event.delta) text += event.delta;
+    }
     const message = await stream.result();
     if (message.stopReason === "error" || message.stopReason === "aborted") throw new Error(message.errorMessage || timeoutMessage);
     if (!text.trim()) text = message.content.filter(part => part.type === "text").map(part => part.text).join("");
-    return text;
+    const usage = configured.execution ? await stream.billingUsage() : undefined;
+    latestUsage = usage;
+    return { value: text, outcome: usage ? { kind: "usage" as const, usage } : { kind: "unknown" as const } };
+  };
+  const failure = (): ModelOutcome => !stream?.upstreamSubmitted() ? { kind: "notSubmitted" }
+    : stream.upstreamRejected() ? { kind: "rejected", delivered: false } : { kind: "unknown" };
+  try {
+    const result = configured.execution ? await modelGateway.run({
+      execution: configured.execution,
+      context: {
+        actor: actor ? { id: actor.id, role: actor.role } : null,
+        requestId,
+        payload,
+        scope: cwd,
+      },
+      execute,
+      failure,
+    }) : { ...await execute(), billing: undefined };
+    await finalizeTextBudget(cwd, budget, {
+      submitted: stream?.upstreamSubmitted() ?? false,
+      billing: result.billing,
+      execution: configured.execution,
+      usage: latestUsage,
+    });
+    budgetFinalized = true;
+    if (result.billing?.status === "held") throw new Error("模型账务处理失败，请联系管理员");
+    if (result.billing?.status === "released") throw new Error(timeoutMessage);
+    return result.value;
   } catch (error) {
+    if (!budgetFinalized) {
+      await finalizeTextBudget(cwd, budget, {
+        submitted: stream?.upstreamSubmitted() ?? false,
+        billing: (error as ModelRunFailure | null)?.billing,
+        execution: configured.execution,
+        usage: latestUsage,
+      });
+    }
     if (signal.aborted) throw signal.reason;
     throw Object.assign(new Error(translateError(error)), { cause: error });
   } finally {
@@ -153,12 +218,12 @@ export async function generateText(providerId: string, modelId: string, systemPr
   }
 }
 
-async function generateJson(providerId: string, modelId: string, prompt: string, signal: AbortSignal) {
-  const text = await generateText(providerId, modelId, "你是严谨的短剧剧本结构与分镜设计引擎。只输出符合要求的 JSON。", prompt, signal, "剧本理解模型执行失败");
+async function generateJson(cwd: string, providerId: string, modelId: string, prompt: string, signal: AbortSignal, actor?: AuthIdentity | null) {
+  const text = await generateText(cwd, providerId, modelId, "你是严谨的短剧剧本结构与分镜设计引擎。只输出符合要求的 JSON。", prompt, signal, "剧本理解模型执行失败", actor);
   return { value: extractJson(text), raw: text };
 }
 
-export async function understandScript(inputValue: unknown, providerId: string, modelId: string, signal: AbortSignal) {
+export async function understandScript(cwd: string, inputValue: unknown, providerId: string, modelId: string, signal: AbortSignal, actor?: AuthIdentity | null) {
   const input = z.strictObject({
     title: z.string().trim().min(1).max(200),
     sourceText: z.string().trim().min(1).max(2 * 1024 * 1024),
@@ -172,7 +237,7 @@ export async function understandScript(inputValue: unknown, providerId: string, 
     const summaries: unknown[] = [];
     for (const [index, chunk] of chunks.entries()) {
       signal.throwIfAborted();
-      const generated = await generateJson(providerId, modelId, promptFor({ ...input, sourceText: chunk, sections: ["characters", "locations", "props", "episodes", "timeline"], context: { chunk: index + 1, total: chunks.length } }), signal);
+      const generated = await generateJson(cwd, providerId, modelId, promptFor({ ...input, sourceText: chunk, sections: ["characters", "locations", "props", "episodes", "timeline"], context: { chunk: index + 1, total: chunks.length } }), signal, actor);
       summaries.push(generated.value);
     }
     context = summaries;
@@ -180,7 +245,7 @@ export async function understandScript(inputValue: unknown, providerId: string, 
   const finalPrompt = chunks.length > 1
     ? promptFor({ ...input, sourceText: "以下内容由长文本分段解析得到。请合并去重，修复人物名称和时间线连续性，并输出最终结构。", context })
     : promptFor(input);
-  const generated = await generateJson(providerId, modelId, finalPrompt, signal);
+  const generated = await generateJson(cwd, providerId, modelId, finalPrompt, signal, actor);
   const result = scriptUnderstandingSchema.parse(normalizeUnderstanding(generated.value)) as ScriptUnderstanding;
   const names = new Set(result.characters.map(item => item.name.normalize("NFKC").toLowerCase()));
   const warnings = new Set(result.continuityWarnings);
@@ -190,7 +255,7 @@ export async function understandScript(inputValue: unknown, providerId: string, 
   }
   return { result: { ...result, continuityWarnings: [...warnings] }, raw: generated.raw };
 }
-export async function optimizeShotPrompt(cwd: string, providerId: string, modelId: string, inputValue: unknown, signal: AbortSignal) {
+export async function optimizeShotPrompt(cwd: string, providerId: string, modelId: string, inputValue: unknown, signal: AbortSignal, actor?: AuthIdentity | null) {
   const input = z.object({
     shotId: z.uuid(),
     shotIds: z.array(z.uuid()).min(1).max(50).optional(),
@@ -274,7 +339,7 @@ export async function optimizeShotPrompt(cwd: string, providerId: string, modelI
     : input.mode === "happywan"
       ? "你是严谨的 HappyWan 多镜合生视频提示词设计师，只输出最终提示词，绝不套用 H3 格式。"
       : "你是短剧导演和视频提示词设计师，只输出最终提示词。";
-  const raw = await generateText(providerId, modelId, systemPrompt, prompt, signal, "提示词优化失败");
+  const raw = await generateText(cwd, providerId, modelId, systemPrompt, prompt, signal, "提示词优化失败", actor, { shotId: shot.id, episodeId: episode.id });
   const finalPrompt = applyProjectStyle(raw.trim(), stylePrompt);
   return { prompt: finalPrompt, mode: input.mode, raw };
 }

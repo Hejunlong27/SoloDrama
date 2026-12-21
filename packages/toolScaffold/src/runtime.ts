@@ -353,6 +353,10 @@ export type LongVideoContext = {
   cancel(jobId: string): Promise<LongVideoJob>;
 };
 
+export type ProjectBudgetContext = {
+  summary(input?: { currency?: string }): Promise<unknown>;
+  update(input: { currency?: string; limits: Array<{ currency: string; amount: string | null }>; reason?: string }): Promise<unknown>;
+};
 export interface ToolContext {
   /** 平台要求模型请求统一路由时，阻止插件直接使用独立供应商凭据。 */
   requireDirectModelAccess?(): void;
@@ -373,6 +377,7 @@ export interface ToolContext {
   skills?: SkillContext;
   production?: ProductionContext;
   longVideo?: LongVideoContext;
+  projectBudget?: ProjectBudgetContext;
   cwd: string;
   config: Record<string, unknown>;
   files: ToolFiles;

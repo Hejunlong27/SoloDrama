@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
+import { computed, inject, onScopeDispose, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
 import { runAgentLoop, type AgentTool, type AgentToolResult } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Context, type Message, type Model } from "@earendil-works/pi-ai";
 import { EventSourceParserStream } from "eventsource-parser/stream";
@@ -231,14 +231,16 @@ function createMediaTasks() {
   return { wait };
 }
 
-async function requestModel(input: NodeAiRequest, context: Context, model: Model<NodeAiModel["protocol"]>, signal: AbortSignal) {
+async function requestModel(input: NodeAiRequest, context: Context, model: Model<NodeAiModel["protocol"]>, signal: AbortSignal, fallbackDirectory?: string) {
   const { providerId, modelId, references, directory, onEvent } = input;
+  const projectDirectory = directory ?? fallbackDirectory;
+  if (!projectDirectory) throw new Error("当前画布未提供工作区目录，无法执行项目预算控制");
   const stream = createAssistantMessageEventStream();
   try {
     signal.throwIfAborted();
     const response = await fetch("/api/ai/generate", {
       method: "POST", headers: { "Content-Type": "application/json", "x-solodrama-workspace": "1" },
-      body: JSON.stringify({ providerId, modelId, context, directory, references, requestId: crypto.randomUUID() }), signal,
+      body: JSON.stringify({ providerId, modelId, context, directory: projectDirectory, references, requestId: crypto.randomUUID() }), signal,
     });
     if (!response.ok) await readResult(response);
     if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) throw new Error("AI 未返回预期的 SSE 数据流，无法接收生成内容。");
@@ -278,6 +280,7 @@ async function requestModel(input: NodeAiRequest, context: Context, model: Model
 
 export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
   const controller = new AbortController();
+  const getDirectory = inject<(() => string) | undefined>("workspaceDirectory", undefined);
   onScopeDispose(() => controller.abort());
   const requestSignal = (signal?: AbortSignal) => signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
   const loadedTypes = new Set<"language" | "media">();
@@ -451,6 +454,8 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
 
   async function generate(input: NodeAiRequest): Promise<NodeAiResult> {
     const signal = requestSignal(input.signal);
+    const projectDirectory = input.directory ?? getDirectory?.();
+    if (!projectDirectory) throw new Error("当前画布未提供工作区目录，无法执行项目预算控制");
     const callSignal = input.tools?.length ? AbortSignal.any([signal, AbortSignal.timeout(600000)]) : signal;
     const { providerId, modelId, prompt, systemPrompt, onEvent } = input;
     if (!prompt.trim()) throw new Error("请输入提示词");
@@ -493,7 +498,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
       const current = requests++ === 0 || selected.providerId !== "multiTenant" ? selected
         : findNodeModel(await getModels(callSignal, true), identity);
       if (!current) throw new Error("所选模型不存在，请重新选择");
-      return requestModel({ ...input, providerId: current.providerId, modelId: current.modelId }, context, model, callSignal);
+      return requestModel({ ...input, providerId: current.providerId, modelId: current.modelId, directory: projectDirectory }, context, model, callSignal, projectDirectory);
     });
     callSignal.throwIfAborted();
     const message = messages.findLast((message): message is AssistantMessage => message.role === "assistant");

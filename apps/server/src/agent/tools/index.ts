@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n";
-import { listMediaModels, generateMedia } from "@/utils/media/generation";
+import { listMediaModels } from "@/utils/media/generation";
 import { createWorkspaceFfmpeg, executeWorkspaceFfmpeg } from "@/utils/ffmpeg";
 import { createBrowserContext } from "@/utils/browser";
 import { createSandboxContext } from "@solodrama/tool-sandbox/host";
@@ -27,6 +27,7 @@ import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gate
 import { canonicalMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import * as mediaTasks from "@/utils/media/tasks";
 import * as production from "@/utils/production";
+import * as projectBudget from "@/utils/projectBudget";
 import * as longVideo from "@/utils/longVideo";
 import { applyProjectStyle, readProductionProjectContext } from "@/utils/production/projectContext";
 
@@ -62,17 +63,16 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
     requireWorkspace();
     signal?.throwIfAborted();
     request = await projectStyledRequest(mediaType, request);
-    if (!modelGateway.enabled()) return generateMedia(cwd, mediaType, request, signal);
-    if (!actor) throw Object.assign(new Error("请先登录 SoloDrama"), { status: 401 });
+    if (modelGateway.enabled() && !actor) throw Object.assign(new Error("请先登录 SoloDrama"), { status: 401 });
     const taskId = crypto.randomUUID();
-    await mediaTasks.start(cwd, taskId, mediaType, request, {}, actor);
+    await mediaTasks.start(cwd, taskId, mediaType, request, { projectBudget: { operationType: "agentMedia" } }, actor);
     return mediaTasks.wait(cwd, taskId, actor, signal);
   }
   async function startMediaTask(mediaType: "image" | "video" | "audio", request: MediaGenerationRequest) {
     requireWorkspace();
     request = await projectStyledRequest(mediaType, request);
     const taskId = crypto.randomUUID();
-    const snapshot = await mediaTasks.start(cwd, taskId, mediaType, request, {}, actor);
+    const snapshot = await mediaTasks.start(cwd, taskId, mediaType, request, { projectBudget: { operationType: "agentMedia" } }, actor);
     return { taskId, state: snapshot.state };
   }
   async function waitMediaTask(taskId: string, signal?: AbortSignal) {
@@ -211,9 +211,20 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
       publishProductionChanges: (expectedRevision, input) => production.publishProductionChanges(cwd, expectedRevision, input, actor ? { id: actor.id, role: actor.role } : { role: "system" }),
       resolveCanvasConflict: (expectedRevision, input) => production.resolveCanvasConflict(cwd, expectedRevision, input, actor ? { id: actor.id, role: actor.role } : { role: "system" }),
     } : undefined,
-    longVideo: workspaceAvailable ? {
-      start: input => longVideo.startCanvasLongVideo(cwd, input),
-      status: jobId => longVideo.getCanvasLongVideoStatus(cwd, jobId),
+    projectBudget: workspaceAvailable ? {
+      summary: input => projectBudget.getProjectBudgetSummary(cwd, input ?? {}, actor ? { id: actor.id, role: actor.role } : null),
+      async update(input) {
+        const budgetActor = actor ? { id: actor.id, role: actor.role } : null;
+        const current = await projectBudget.getProjectBudget(cwd, budgetActor);
+        return projectBudget.updateProjectBudget(cwd, current.revision, {
+          ...(input.currency ? { currency: input.currency } : {}),
+          limits: input.limits,
+          ...(input.reason ? { reason: input.reason } : {}),
+        }, budgetActor);
+      },
+    } : undefined,    longVideo: workspaceAvailable ? {
+      start: input => longVideo.startCanvasLongVideo(cwd, input, actor),
+      status: jobId => longVideo.getCanvasLongVideoStatus(cwd, jobId, actor),
       cancel: jobId => longVideo.cancelCanvasLongVideo(cwd, jobId),
     } : undefined,
     sdk: {

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { Context, Message } from "@earendil-works/pi-ai";
-import type { ModelFinalization, ModelOutcome, ModelRunFailure } from "@solodrama/multi-tenant-gateway/types";
+import type { BillingUsage, ModelFinalization, ModelOutcome, ModelRunFailure } from "@solodrama/multi-tenant-gateway/types";
 import { validateFields } from "@/lib/middleware";
 import u from "@/utils";
 import { translateError, translateMessage, validationOptions } from "@/lib/i18n";
@@ -65,6 +65,11 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
   const configured = await u.ai.getConfiguredModel(input.providerId, input.modelId);
   const controller = new AbortController();
   const identity = u.multiTenant.requestIdentity(req);
+  const requestId = input.requestId ?? crypto.randomUUID();
+  let workspaceDirectory: string | undefined;
+  let textBudget: Awaited<ReturnType<typeof u.ai.reserveTextBudget>> | undefined;
+  let textBudgetFinalized = false;
+  let latestUsage: BillingUsage | undefined;
   let chargeId: string | undefined;
   let billing: ModelFinalization | undefined;
   let stream: ReturnType<typeof u.ai.streamAi> | undefined;
@@ -91,9 +96,7 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     chargeId = reservedId;
     controller.signal.throwIfAborted();
     if (configured.route) deadline = setTimeout(() => controller.abort(new Error("模型请求失败，请稍后重试")), 5 * 60 * 1000);
-    const directory = input.references?.some(item => item.dataType !== "STRING")
-      ? await u.workspace.resolveWorkspace(req, input.directory ?? "") : undefined;
-    const references = await u.ai.readAiReferences(directory, input.references ?? [], controller.signal, configured.provider);
+    const references = await u.ai.readAiReferences(workspaceDirectory, input.references ?? [], controller.signal, configured.provider);
     controller.signal.throwIfAborted();
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" });
     res.flushHeaders();
@@ -113,19 +116,39 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     const message = await stream.result();
     hasOutput ||= message.content.some(part => part.type === "toolCall" || part.type === "text" && !!part.text || part.type === "thinking" && !!part.thinking);
     const usage = configured.route ? await stream.billingUsage() : undefined;
+    latestUsage = usage;
     return { value: { message, usage }, outcome: usage ? { kind: "usage", usage } as const : { kind: "unknown" } as const };
   }
   const failure = (): ModelOutcome => !stream?.upstreamSubmitted() ? { kind: "notSubmitted" }
     : stream.upstreamRejected() ? { kind: "rejected", delivered: hasOutput } : { kind: "unknown" };
   try {
     controller.signal.throwIfAborted();
+    workspaceDirectory = input.directory ? await u.workspace.resolveWorkspace(req, input.directory) : undefined;
+    if (!workspaceDirectory) {
+      throw Object.assign(new Error("文本模型调用必须绑定项目目录，项目预算门禁已阻止派发"), { status: 409, code: "PROJECT_BUDGET_CONTEXT_REQUIRED" });
+    }
+    textBudget = await u.ai.reserveTextBudget(workspaceDirectory, {
+      requestId,
+      providerId: input.providerId,
+      modelId: input.modelId,
+      payload: input,
+      actor: identity ? { id: identity.id, role: identity.role } : null,
+    });
     const result = configured.execution ? await u.multiTenant.modelGateway.run({
       execution: configured.execution,
-      context: { actor: identity ?? null, requestId: input.requestId ?? crypto.randomUUID(), payload: input },
+      context: { actor: identity ?? null, requestId, payload: input },
       execute, failure,
     }) : { ...await execute(), billing: undefined };
     billing = result.billing;
     const { message, usage } = result.value;
+    const budgetResult = await u.ai.finalizeTextBudget(workspaceDirectory, textBudget, {
+      submitted: stream?.upstreamSubmitted() ?? false,
+      billing,
+      execution: configured.execution,
+      usage,
+    });
+    textBudgetFinalized = true;
+    if (!budgetResult.ok) console.warn(`文本项目预算结算未完成：${textBudget.operationId} ${budgetResult.error ?? ""}`);
     if (billing?.status === "held") throw new Error("模型账务处理失败，请联系管理员");
     if (message.stopReason === "error" || message.stopReason === "aborted" || billing?.status === "released") {
       throw new Error(message.errorMessage || "模型请求失败");
@@ -134,8 +157,17 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
       totalTokens: usage.input + usage.output + usage.cacheRead + usage.cacheWrite } } : message;
     send({ type: "done", message: { ...u.ai.publicAiMessage(configured, publicMessage, Boolean(usage)), ...(billing ? { billing } : {}) } });
   } catch (cause) {
-    if (!res.headersSent) throw cause;
     const receipt = (cause as ModelRunFailure | null)?.billing ?? billing;
+    if (textBudget && !textBudgetFinalized && workspaceDirectory) {
+      await u.ai.finalizeTextBudget(workspaceDirectory, textBudget, {
+        submitted: stream?.upstreamSubmitted() ?? false,
+        billing: receipt,
+        execution: configured.execution,
+        usage: latestUsage,
+      });
+      textBudgetFinalized = true;
+    }
+    if (!res.headersSent) throw cause;
     send({ type: "error", message: configured.route ? translateMessage("模型请求失败，请稍后重试") : cause instanceof Error ? translateError(cause) : translateMessage("模型请求失败"),
       ...(receipt ? { billing: receipt } : {}) });
   } finally {

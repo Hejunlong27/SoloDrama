@@ -12,15 +12,14 @@ export default Router().post("/", validateFields({
   context: z.record(z.string(), z.json()).optional(),
 }), async (req, res) => {
   u.mcpControl.assertAppRequest(req);
-  u.multiTenant.requireDirectModelAccess();
-  await u.workspace.resolveWorkspace(req, req.body.directory);
+  const cwd = await u.workspace.resolveWorkspace(req, req.body.directory);
   const { directory: _directory, providerId, modelId, ...input } = req.body;
   const controller = new AbortController();
   const close = () => controller.abort();
   res.once("close", close);
   req.once("aborted", close);
   try {
-    const generated = await u.production.understandScript(input, providerId, modelId, AbortSignal.any([controller.signal, AbortSignal.timeout(10 * 60 * 1000)]));
+    const generated = await u.production.understandScript(cwd, input, providerId, modelId, AbortSignal.any([controller.signal, AbortSignal.timeout(10 * 60 * 1000)]), u.multiTenant.requestIdentity(req));
     res.set("Cache-Control", "no-store").json(success({ result: generated.result, source: { kind: req.body.sourceKind, input: req.body.sourceText, providerId: req.body.providerId, modelId: req.body.modelId, section: (req.body.sections ?? ["all"]).join(","), rawResponse: generated.raw } }));
   } finally {
     res.off("close", close);

@@ -211,3 +211,5 @@ export function streamAi(
     upstreamRejected: usageTracker.rejected,
   });
 }
+export { finalizeTextBudget, quoteTextBudget, reserveTextBudget } from "./budget";
+export type { TextBudgetFinalizeResult, TextBudgetLinks, TextBudgetOutcome, TextBudgetReservation } from "./budget";

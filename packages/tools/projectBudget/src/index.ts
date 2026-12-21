@@ -1,4 +1,3 @@
-import { dirname } from "node:path";
 import { z } from "zod";
 import type { ToolPlugin } from "@solodrama/tools-scaffold/runtime";
 
@@ -28,14 +27,14 @@ type BudgetFile = z.infer<typeof budgetFileSchema>;
 const requestSchema = z.strictObject({
   action: z.enum(["summary", "setBudget", "record", "recordUnknown", "removeEntry"]).describe("操作类型"),
   budget: z.number().finite().nonnegative().optional().describe("setBudget 必填，项目总预算"),
-  amount: z.number().finite().positive().optional().describe("record 必填，真实成本金额"),
-  currency: z.string().trim().min(1).max(16).optional().describe("币种，默认使用插件配置"),
-  category: z.string().trim().min(1).max(100).optional().describe("成本类别，例如 image、video、tts、render"),
+  amount: z.number().finite().positive().optional().describe("record 已停用"),
+  currency: z.string().trim().min(1).max(16).optional().describe("币种"),
+  category: z.string().trim().min(1).max(100).optional().describe("成本类别"),
   provider: z.string().trim().max(200).optional().describe("供应商名称或 ID"),
   model: z.string().trim().max(200).optional().describe("模型名称或 ID"),
   taskId: z.string().trim().max(200).optional().describe("供应商任务 ID"),
   note: z.string().trim().max(2000).optional().describe("备注或任务说明"),
-  entryId: z.string().trim().min(1).optional().describe("removeEntry 必填"),
+  entryId: z.string().trim().min(1).optional().describe("removeEntry 已停用"),
 });
 
 function parseBudget(text: string, currency: string): BudgetFile {
@@ -44,30 +43,21 @@ function parseBudget(text: string, currency: string): BudgetFile {
   catch (error) { throw new Error("预算文件格式无效：" + (error instanceof Error ? error.message : String(error))); }
 }
 
-async function readBudget(context: Parameters<ToolPlugin["createTools"]>[0], currency: string) {
+async function readLegacyBudget(context: Parameters<ToolPlugin["createTools"]>[0], currency: string) {
   const path = await context.resolvePath(BUDGET_PATH);
   const bytes = await context.files.readFile(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return Buffer.from("");
     throw error;
   });
-  return { path, data: parseBudget(bytes.toString("utf8"), currency) };
+  return parseBudget(bytes.toString("utf8"), currency);
 }
 
-async function writeBudget(context: Parameters<ToolPlugin["createTools"]>[0], path: string, data: BudgetFile) {
-  await context.files.mkdir(dirname(path), true);
-  await context.files.writeFile(path, JSON.stringify(data, null, 2) + "\n");
-}
-
-function summary(data: BudgetFile, warnPercent: number) {
+function legacySummary(data: BudgetFile, warnPercent: number) {
   const known = data.entries.filter(entry => entry.amount !== null) as Array<z.infer<typeof entrySchema> & { amount: number }>;
   const unknownCost = data.entries.length - known.length;
   const spent = known.reduce((sum, entry) => sum + entry.amount, 0);
   const remaining = data.budget === null ? null : data.budget - spent;
   const percent = data.budget && data.budget > 0 ? spent / data.budget * 100 : null;
-  const byCategory = Object.entries(known.reduce<Record<string, number>>((result, entry) => {
-    result[entry.category] = (result[entry.category] ?? 0) + entry.amount;
-    return result;
-  }, {}));
   return {
     currency: data.currency,
     budget: data.budget,
@@ -77,8 +67,24 @@ function summary(data: BudgetFile, warnPercent: number) {
     warning: percent !== null && percent >= warnPercent,
     unknownCost,
     entries: data.entries.length,
-    byCategory: Object.fromEntries(byCategory),
   };
+}
+
+function decimalString(value: number) {
+  if (!Number.isFinite(value) || value < 0) throw new Error("项目预算金额无效");
+  const fixed = value.toFixed(6);
+  if (!/^\d+(?:\.\d{1,6})?$/.test(fixed)) throw new Error("项目预算金额超出支持范围");
+  const [whole, fraction = ""] = fixed.split(".");
+  const trimmed = fraction.replace(/0+$/, "");
+  return trimmed ? `${whole}.${trimmed}` : whole;
+}
+
+function primaryCurrency(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (typeof record.primaryCurrency === "string" && record.primaryCurrency.trim()) return record.primaryCurrency.trim();
+  if (typeof record.currency === "string" && record.currency.trim()) return record.currency.trim();
+  return undefined;
 }
 
 const plugin: ToolPlugin = {
@@ -88,55 +94,40 @@ const plugin: ToolPlugin = {
     return [{
       name: "projectBudget",
       label: "项目预算管理",
-      description: "读取或修改当前项目预算，记录真实成本与未知成本，统计剩余额度、消耗比例和分类成本。",
-      promptSnippet: "项目付费生成前检查预算，任务完成后记录可核验成本；没有返回金额时记录未知，不能写成 0。",
+      description: "读取服务端项目预算与账本，或在用户明确要求时通过服务端预算服务调整项目总预算。实际费用由统一任务/钱包链路结算，不能由 Agent 直接写入或删除。",
+      promptSnippet: "项目付费生成前通过服务端预算汇总检查额度；实际费用由统一任务/钱包自动记账，不能把未知费用写成 0。",
       promptGuidelines: [
-        "首次使用先调用 summary。setBudget 已存在时只有用户明确修改预算才覆盖。",
-        "项目总预算与节点单任务上限是持续授权：两项均已设置且报价不超过两者时，直接执行，不再重复询问预算批准。",
-        "record 只接受真实可核验的金额；供应商未返回金额时使用 recordUnknown。",
-        "仅在预算未设置、报价未知或报价超过单任务/剩余额度时询问用户；预算内任务不要反复要求确认。",
+        "首次使用先调用 summary 读取服务端项目预算。",
+        "setBudget 仅用于用户明确要求修改项目预算；修改必须经过服务端 CAS 并保留历史记录。",
+        "record、recordUnknown、removeEntry 已停用；禁止通过 Agent 直接改写或删除预算账本。",
+        "项目预算与节点单任务上限均在服务端执行门禁；预算内任务不要反复要求确认。",
       ],
       parameters: z.toJSONSchema(requestSchema, { io: "input", target: "draft-07" }),
       async execute(_id, params) {
         const request = requestSchema.parse(params);
-        const { path, data } = await readBudget(context, config.currency);
         if (request.action === "summary") {
-          return { content: [{ type: "text", text: JSON.stringify(summary(data, config.warnPercent), null, 2) }], details: summary(data, config.warnPercent) };
+          if (context.projectBudget) {
+            const value = await context.projectBudget.summary(request.currency ? { currency: request.currency } : {});
+            return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }], details: value };
+          }
+          const data = await readLegacyBudget(context, config.currency);
+          const value = legacySummary(data, config.warnPercent);
+          return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }], details: value };
         }
         if (request.action === "setBudget") {
+          if (!context.projectBudget) throw new Error("当前环境未提供服务端项目预算服务，不能直接写入预算文件");
           if (request.budget === undefined) throw new Error("setBudget 需要 budget");
-          data.budget = request.budget;
-          if (request.currency) data.currency = request.currency;
-          await writeBudget(context, path, data);
-          return { content: [{ type: "text", text: `项目预算已设置为 ${data.budget} ${data.currency}` }], details: summary(data, config.warnPercent) };
-        }
-        if (request.action === "record") {
-          if (request.amount === undefined) throw new Error("record 需要 amount");
-          const entry = entrySchema.parse({
-            id: crypto.randomUUID(), amount: request.amount, currency: request.currency ?? data.currency,
-            category: request.category ?? "other", provider: request.provider, model: request.model,
-            taskId: request.taskId, note: request.note, createdAt: new Date().toISOString(),
+          const current = await context.projectBudget.summary();
+          const currency = request.currency?.trim().toUpperCase() || primaryCurrency(current) || config.currency;
+          const amount = decimalString(request.budget);
+          const updated = await context.projectBudget.update({
+            currency,
+            limits: [{ currency, amount }],
+            reason: "Agent 调整项目预算",
           });
-          data.entries.push(entry);
-          await writeBudget(context, path, data);
-          return { content: [{ type: "text", text: `已记录成本 ${entry.amount} ${entry.currency}` }], details: { entry, summary: summary(data, config.warnPercent) } };
+          return { content: [{ type: "text", text: `项目预算已通过服务端预算服务更新：${amount} ${currency}` }], details: updated };
         }
-        if (request.action === "recordUnknown") {
-          const entry = entrySchema.parse({
-            id: crypto.randomUUID(), amount: null, currency: request.currency ?? data.currency,
-            category: request.category ?? "other", provider: request.provider, model: request.model,
-            taskId: request.taskId, note: request.note ?? "供应商未返回金额", createdAt: new Date().toISOString(),
-          });
-          data.entries.push(entry);
-          await writeBudget(context, path, data);
-          return { content: [{ type: "text", text: "已记录一笔费用未知的任务；未知不会按 0 计算" }], details: { entry, summary: summary(data, config.warnPercent) } };
-        }
-        if (!request.entryId) throw new Error("removeEntry 需要 entryId");
-        const before = data.entries.length;
-        data.entries = data.entries.filter(entry => entry.id !== request.entryId);
-        if (data.entries.length === before) throw new Error("没有找到该成本记录");
-        await writeBudget(context, path, data);
-        return { content: [{ type: "text", text: "成本记录已删除" }], details: summary(data, config.warnPercent) };
+        throw new Error("项目预算已由服务端统一管理，不能通过 Agent 直接写入或删除成本记录；请通过统一媒体任务、钱包结算与成本台账处理。");
       },
     }];
   },

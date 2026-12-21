@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import { mkdir, readFile } from "@solodrama/file";
+import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
+import type { MediaTaskBudgetQuote } from "@/utils/media/budget";
 import conf from "@/utils/conf";
 import { runExclusiveLocalGpu } from "@/utils/gpuLease";
 import { allocateLongVideoFrames, buildLongVideoGroups } from "@/utils/production/longVideo/planner";
@@ -9,6 +11,15 @@ import type { LongVideoMasterReference, LongVideoPlan, LongVideoSegment, LongVid
 import { resolveTelaQualityProfile, sizeArgument, type TelaQuality } from "@/utils/tela";
 import { startTelaServeSession, type TelaServeSession, type TelaServeWindowOptions } from "@/utils/tela/serve";
 import { resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
+import {
+  canvasLongVideoBudgetActor,
+  canvasLongVideoBudgetOperationId,
+  quoteCanvasLongVideoSegment,
+  releaseCanvasLongVideoSegment,
+  reserveCanvasLongVideoSegment,
+  settleCanvasLongVideoSegment,
+  type CanvasLongVideoBudgetActor,
+} from "./budget";
 
 export type CanvasLongVideoReferenceInput = {
   path: string;
@@ -68,6 +79,7 @@ export type CanvasLongVideoJob = {
   segments: CanvasLongVideoSegmentState[];
   outputPath?: string;
   outputHash?: string;
+  budgetActor?: CanvasLongVideoBudgetActor;
   duration?: number;
   width?: number;
   height?: number;
@@ -225,10 +237,13 @@ async function createRenderSessions(signal: AbortSignal) {
   };
 }
 
-export async function runCanvasLongVideoJob(cwd: string, jobId: string, controller = new AbortController()) {
+export async function runCanvasLongVideoJob(cwd: string, jobId: string, controller = new AbortController(), owner?: AuthIdentity | null) {
   if (activeJobs.has(jobId)) return;
   activeJobs.set(jobId, controller);
   let sessions: Awaited<ReturnType<typeof createRenderSessions>> | undefined;
+  let activeBudget: { operationId: string; quote: MediaTaskBudgetQuote } | undefined;
+  let renderStarted = false;
+  let renderCompleted = false;
   try {
     await runExclusiveLocalGpu(async () => {
       let job = await loadCanvasJob(cwd, jobId);
@@ -238,6 +253,7 @@ export async function runCanvasLongVideoJob(cwd: string, jobId: string, controll
       job.updatedAt = Date.now();
       job.error = undefined;
       await saveCanvasJob(cwd, job);
+      const budgetActor = canvasLongVideoBudgetActor(owner, job.budgetActor);
       const plan = job.plan;
       sessions = await createRenderSessions(controller.signal);
       const session = await sessions.get(plan.quality);
@@ -250,7 +266,8 @@ export async function runCanvasLongVideoJob(cwd: string, jobId: string, controll
         if (state.status === "completed" && state.outputPath) continue;
         state.status = "running";
         state.error = undefined;
-        state.startedAt = Date.now();
+        const segmentStartedAt = state.startedAt ?? Date.now();
+        state.startedAt = segmentStartedAt;
         job.updatedAt = Date.now();
         await saveCanvasJob(cwd, job);
 
@@ -276,6 +293,14 @@ export async function runCanvasLongVideoJob(cwd: string, jobId: string, controll
           segment.prompt,
           anchor ? `<Picture ${references.length}>: previous segment tail contact sheet for motion, spatial and lighting continuity only.` : "",
         ].filter(Boolean).join("\n\n");
+        const quote = await quoteCanvasLongVideoSegment(cwd, segment, budgetActor, controller.signal);
+        const operationId = canvasLongVideoBudgetOperationId(job.id, segment.index, segmentStartedAt);
+        await reserveCanvasLongVideoSegment(cwd, job.id, segment, operationId, quote, budgetActor);
+        activeBudget = { operationId, quote };
+        renderStarted = false;
+        renderCompleted = false;
+        controller.signal.throwIfAborted();
+        renderStarted = true;
         const result = await session.render({
           prompt,
           frames: segment.plannedFrames,
@@ -287,6 +312,14 @@ export async function runCanvasLongVideoJob(cwd: string, jobId: string, controll
           ...(windows ? { windows } : {}),
           signal: controller.signal,
         });
+        renderCompleted = true;
+        if (activeBudget) {
+          const completedBudget = activeBudget;
+          activeBudget = undefined;
+          if (!await settleCanvasLongVideoSegment(cwd, completedBudget.operationId, completedBudget.quote, budgetActor)) {
+            console.warn(`画布长视频分段预算结算未完成，保留预占待核对：${completedBudget.operationId}`);
+          }
+        }
         const outputRelative = `assets/longVideo/${job.id}/segment-${String(segment.index + 1).padStart(3, "0")}.mp4`;
         const output = await resolveWorkspacePath(cwd, outputRelative, true);
         await mkdir(dirname(output.path), { recursive: true });
@@ -329,6 +362,12 @@ export async function runCanvasLongVideoJob(cwd: string, jobId: string, controll
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (activeBudget && !renderCompleted) {
+      const budgetActor = canvasLongVideoBudgetActor(owner, (await loadCanvasJob(cwd, jobId).catch(() => undefined))?.budgetActor);
+      await releaseCanvasLongVideoSegment(cwd, activeBudget.operationId, activeBudget.quote, !renderStarted,
+        controller.signal.aborted ? "任务已取消，画布长视频分段未完成" : "画布长视频分段渲染失败，费用待核对", budgetActor);
+      activeBudget = undefined;
+    }
     const job = await loadCanvasJob(cwd, jobId).catch(() => undefined);
     if (job) {
       if (controller.signal.aborted) {
@@ -355,7 +394,7 @@ export async function runCanvasLongVideoJob(cwd: string, jobId: string, controll
   }
 }
 
-export async function startCanvasLongVideo(cwd: string, input: CanvasLongVideoInput) {
+export async function startCanvasLongVideo(cwd: string, input: CanvasLongVideoInput, owner?: AuthIdentity | null) {
   const plan = await buildCanvasPlan(input);
   await resolveTelaQualityProfile(telaProviderConfig(), plan.quality);
   const now = Date.now();
@@ -369,6 +408,7 @@ export async function startCanvasLongVideo(cwd: string, input: CanvasLongVideoIn
     aspectRatio: plan.aspectRatio,
     targetDurationSeconds: plan.targetDurationSeconds,
     plannedDurationSeconds: plan.plannedDurationSeconds,
+    budgetActor: (() => { const actor = canvasLongVideoBudgetActor(owner); return { id: actor.id, role: actor.role }; })(),
     createdAt: now,
     updatedAt: now,
     plan,
@@ -376,15 +416,15 @@ export async function startCanvasLongVideo(cwd: string, input: CanvasLongVideoIn
   };
   await saveCanvasJob(cwd, job);
   const controller = new AbortController();
-  void runCanvasLongVideoJob(cwd, job.id, controller);
+  void runCanvasLongVideoJob(cwd, job.id, controller, owner);
   return job;
 }
 
-export async function getCanvasLongVideoStatus(cwd: string, jobId: string) {
+export async function getCanvasLongVideoStatus(cwd: string, jobId: string, owner?: AuthIdentity | null) {
   const job = await loadCanvasJob(cwd, jobId);
   if (["queued", "running"].includes(job.status) && !activeJobs.has(job.id)) {
     const controller = new AbortController();
-    void runCanvasLongVideoJob(cwd, job.id, controller);
+    void runCanvasLongVideoJob(cwd, job.id, controller, owner);
   }
   return job;
 }

@@ -67,6 +67,14 @@ export const projectBudgetReserveInputSchema = z.strictObject({
   }
 });
 export type ProjectBudgetReserveInput = z.infer<typeof projectBudgetReserveInputSchema>;
+export const projectBudgetUnknownReserveInputSchema = z.strictObject({
+  operationId: z.string().trim().min(1).max(160),
+  operationType: projectBudgetOperationTypeSchema,
+  currency: projectBudgetCurrencySchema,
+  ...linkageShape,
+  requestId: z.string().trim().min(1).max(128).optional(),
+});
+export type ProjectBudgetUnknownReserveInput = z.infer<typeof projectBudgetUnknownReserveInputSchema>;
 
 export const projectBudgetSettleInputSchema = z.strictObject({
   operationId: z.string().trim().min(1).max(160),

@@ -10,6 +10,7 @@ import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/
 import { productionPath, readProduction } from "@/utils/production/store";
 
 export const projectBudgetPath = ".solodrama/budget.json";
+const projectSettingsPath = ".solodrama/project.json";
 // ACT: 预算文件必须能承载长期审计流水；读取超过上限时显式报错，不截断或自动清理历史。
 export const maxProjectBudgetFileBytes = 32 * 1024 * 1024;
 const budgetLockWaitMs = 5000;
@@ -60,16 +61,35 @@ function normalizedTenantId(actor?: ProjectBudgetActor | null) {
   return tenantId;
 }
 
-async function requireProjectDocument(root: string) {
+async function requireProjectIdentity(root: string) {
   const production = await resolveWorkspacePath(root, productionPath, true);
-  const info = await lstat(production.path).catch((cause: NodeJS.ErrnoException) => {
+  const productionInfo = await lstat(production.path).catch((cause: NodeJS.ErrnoException) => {
     if (cause.code === "ENOENT") return null;
     throw cause;
   });
-  if (!info?.isFile() || info.isSymbolicLink()) invalid("Production 数据尚未初始化，无法访问项目预算", 409, "PROJECT_BUDGET_PROJECT_NOT_READY");
-  const document = await readProduction(root);
-  if (!document) invalid("Production 数据不存在或无效，无法访问项目预算", 409, "PROJECT_BUDGET_PROJECT_NOT_READY");
-  return document;
+  if (productionInfo) {
+    if (!productionInfo.isFile() || productionInfo.isSymbolicLink()) {
+      invalid("Production 数据文件无效，无法访问项目预算", 503, "PROJECT_BUDGET_STORE_INVALID");
+    }
+    const document = await readProduction(root);
+    if (!document) invalid("Production 数据不存在或无效，无法访问项目预算", 409, "PROJECT_BUDGET_PROJECT_NOT_READY");
+    return document.id;
+  }
+  const settings = await resolveWorkspacePath(root, projectSettingsPath, true);
+  const settingsInfo = await lstat(settings.path).catch((cause: NodeJS.ErrnoException) => {
+    if (cause.code === "ENOENT") return null;
+    throw cause;
+  });
+  if (settingsInfo?.isFile() && !settingsInfo.isSymbolicLink() && settingsInfo.size <= 1024 * 1024) {
+    try {
+      const value = JSON.parse(await readFile(settings.path, "utf8")) as { id?: unknown };
+      const parsed = z.uuid().safeParse(value?.id);
+      if (parsed.success) return parsed.data;
+    } catch {
+      invalid("项目元数据文件损坏，无法确认项目预算归属", 503, "PROJECT_BUDGET_STORE_INVALID");
+    }
+  }
+  invalid("项目缺少有效项目身份，无法访问项目预算", 409, "PROJECT_BUDGET_PROJECT_NOT_READY");
 }
 
 export async function resolveProjectBudgetScope(cwd: string, actor?: ProjectBudgetActor | null): Promise<ProjectBudgetScope> {
@@ -77,14 +97,14 @@ export async function resolveProjectBudgetScope(cwd: string, actor?: ProjectBudg
     if (cause.code === "ENOENT" || cause.code === "ENOTDIR") invalid("项目目录不存在，无法访问项目预算", 404, "PROJECT_BUDGET_WORKSPACE_NOT_FOUND");
     throw cause;
   });
-  const document = await requireProjectDocument(root);
+  const projectId = await requireProjectIdentity(root);
   const normalizedActor = actor ?? { id: "system", role: "system" as const };
   const actorId = normalizedActor.id.trim();
   if (!actorId || actorId.length > 128) invalid("项目预算操作人无效", 403, "PROJECT_BUDGET_ACTOR_INVALID");
   if (!["user", "admin", "system"].includes(normalizedActor.role)) invalid("项目预算操作人角色无效", 403, "PROJECT_BUDGET_ACTOR_INVALID");
   return {
     cwd: root,
-    projectId: document.id,
+    projectId,
     tenantId: normalizedTenantId(normalizedActor),
     workspaceKey: workspaceKeyFor(root),
     actorId,
@@ -98,8 +118,8 @@ export async function verifyProjectBudgetScope(scope: ProjectBudgetScope) {
     throw cause;
   });
   if (workspaceKeyFor(root) !== scope.workspaceKey) invalid("项目预算工作区身份已变化", 403, "PROJECT_BUDGET_SCOPE_MISMATCH");
-  const document = await requireProjectDocument(root);
-  if (document.id !== scope.projectId) invalid("项目预算不属于当前项目", 403, "PROJECT_BUDGET_SCOPE_MISMATCH");
+  const projectId = await requireProjectIdentity(root);
+  if (projectId !== scope.projectId) invalid("项目预算不属于当前项目", 403, "PROJECT_BUDGET_SCOPE_MISMATCH");
 }
 
 function emptyProjectBudgetFile(scope: ProjectBudgetScope): ProjectBudgetFile {
