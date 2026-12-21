@@ -4,12 +4,13 @@ import { createReadStream, lstat, readFile, readdir, realpath } from "@solodrama
 import type {
   ProductionAsset,
   ProductionCanvasBinding,
+  ProductionCanvasOperation,
   ProductionDocument,
   ProductionEpisode,
   ProductionShot,
 } from "@solodrama/production";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
-import { loadProduction } from "./store";
+import { loadProduction, mutateProduction } from "./store";
 
 export type CanvasSourceKind = "script" | "image" | "video" | "audio";
 export type CanvasSuggestedTarget = "episode" | "character" | "location" | "prop" | "shot" | "asset";
@@ -681,5 +682,240 @@ export async function diffCanvasSync(cwd: string, options: CanvasDiffOptions = {
     items,
     counts,
     conflictCount: counts.conflict + counts.targetMissing,
+  };
+}
+
+export type CanvasBridgeActor = {
+  id?: string;
+  role?: "admin" | "user" | "system";
+};
+
+export type CanvasImportInput = {
+  sourceId: string;
+  targetType?: CanvasSuggestedTarget;
+  targetId?: string;
+  expectedSourceHash?: string;
+  requestId?: string;
+};
+
+export type CanvasImportResult = {
+  document: ProductionDocument;
+  binding?: ProductionCanvasBinding;
+  status: "created" | "updated" | "unchanged";
+  idempotent: boolean;
+};
+
+function invalid(message: string, status = 400, code?: string): never {
+  throw Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+}
+
+function importRequestHash(input: CanvasImportInput) {
+  return hashCanonical({
+    kind: "import",
+    sourceId: input.sourceId,
+    targetType: input.targetType ?? null,
+    targetId: input.targetId ?? null,
+    expectedSourceHash: input.expectedSourceHash ?? null,
+  });
+}
+
+function matchingOperation(document: ProductionDocument, requestId: string | undefined, kind: "import" | "publish" | "resolve") {
+  if (!requestId) return undefined;
+  return document.canvasOperations.find(operation => operation.requestId === requestId && operation.kind === kind);
+}
+
+async function sourceMediaAsset(root: string, document: ProductionDocument, source: CanvasBridgeSource) {
+  if (!source.mediaPath || source.mediaMissing) return undefined;
+  const resolved = await resolveWorkspacePath(root, source.mediaPath);
+  const info = await lstat(resolved.path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (!info?.isFile() || info.isSymbolicLink()) invalid("画布输出不是有效文件", 409, "CANVAS_MEDIA_MISSING");
+  const existing = document.assets.find(asset => asset.path === source.mediaPath);
+  if (existing) return existing;
+  const type = source.kind === "video" ? "video" : source.kind === "audio" ? "audio" : "image";
+  const asset: ProductionAsset = {
+    id: crypto.randomUUID(), type, path: source.mediaPath,
+    mimeType: source.mediaMimeType || `${type}/octet-stream`, name: source.label,
+    metadata: { canvasPath: source.canvasPath, nodeId: source.nodeId, sourceHash: source.sourceHash },
+    version: 1, confirmed: false, createdAt: Date.now(),
+  };
+  document.assets.push(asset);
+  return asset;
+}
+
+function stagingScene(document: ProductionDocument, sceneId?: string) {
+  if (sceneId) {
+    const existing = document.episodes.flatMap(episode => episode.scenes).find(scene => scene.id === sceneId);
+    if (existing) return existing;
+    invalid("目标场次不存在", 404, "CANVAS_TARGET_NOT_FOUND");
+  }
+  let episode = document.episodes.find(item => item.title === "画布导入");
+  if (!episode) {
+    const now = Date.now();
+    episode = { id: crypto.randomUUID(), number: Math.max(0, ...document.episodes.map(item => item.number)) + 1, title: "画布导入", synopsis: "", script: "", status: "draft", scenes: [], confirmed: false, revision: 0, createdAt: now, updatedAt: now };
+    document.episodes.push(episode);
+  }
+  let scene = episode.scenes.find(item => item.title === "未归档镜头");
+  if (!scene) {
+    const now = Date.now();
+    scene = { id: crypto.randomUUID(), episodeId: episode.id, number: Math.max(0, ...episode.scenes.map(item => item.number)) + 1, title: "未归档镜头", description: "从旧画布节点显式导入，等待归档。", characterIds: [], propIds: [], status: "draft", shots: [], confirmed: false, revision: 0, createdAt: now, updatedAt: now };
+    episode.scenes.push(scene);
+  }
+  return scene;
+}
+
+type ImportedCanvasTarget = {
+  entityType: ProductionCanvasBinding["entityType"];
+  entityId: string;
+  entityRevision: number;
+  action: "create" | "update";
+};
+
+async function applyCanvasImport(root: string, document: ProductionDocument, source: CanvasBridgeSource, input: CanvasImportInput): Promise<ImportedCanvasTarget> {
+  const now = Date.now();
+  if (source.kind === "script") {
+    if (input.targetType && input.targetType !== "episode") invalid("文本节点只能导入分集", 400);
+    const script = source.contentText?.trim() ?? "";
+    if (!script) invalid("文本节点没有可导入的正文", 409, "CANVAS_TEXT_EMPTY");
+    let episode = input.targetId ? document.episodes.find(item => item.id === input.targetId) : undefined;
+    if (input.targetId && !episode) invalid("目标分集不存在", 404, "CANVAS_TARGET_NOT_FOUND");
+    const action = episode ? "update" : "create";
+    if (!episode) {
+      episode = { id: crypto.randomUUID(), number: Math.max(0, ...document.episodes.map(item => item.number)) + 1, title: source.label, synopsis: "", script, status: "draft", scenes: [], confirmed: false, revision: 1, createdAt: now, updatedAt: now };
+      document.episodes.push(episode);
+    } else {
+      episode.script = [episode.script, script].filter(Boolean).join("\n\n");
+      episode.updatedAt = now;
+      episode.revision += 1;
+      episode.confirmed = false;
+    }
+    return { entityType: "episode", entityId: episode.id, entityRevision: episode.revision, action };
+  }
+  if (source.kind === "image") {
+    const targetType = input.targetType ?? source.suggestedTarget;
+    if (!["character", "location", "prop", "asset"].includes(targetType)) invalid("图片只能导入为角色、场景、道具或素材", 400);
+    const assetExisted = document.assets.some(item => item.path === source.mediaPath);
+    const asset = await sourceMediaAsset(root, document, source);
+    if (targetType === "asset") {
+      if (!asset) invalid("图片节点没有可导入的输出文件", 409, "CANVAS_MEDIA_MISSING");
+      return { entityType: "asset", entityId: asset.id, entityRevision: asset.version, action: assetExisted ? "update" : "create" };
+    }
+    let entityId = input.targetId;
+    const collection = targetType === "character" ? document.characters : targetType === "location" ? document.locations : document.props;
+    const existing = entityId ? collection.find(item => item.id === entityId) : undefined;
+    if (entityId && !existing) invalid(`目标${targetType === "character" ? "角色" : targetType === "location" ? "场景" : "道具"}不存在`, 404, "CANVAS_TARGET_NOT_FOUND");
+    let entity = existing;
+    const action = entity ? "update" : "create";
+    if (!entity) {
+      if (targetType === "character") {
+        document.characters.push({ id: crypto.randomUUID(), name: source.label, description: source.preview ?? "", appearance: "", personality: "", age: "", clothingVersions: [], visualProfile: { face: "", hair: "", body: "", style: "" }, referenceImages: [], voice: {}, relationships: [], confirmed: false, revision: 1, createdAt: now, updatedAt: now });
+        entity = document.characters.at(-1)!;
+      } else if (targetType === "location") {
+        document.locations.push({ id: crypto.randomUUID(), name: source.label, description: source.preview ?? "", spatialStructure: "", lighting: "", colorPalette: "", timeOfDay: "", atmosphere: "", referenceImages: [], propIds: [], confirmed: false, revision: 1, createdAt: now, updatedAt: now });
+        entity = document.locations.at(-1)!;
+      } else {
+        document.props.push({ id: crypto.randomUUID(), name: source.label, description: source.preview ?? "", referenceImages: [], confirmed: false, revision: 1, createdAt: now, updatedAt: now });
+        entity = document.props.at(-1)!;
+      }
+    } else {
+      entity.updatedAt = now;
+      entity.revision += 1;
+    }
+    if (asset && !entity.referenceImages.some(reference => reference.assetId === asset.id)) {
+      entity.referenceImages.push({ id: crypto.randomUUID(), assetId: asset.id, kind: "canvas", confirmed: false });
+    }
+    return { entityType: targetType, entityId: entity.id, entityRevision: entity.revision, action };
+  }
+  if (source.kind === "video") {
+    if (input.targetType && input.targetType !== "shot") invalid("视频节点只能导入镜头", 400);
+    const asset = await sourceMediaAsset(root, document, source);
+    if (!asset) invalid("视频节点没有可导入的输出文件", 409, "CANVAS_MEDIA_MISSING");
+    const scene = stagingScene(document, input.targetId);
+    const shotId = crypto.randomUUID();
+    const prompt = source.prompt?.slice(0, 10000) ?? "";
+    const take = {
+      id: crypto.randomUUID(), shotId, number: 1, status: "completed" as const, executionStatus: "completed" as const, selected: false,
+      providerId: "canvas", modelId: source.model || "canvas", prompt: prompt.slice(0, 100000), negativePrompt: "", referenceAssetIds: [],
+      parameters: { canvasPath: source.canvasPath, nodeId: source.nodeId }, outputAssetId: asset.id, createdAt: now, updatedAt: now, completedAt: now,
+    };
+    const shot = {
+      id: shotId, sceneId: scene.id, number: Math.max(0, ...scene.shots.map(item => item.number)) + 1,
+      title: source.label, duration: 5, shotSize: "中景", cameraAngle: "平视", cameraMovement: "固定",
+      description: prompt.slice(0, 10000), action: "", positions: "", expressions: "", dialogue: "", ambientSound: "",
+      characterIds: [], propIds: [], firstFramePrompt: "", lastFramePrompt: "", videoPrompt: prompt.slice(0, 100000),
+      takes: [take], confirmed: false, revision: 1, createdAt: now, updatedAt: now,
+    };
+    scene.shots.push(shot);
+    scene.updatedAt = now; scene.revision += 1;
+    return { entityType: "shot", entityId: shot.id, entityRevision: shot.revision, action: "create" };
+  }
+  const assetExisted = document.assets.some(item => item.path === source.mediaPath);
+  const asset = await sourceMediaAsset(root, document, source);
+  if (!asset) invalid("音频节点没有可导入的输出文件", 409, "CANVAS_MEDIA_MISSING");
+  return { entityType: "asset", entityId: asset.id, entityRevision: asset.version, action: assetExisted ? "update" : "create" };
+}
+
+export async function importCanvasChanges(cwd: string, expectedRevision: number, input: CanvasImportInput, actor?: CanvasBridgeActor): Promise<CanvasImportResult> {
+  const inspection = await inspectCanvasSources(cwd);
+  const root = inspection.root;
+  const requestHash = importRequestHash(input);
+  const applied = matchingOperation(inspection.document, input.requestId, "import");
+  if (applied) {
+    if (applied.requestHash !== requestHash) invalid("requestId 已被用于不同的导入请求", 409, "CANVAS_REQUEST_CONFLICT");
+    const binding = applied.bindingId ? inspection.document.canvasBindings.find(item => item.id === applied.bindingId) : undefined;
+    return { document: inspection.document, ...(binding ? { binding } : {}), status: applied.result === "created" ? "created" : "updated", idempotent: true };
+  }
+  const source = inspection.sources.find(item => item.id === input.sourceId);
+  if (!source) invalid("画布来源不存在或已变化，请刷新后重试", 404, "CANVAS_SOURCE_NOT_FOUND");
+  if (input.expectedSourceHash && input.expectedSourceHash !== source.sourceHash) invalid("画布来源内容已变化，请刷新差异后重试", 409, "CANVAS_SOURCE_CHANGED");
+  const existingBinding = inspection.document.canvasBindings.find(item => item.sourceId === source.id && item.relation === "source");
+  if (existingBinding) {
+    const existingEntityId = existingBinding.productionEntityId ?? existingBinding.entityId;
+    if (input.targetType && input.targetType !== existingBinding.entityType) invalid("该画布来源已绑定到其他 Production 类型", 409, "CANVAS_BINDING_CONFLICT");
+    if (input.targetId && input.targetId !== existingEntityId) invalid("该画布来源已绑定到其他 Production 实体", 409, "CANVAS_BINDING_CONFLICT");
+    const target = findProductionTarget(inspection.document, existingBinding.entityType, existingEntityId);
+    if (!target.exists) invalid("绑定的 Production 目标不存在，请先处理冲突", 409, "CANVAS_TARGET_MISSING");
+    if (!existingBinding.canvasHash || !existingBinding.productionHash) invalid("旧绑定缺少同步基线，请先显式确认同步状态", 409, "CANVAS_LEGACY_BINDING");
+    const productionHash = await hashProductionEntityWithHasher(root, inspection.document, existingBinding.entityType, existingEntityId, mediaHasher(root));
+    if (existingBinding.canvasHash === source.sourceHash && existingBinding.productionHash === productionHash) {
+      return { document: inspection.document, binding: existingBinding, status: "unchanged", idempotent: true };
+    }
+    invalid("画布来源或 Production 目标已变化，请通过冲突处理显式选择版本", 409, "CANVAS_SYNC_CONFLICT");
+  }
+  if (inspection.document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后保存", 409, "CANVAS_REVISION_CONFLICT");
+  let bindingId = "";
+  let result: ImportedCanvasTarget | undefined;
+  const document = await mutateProduction(root, expectedRevision, "canvas:import", async latest => {
+    const current = await inspectCanvasSources(root, latest);
+    const currentSource = current.sources.find(item => item.id === input.sourceId);
+    if (!currentSource) invalid("画布来源不存在或已变化，请刷新后重试", 404, "CANVAS_SOURCE_NOT_FOUND");
+    if (input.expectedSourceHash && input.expectedSourceHash !== currentSource.sourceHash) invalid("画布来源内容已变化，请刷新差异后重试", 409, "CANVAS_SOURCE_CHANGED");
+    result = await applyCanvasImport(root, latest, currentSource, input);
+    const savedRevision = latest.revision + 1;
+    const productionHash = await hashProductionEntityWithHasher(root, latest, result.entityType, result.entityId, mediaHasher(root));
+    bindingId = crypto.randomUUID();
+    latest.canvasBindings.push({
+      id: bindingId, sourceId: currentSource.id, entityType: result.entityType, entityId: result.entityId,
+      productionEntityId: result.entityId, productionRevision: savedRevision, entityRevision: result.entityRevision,
+      canvasPath: currentSource.canvasPath, nodeId: currentSource.nodeId, relation: "source",
+      sourceHash: currentSource.sourceHash, canvasHash: currentSource.sourceHash, productionHash,
+      syncStatus: "synced", lastSyncedAt: Date.now(), importedAt: Date.now(), updatedAt: Date.now(),
+    });
+    const operation: ProductionCanvasOperation = {
+      id: crypto.randomUUID(), ...(input.requestId ? { requestId: input.requestId } : {}),
+      kind: "import", action: result.action, ...(actor?.id ? { actorId: actor.id } : {}), ...(actor?.role ? { actorRole: actor.role } : {}),
+      sourceId: currentSource.id, canvasPath: currentSource.canvasPath, entityType: result.entityType, entityId: result.entityId,
+      bindingId, entityRevision: result.entityRevision, productionRevision: savedRevision, result: result.action === "create" ? "created" : "updated",
+      requestHash, createdAt: Date.now(),
+    };
+    latest.canvasOperations = [...latest.canvasOperations, operation].slice(-100);
+  });
+  return {
+    document,
+    binding: document.canvasBindings.find(item => item.id === bindingId),
+    status: result?.action === "create" ? "created" : "updated",
+    idempotent: false,
   };
 }

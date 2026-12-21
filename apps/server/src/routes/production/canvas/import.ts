@@ -9,10 +9,15 @@ export default Router().post("/", validateFields({
   sourceId: z.string().regex(/^[a-f0-9]{64}$/),
   targetType: z.enum(["episode", "character", "location", "prop", "shot", "asset"]).optional(),
   targetId: z.uuid().optional(),
+  expectedSourceHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  requestId: z.string().trim().min(1).max(128).optional(),
 }), async (req, res) => {
   u.mcpControl.assertAppRequest(req);
   const cwd = await u.workspace.resolveWorkspace(req, req.body.directory);
-  res.set("Cache-Control", "no-store").json(success(await u.production.importCanvasSource(
-    cwd, req.body.expectedRevision, req.body.sourceId, { targetType: req.body.targetType, targetId: req.body.targetId },
-  )));
+  const identity = u.multiTenant.requestIdentity(req);
+  const actor = identity ? { id: identity.id, role: identity.role } : { role: "system" as const };
+  res.set("Cache-Control", "no-store").json(success(await u.production.importCanvasSource(cwd, req.body.expectedRevision, req.body.sourceId, {
+    targetType: req.body.targetType, targetId: req.body.targetId,
+    expectedSourceHash: req.body.expectedSourceHash, requestId: req.body.requestId, actor,
+  })));
 });

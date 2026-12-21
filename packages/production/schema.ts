@@ -58,6 +58,7 @@ export const canvasOperationSchema = z.object({
   canvasPath: z.string().min(1).max(4096).optional(),
   entityType: z.enum(["episode", "character", "location", "prop", "shot", "asset"]).optional(),
   entityId: id.optional(),
+  bindingId: id.optional(),
   entityRevision: z.number().int().nonnegative().optional(),
   productionRevision: z.number().int().nonnegative().optional(),
   result: z.enum(["created", "updated", "unchanged", "resolved"]),
