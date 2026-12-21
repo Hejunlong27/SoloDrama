@@ -116,6 +116,25 @@ async function ensureCanvas(fileName: string, signal?: AbortSignal, activate = f
   }
 }
 
+async function reloadCanvas(directory: string, fileName: string) {
+  if (fileActionBusy) throw new Error("工作区文件正在操作，请稍后重试");
+  checkDirectory(directory);
+  fileName = canonicalCanvasPath(fileName);
+  const entry = entries.value.find(item => instances.get(item.key)?.canvasId === fileName);
+  if (!entry) return ensureCanvas(fileName, undefined, true);
+  const previousActiveKey = activeKey.value;
+  instances.get(entry.key)?.cancelSave();
+  entries.value = entries.value.filter(item => item.key !== entry.key);
+  if (activeKey.value === entry.key) activeKey.value = entries.value[0]?.key ?? "";
+  await nextTick();
+  checkDirectory(directory);
+  try {
+    return await ensureCanvas(fileName, undefined, true);
+  } catch (error) {
+    if (activeKey.value !== previousActiveKey && entries.value.some(item => item.key === previousActiveKey)) activeKey.value = previousActiveKey;
+    throw error;
+  }
+}
 async function activateCanvas(fileName: string, signal?: AbortSignal) {
   if (fileActionBusy) throw new Error("工作区文件正在操作，请稍后重试");
   await ensureCanvas(fileName, signal, true);
@@ -402,7 +421,7 @@ const mentionSource: MentionCanvasSource = {
   },
 };
 
-defineExpose({ canvasId, canvasReady, canvasListReady, getCanvasContext, readDocumentNode, readDocumentNodes, focusDocumentNode, saveDocumentNode, mountDocumentNode, observeDocumentNode, resolveDocumentNodeFile, performFileAction, flushSave, cancelSave,
+defineExpose({ canvasId, canvasReady, canvasListReady, getCanvasContext, readDocumentNode, readDocumentNodes, focusDocumentNode, saveDocumentNode, mountDocumentNode, observeDocumentNode, resolveDocumentNodeFile, performFileAction, flushSave, cancelSave, reloadCanvas,
   addNodeAtPointer: () => activeInstance.value?.addNodeAtPointer(),
   openNodeSearch: () => activeInstance.value?.openNodeSearch(),
   mentionSource,

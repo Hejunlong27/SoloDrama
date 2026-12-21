@@ -1,4 +1,4 @@
-import type { ProductionCanvasBinding } from "@solodrama/production";
+import type { ProductionCanvasBinding, ProductionDocument } from "@solodrama/production";
 
 export type CanvasSourceKind = "script" | "image" | "video" | "audio";
 export type CanvasSuggestedTarget = "episode" | "character" | "location" | "prop" | "shot" | "asset";
@@ -30,4 +30,13 @@ export type CanvasImportRequest = {
   source: CanvasSource;
   targetType?: CanvasSuggestedTarget;
   targetId?: string;
+};
+export type CanvasPublishResult = {
+  document: ProductionDocument;
+  created: number;
+  updated: number;
+  unchanged: number;
+  bindings: ProductionCanvasBinding[];
+  idempotent: boolean;
+  canvasWritten: boolean;
 };

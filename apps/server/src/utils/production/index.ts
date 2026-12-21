@@ -5,7 +5,7 @@ export { exportJianyingDraft } from "./jianying";
 export { previewTimelineRebuild, rebuildProductionTimeline } from "./timeline";
 export { attachReference, cancelProductionGeneration, confirmProductionEntity, productionImpact, selectProductionTake, startProductionGeneration, syncProductionGeneration } from "./pipeline";
 export { importCanvasSource, previewCanvasSources } from "./canvasImport";
-export { diffCanvasSync, previewCanvasSync } from "./canvasBridge";
+export { diffCanvasSync, previewCanvasSync, publishProductionChanges } from "./canvasBridge";
 export { createStoryboardSheet, sliceStoryboardSheet } from "./storyboard";
 export { getEpisodeVideoStatus, startEpisodeVideoGeneration } from "./episode";
 export { cancelLongVideoEpisode, retryLongVideoEpisode, startLongVideoEpisode } from "./longVideo";

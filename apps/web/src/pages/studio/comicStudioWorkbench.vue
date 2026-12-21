@@ -315,6 +315,7 @@ import studioTaskCenter from "./studioTaskCenter.vue";
 import studioSkillPanel from "./studioSkillPanel.vue";
 import settings from "@/components/settings/index.vue";
 import canvasHost from "@/pages/workspace/panels/canvas/canvasHost.vue";
+import type { CanvasPublishResult } from "@/pages/workspace/panels/production/canvasSourceTypes";
 
 type StudioSection = "overview" | "script" | "assets" | "storyboard" | "timeline" | "skills" | "cost" | "review" | "canvas";
 type RailItem = { value: StudioSection; label: string; icon: Component };
@@ -731,19 +732,27 @@ async function showImpact(kind: AssetKind, id: string) {
 }
 async function sendAssetToCanvas(assetId: string) {
   const asset = productionDocument.value?.assets.find(item => item.id === assetId);
-  const context = canvasHostRef.value?.getCanvasContext();
-  if (!asset || !context) return ElMessage.warning("画布尚未就绪，无法送入素材");
+  if (!asset || !project.value || !canvasHostRef.value?.canvasReady) return ElMessage.warning("画布尚未就绪，无法送入素材");
+  if (!await saveStudio(true)) return;
+  const directory = project.value.directory;
+  const canvasPath = canvasHostRef.value.canvasId;
+  if (!canvasPath) return ElMessage.warning("请先打开一个画布");
+  await canvasHostRef.value.flushSave();
+  let result: CanvasPublishResult;
   try {
-    const nodeType = asset.type === "image" ? "remote-imageNode" : asset.type === "video" ? "remote-videoNode" : "remote-audioNode";
-    const toolName = asset.type === "image" ? "node:setImage" : asset.type === "video" ? "node:setVideo" : "node:setAudio";
-    const created = await context.call({ name: "addNode", args: { type: nodeType, label: asset.name || asset.path.split(/[\\/]/).at(-1) || "Production 素材" } }) as { node?: { id?: string } };
-    const nodeId = created?.node?.id;
-    if (!nodeId) throw new Error("画布节点创建结果无效");
-    await context.call({ name: "nodeTools", args: { nodeId, name: toolName, args: { path: asset.path, mimeType: asset.mimeType } } });
-    ElMessage.success("已送入画布并创建素材节点");
+    result = await http<CanvasPublishResult>({
+      method: "POST", url: "/api/production/canvas/publish",
+      data: { directory, expectedRevision: productionDocument.value?.revision ?? 0, canvasPath, targets: [{ entityType: "asset", entityId: asset.id }] },
+    });
   } catch (cause) {
-    ElMessage.error(cause instanceof Error ? cause.message : "送入画布失败");
+    await canvasHostRef.value.reloadCanvas(directory, canvasPath).catch(() => undefined);
+    return ElMessage.error(cause instanceof Error ? cause.message : "送入画布失败");
   }
+  reloadAfterMutation(result.document);
+  await canvasHostRef.value.reloadCanvas(directory, canvasPath);
+  const nodeId = result.bindings[0]?.nodeId;
+  if (nodeId) await canvasHostRef.value.focusDocumentNode(directory, canvasPath, nodeId).catch(() => undefined);
+  ElMessage.success(result.created ? "已送入画布并创建素材节点" : "该素材已在画布同步");
 }
 function openAssetDesigner(kind: AssetKind, id: string, variantOwnerId = "") {
   designerKind.value = kind;

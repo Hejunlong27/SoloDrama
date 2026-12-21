@@ -345,7 +345,7 @@ import generationModelDialog from "./generationModelDialog.vue";
 import costLedger from "./costLedger.vue";
 import reviewPackagePanel from "./reviewPackagePanel.vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
-import type { CanvasImportRequest, CanvasSource, CanvasSourcePreview } from "./canvasSourceTypes";
+import type { CanvasImportRequest, CanvasPublishResult, CanvasSource, CanvasSourcePreview } from "./canvasSourceTypes";
 
 type AssetKind = "character" | "location" | "prop";
 type ShortDramaStage = { value: string; tab: string; label: string; step: string; count: number; done: boolean; warning: string; status: StageStatus; blockers: StageIssue[]; assetKind?: AssetKind };
@@ -369,8 +369,8 @@ const props = defineProps<{
   createNode?: (type: string, label: string) => Promise<void>;
   openAgent?: () => void;
   openTasks?: () => void;
-  publishAssetToCanvas?: (asset: ProductionAsset) => Promise<void>;
-  syncToCanvas?: (document: ProductionDocument) => Promise<{ created: number; remaining: number; groups: number }>;
+  publishAssetToCanvas?: (asset: ProductionAsset) => Promise<CanvasPublishResult>;
+  syncToCanvas?: (document: ProductionDocument) => Promise<CanvasPublishResult & { remaining: number; groups: number }>;
   standalone?: boolean;
   initialSection?: string;
   captureSelection?: { episodeNumber?: number; shotNumber?: number; entityName?: string };
@@ -998,8 +998,12 @@ async function generateDesignerVariantSource(id: string, ownerId: string, prompt
 async function sendAssetToCanvas(assetId: string) {
   const asset = document.value?.assets.find(item => item.id === assetId);
   if (!asset || !props.publishAssetToCanvas) return ElMessage.warning("当前素材无法送入画布");
-  try { await props.publishAssetToCanvas(asset); ElMessage.success("已送入画布并创建素材节点"); }
-  catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "送入画布失败"); }
+  if (!await save(true)) return;
+  try {
+    const result = await props.publishAssetToCanvas(asset);
+    await reloadAfterMutation(result.document);
+    ElMessage.success(result.created ? "已送入画布并创建素材节点" : "该素材已在画布同步");
+  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "送入画布失败"); }
 }
 async function attachDesignerReference(kind: "character" | "location" | "prop", id: string, assetId: string) {
   if (!document.value) return;
@@ -1166,7 +1170,8 @@ async function syncToCanvas() {
   canvasSyncLoading.value = true;
   try {
     const result = await props.syncToCanvas(document.value);
-    ElMessage.success(`已同步 ${result.created} 个画布节点${result.remaining ? `，还有 ${result.remaining} 个将在下次同步` : ""}`);
+    await reloadAfterMutation(result.document);
+    ElMessage.success(`已同步 ${result.created} 个新画布节点，更新 ${result.updated} 个节点`);
     await loadCanvasSources();
   } catch (cause) {
     ElMessage.error(cause instanceof Error ? cause.message : "工作台同步到画布失败");

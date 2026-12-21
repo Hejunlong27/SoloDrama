@@ -9,8 +9,8 @@ import type {
   ProductionEpisode,
   ProductionShot,
 } from "@solodrama/production";
-import { resolveWorkspacePath } from "@/utils/workspace/files";
-import { loadProduction, mutateProduction } from "./store";
+import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
+import { loadProduction, mutateProduction, saveProduction } from "./store";
 
 export type CanvasSourceKind = "script" | "image" | "video" | "audio";
 export type CanvasSuggestedTarget = "episode" | "character" | "location" | "prop" | "shot" | "asset";
@@ -220,6 +220,74 @@ export function bindingIdentity(source: Pick<CanvasBridgeSource, "id" | "canvasP
   };
 }
 
+async function describeCanvasNode(
+  root: string,
+  canvasPath: string,
+  item: CanvasNode,
+  hashMedia: (path: string | undefined) => Promise<string | undefined>,
+): Promise<CanvasBridgeSource | undefined> {
+  const nodeId = text(item?.id);
+  const kind = candidateKind(item);
+  if (!nodeId || !kind) return undefined;
+  const data = record(item.data);
+  const rawLabel = text(data.label);
+  const label = rawLabel || basename(canvasPath) || nodeId;
+  const prompt = text(data.prompt);
+  const model = text(data.model);
+  let contentText: string | undefined;
+  let textPath: string | undefined;
+  let preview: string | undefined;
+  let mediaPath: string | undefined;
+  let mediaMimeType: string | undefined;
+  let mediaMissing = false;
+  let mediaHash: string | undefined;
+  if (kind === "script") {
+    const requestedTextPath = text(data.textPath) || `assets/${nodeId}/content.md`;
+    textPath = await safeCanvasPath(root, requestedTextPath);
+    const fileText = await readCanvasText(root, textPath);
+    contentText = normalizeCanvasText(fileText || outputText(item));
+    preview = contentText.slice(0, maxPreviewCharacters) || prompt || text(data.description);
+  } else {
+    const media = outputMedia(item, kind);
+    mediaPath = media ? await safeCanvasPath(root, media.path) : undefined;
+    mediaMimeType = media?.mimeType;
+    mediaHash = await hashMedia(mediaPath);
+    mediaMissing = !!mediaPath && !mediaHash;
+    preview = prompt || text(data.description);
+  }
+  const sourceHash = hashCanonical({
+    kind,
+    ...(rawLabel ? { label: rawLabel } : {}),
+    ...(prompt ? { prompt } : {}),
+    ...(model ? { model } : {}),
+    ...(mediaMimeType ? { mimeType: mediaMimeType } : {}),
+    ...(kind !== "script" ? { media: mediaHash ?? "missing" } : {}),
+    ...(kind === "script" ? { text: contentText ?? "" } : {}),
+  });
+  const sourceId = digest(canvasPath, nodeId);
+  const typeLabel = String(item.type ?? "").replace(/^remote-/, "") || kind;
+  return {
+    id: sourceId,
+    sourceId,
+    sourceHash,
+    canvasPath,
+    canvasName: basename(canvasPath),
+    nodeId,
+    kind,
+    label,
+    typeLabel,
+    ...(preview ? { preview } : {}),
+    ...(textPath ? { textPath } : {}),
+    ...(mediaPath ? { mediaPath } : {}),
+    ...(mediaMimeType ? { mediaMimeType } : {}),
+    ...(prompt ? { prompt } : {}),
+    ...(model ? { model } : {}),
+    ...(contentText !== undefined ? { contentText } : {}),
+    ...(mediaMissing ? { mediaMissing } : {}),
+    suggestedTarget: suggestedTarget(label, kind),
+    bindings: [],
+  };
+}
 export async function inspectCanvasSources(cwd: string, current?: ProductionDocument): Promise<CanvasBridgeInspection> {
   const root = await realpath(cwd);
   const document = current ?? await loadProduction(root);
@@ -240,70 +308,12 @@ export async function inspectCanvasSources(cwd: string, current?: ProductionDocu
     canvasCount += 1;
     const canvasPath = relative(root, path).replaceAll("\\", "/");
     for (const item of value.nodes as CanvasNode[]) {
-      const nodeId = text(item?.id);
-      const kind = candidateKind(item);
-      if (!nodeId || !kind) continue;
-      const data = record(item.data);
-      const rawLabel = text(data.label);
-      const label = rawLabel || basename(canvasPath) || nodeId;
-      const prompt = text(data.prompt);
-      const model = text(data.model);
-      let contentText: string | undefined;
-      let textPath: string | undefined;
-      let preview: string | undefined;
-      let mediaPath: string | undefined;
-      let mediaMimeType: string | undefined;
-      let mediaMissing = false;
-      if (kind === "script") {
-        const requestedTextPath = text(data.textPath) || `assets/${nodeId}/content.md`;
-        textPath = await safeCanvasPath(root, requestedTextPath);
-        const fileText = await readCanvasText(root, textPath);
-        contentText = normalizeCanvasText(fileText || outputText(item));
-        preview = contentText.slice(0, maxPreviewCharacters) || prompt || text(data.description);
-      } else {
-        const media = outputMedia(item, kind);
-        mediaPath = media ? await safeCanvasPath(root, media.path) : undefined;
-        mediaMimeType = media?.mimeType;
-        const mediaHash = await hashMedia(mediaPath);
-        mediaMissing = !!mediaPath && !mediaHash;
-        preview = prompt || text(data.description);
-      }
-      const mediaHash = kind === "script" ? undefined : await hashMedia(mediaPath);
-      const sourceHash = hashCanonical({
-        kind,
-        ...(rawLabel ? { label: rawLabel } : {}),
-        ...(prompt ? { prompt } : {}),
-        ...(model ? { model } : {}),
-        ...(mediaMimeType ? { mimeType: mediaMimeType } : {}),
-        ...(kind !== "script" ? { media: mediaHash ?? "missing" } : {}),
-        ...(kind === "script" ? { text: contentText ?? "" } : {}),
-      });
-      const sourceId = digest(canvasPath, nodeId);
-      const typeLabel = String(item.type ?? "").replace(/^remote-/, "") || kind;
-      sources.push({
-        id: sourceId,
-        sourceId,
-        sourceHash,
-        canvasPath,
-        canvasName: basename(canvasPath),
-        nodeId,
-        kind,
-        label,
-        typeLabel,
-        ...(preview ? { preview } : {}),
-        ...(textPath ? { textPath } : {}),
-        ...(mediaPath ? { mediaPath } : {}),
-        ...(mediaMimeType ? { mediaMimeType } : {}),
-        ...(prompt ? { prompt } : {}),
-        ...(model ? { model } : {}),
-        ...(contentText !== undefined ? { contentText } : {}),
-        ...(mediaMissing ? { mediaMissing } : {}),
-        suggestedTarget: suggestedTarget(label, kind),
-        bindings: sourceBindings(document, sourceId),
-      });
+      const source = await describeCanvasNode(root, canvasPath, item, hashMedia);
+      if (!source) continue;
+      source.bindings = sourceBindings(document, source.id);
+      sources.push(source);
     }
-  }
-  return { root, document, sources, canvasCount, boundCount: sources.filter(source => source.bindings.length > 0).length, skippedFiles };
+  }  return { root, document, sources, canvasCount, boundCount: sources.filter(source => source.bindings.length > 0).length, skippedFiles };
 }
 
 export function publicCanvasSource(source: CanvasBridgeSource) {
@@ -368,7 +378,6 @@ async function hashProductionEntityWithHasher(
       selectedTake: take ? {
         prompt: take.prompt,
         negativePrompt: take.negativePrompt,
-        status: take.status,
         output: await assetProjection(root, take.outputAssetId ? document.assets.find(asset => asset.id === take.outputAssetId) : undefined, hashMedia),
       } : null,
     });
@@ -389,7 +398,11 @@ async function hashProductionEntityWithHasher(
       personality: character.personality,
       age: character.age,
       visualProfile: character.visualProfile,
-      clothingVersions: character.clothingVersions,
+      clothingVersions: await Promise.all(character.clothingVersions.map(async item => ({
+        name: item.name,
+        description: item.description,
+        assets: await referenceProjection(root, document, item.assetIds, hashMedia),
+      }))),
     } : {}),
     ...(location ? {
       spatialStructure: location.spatialStructure,
@@ -403,7 +416,6 @@ async function hashProductionEntityWithHasher(
     variants: await Promise.all(variants.map(async variant => ({
       name: variant.name,
       prompt: variant.prompt,
-      confirmed: variant.confirmed,
       asset: await assetProjection(root, variant.assetId ? document.assets.find(asset => asset.id === variant.assetId) : undefined, hashMedia),
     }))),
     references: await referenceProjection(root, document, entity.referenceImages.map(reference => reference.assetId), hashMedia),
@@ -918,4 +930,438 @@ export async function importCanvasChanges(cwd: string, expectedRevision: number,
     status: result?.action === "create" ? "created" : "updated",
     idempotent: false,
   };
+}
+
+export type CanvasPublishTarget = {
+  entityType: ProductionCanvasBinding["entityType"];
+  entityId: string;
+};
+
+export type CanvasPublishInput = {
+  canvasPath: string;
+  targets?: CanvasPublishTarget[];
+  requestId?: string;
+};
+
+export type CanvasPublishResult = {
+  document: ProductionDocument;
+  created: number;
+  updated: number;
+  unchanged: number;
+  bindings: ProductionCanvasBinding[];
+  idempotent: boolean;
+  canvasWritten: boolean;
+};
+
+type StoredCanvasNode = Record<string, unknown> & { id?: unknown; type?: unknown; data?: unknown; position?: unknown };
+type StoredCanvasFile = Record<string, unknown> & {
+  solodramaCanvas?: unknown;
+  nodes?: StoredCanvasNode[];
+  edges?: unknown[];
+  viewport?: { x?: unknown; y?: unknown; zoom?: unknown };
+};
+
+type PublishNodeSpec = {
+  entityType: ProductionCanvasBinding["entityType"];
+  entityId: string;
+  nodeType: "remote-textNode" | "remote-imageNode" | "remote-videoNode" | "remote-audioNode";
+  label: string;
+  text?: string;
+  media?: ProductionAsset;
+  entityRevision: number;
+  productionHash: string;
+  group?: string;
+};
+
+type CanvasFileState = {
+  canvasPath: string;
+  absolutePath: string;
+  fileHash: string;
+  data: StoredCanvasFile;
+};
+
+const maxCanvasWriteBytes = maxCanvasFileBytes;
+
+async function readPublishCanvas(root: string, canvasPath: string): Promise<CanvasFileState> {
+  const normalized = canvasPath.replaceAll("\\", "/");
+  const resolved = await resolveWorkspacePath(root, normalized);
+  const info = await lstat(resolved.path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (!info?.isFile() || info.isSymbolicLink()) invalid("目标画布不存在或不是普通文件", 404, "CANVAS_FILE_NOT_FOUND");
+  if (info.size > maxCanvasWriteBytes) invalid("目标画布超过大小上限", 413, "CANVAS_FILE_TOO_LARGE");
+  const bytes = await readFile(resolved.path);
+  let data: StoredCanvasFile;
+  try { data = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, "")) as StoredCanvasFile; }
+  catch { invalid("目标画布 JSON 格式无效", 409, "CANVAS_FILE_INVALID"); }
+  if (data.solodramaCanvas !== true || !Array.isArray(data.nodes) || !Array.isArray(data.edges) || !data.viewport
+    || ![data.viewport.x, data.viewport.y, data.viewport.zoom].every(Number.isFinite) || Number(data.viewport.zoom) <= 0) {
+    invalid("目标画布结构无效", 409, "CANVAS_FILE_INVALID");
+  }
+  return { canvasPath: normalized, absolutePath: resolved.path, fileHash: createHash("sha256").update(bytes).digest("hex"), data };
+}
+
+function publishNodeType(type: ProductionAsset["type"]) {
+  return type === "image" ? "remote-imageNode" as const : type === "video" ? "remote-videoNode" as const : "remote-audioNode" as const;
+}
+
+function entityPublishLabel(entityType: ProductionCanvasBinding["entityType"], name: string) {
+  if (entityType === "character") return `[工作台] 角色 · ${name}`;
+  if (entityType === "location") return `[工作台] 场景 · ${name}`;
+  if (entityType === "prop") return `[工作台] 道具 · ${name}`;
+  return name;
+}
+
+function entityVisualAsset(document: ProductionDocument, masterId: string | undefined, references: { assetId: string }[]) {
+  const ids = [masterId, ...references.map(reference => reference.assetId)].filter((value): value is string => !!value);
+  return ids.flatMap(id => {
+    const asset = document.assets.find(item => item.id === id);
+    return asset && asset.type === "image" ? [asset] : [];
+  })[0];
+}
+
+function entityText(entity: { description: string; appearance?: string; visualDescription?: string }) {
+  return [entity.description, entity.appearance, entity.visualDescription].filter(Boolean).join("\n\n");
+}
+
+async function publishSpecs(root: string, document: ProductionDocument, targets?: CanvasPublishTarget[]): Promise<PublishNodeSpec[]> {
+  const hashMedia = mediaHasher(root);
+  const productionHashes = new Map<string, Promise<string>>();
+  const getProductionHash = (entityType: ProductionCanvasBinding["entityType"], entityId: string) => {
+    const key = `${entityType}:${entityId}`;
+    let pending = productionHashes.get(key);
+    if (!pending) {
+      pending = hashProductionEntityWithHasher(root, document, entityType, entityId, hashMedia);
+      productionHashes.set(key, pending);
+    }
+    return pending;
+  };
+  const specs: PublishNodeSpec[] = [];
+  const addAsset = async (asset: ProductionAsset, label: string, group?: string) => {
+    specs.push({
+      entityType: "asset", entityId: asset.id, nodeType: publishNodeType(asset.type), label, media: asset,
+      entityRevision: asset.version, productionHash: await getProductionHash("asset", asset.id), ...(group ? { group } : {}),
+    });
+  };
+  const addEntity = async (entityType: "character" | "location" | "prop", entityId: string) => {
+    const entity = entityType === "character" ? document.characters.find(item => item.id === entityId)
+      : entityType === "location" ? document.locations.find(item => item.id === entityId)
+        : document.props.find(item => item.id === entityId);
+    if (!entity) invalid("Production 目标不存在", 404, "CANVAS_TARGET_NOT_FOUND");
+    const asset = entityVisualAsset(document, entity.masterImageAssetId, entity.referenceImages);
+    const baseLabel = entityPublishLabel(entityType, entity.name);
+    if (asset) {
+      specs.push({ entityType, entityId, nodeType: publishNodeType(asset.type), label: baseLabel, media: asset, entityRevision: entity.revision, productionHash: await getProductionHash(entityType, entityId) });
+    } else {
+      specs.push({ entityType, entityId, nodeType: "remote-textNode", label: `${baseLabel} · 设定`, text: entityText(entity), entityRevision: entity.revision, productionHash: await getProductionHash(entityType, entityId) });
+    }
+  };
+  const addEpisode = async (episodeId: string) => {
+    const episode = document.episodes.find(item => item.id === episodeId);
+    if (!episode) invalid("Production 分集不存在", 404, "CANVAS_TARGET_NOT_FOUND");
+    specs.push({
+      entityType: "episode", entityId: episode.id, nodeType: "remote-textNode",
+      label: `[工作台] 第${episode.number}集 · 剧本`, text: episode.script || episode.synopsis || "",
+      entityRevision: episode.revision, productionHash: await getProductionHash("episode", episode.id),
+    });
+  };
+  const addShot = async (shotId: string) => {
+    for (const episode of document.episodes) for (const scene of episode.scenes) {
+      const shot = scene.shots.find(item => item.id === shotId);
+      if (!shot) continue;
+      const take = selectedTake(shot);
+      const output = take?.outputAssetId ? document.assets.find(asset => asset.id === take.outputAssetId) : undefined;
+      const label = `[工作台] 第${episode.number}集 · 镜${shot.number}${shot.title ? ` · ${shot.title}` : ""}`;
+      if (output) {
+        specs.push({ entityType: "shot", entityId: shot.id, nodeType: publishNodeType(output.type), label, media: output, entityRevision: shot.revision, productionHash: await getProductionHash("shot", shot.id) });
+      } else {
+        const text = [shot.description, shot.action, shot.videoPrompt].filter(Boolean).join("\n\n");
+        specs.push({ entityType: "shot", entityId: shot.id, nodeType: "remote-textNode", label, text, entityRevision: shot.revision, productionHash: await getProductionHash("shot", shot.id) });
+      }
+      return;
+    }
+    invalid("Production 镜头不存在", 404, "CANVAS_TARGET_NOT_FOUND");
+  };
+  if (targets?.length) {
+    const seen = new Set<string>();
+    for (const target of targets) {
+      const key = `${target.entityType}:${target.entityId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (target.entityType === "asset") {
+        const asset = document.assets.find(item => item.id === target.entityId);
+        if (!asset) invalid("Production 素材不存在", 404, "CANVAS_TARGET_NOT_FOUND");
+        await addAsset(asset, asset.name || basename(asset.path) || "Production 素材");
+      } else if (target.entityType === "episode") await addEpisode(target.entityId);
+      else if (target.entityType === "shot") await addShot(target.entityId);
+      else await addEntity(target.entityType, target.entityId);
+    }
+    return specs;
+  }
+  for (const episode of document.episodes) await addEpisode(episode.id);
+  for (const character of document.characters) await addEntity("character", character.id);
+  for (const location of document.locations) await addEntity("location", location.id);
+  for (const prop of document.props) await addEntity("prop", prop.id);
+  const selectedVideoIds = new Set<string>();
+  for (const episode of document.episodes) for (const scene of episode.scenes) for (const shot of scene.shots) {
+    const take = selectedTake(shot);
+    if (!take?.outputAssetId) continue;
+    const asset = document.assets.find(item => item.id === take.outputAssetId && item.type === "video");
+    if (asset) selectedVideoIds.add(asset.id);
+  }
+  for (const assetId of selectedVideoIds) {
+    const asset = document.assets.find(item => item.id === assetId);
+    if (asset) await addAsset(asset, `[工作台] 成片 · ${asset.name || basename(asset.path) || "视频"}`, "成片");
+  }
+  return specs;
+}
+
+function bridgeMetadata(entityType: ProductionCanvasBinding["entityType"], entityId: string, bindingId: string, productionHash: string, canvasHash: string, productionRevision: number, requestId?: string) {
+  return {
+    version: 1,
+    bindingId,
+    entityType,
+    productionEntityId: entityId,
+    productionRevision,
+    productionHash,
+    canvasHash,
+    relation: "output",
+    ...(requestId ? { requestId } : {}),
+  };
+}
+
+function nodeDataForSpec(spec: PublishNodeSpec, metadata?: Record<string, unknown>) {
+  const data: Record<string, unknown> = {
+    label: spec.label,
+    ...(metadata ? { solodramaBridge: metadata } : {}),
+  };
+  if (spec.nodeType === "remote-textNode") {
+    data.outputs = { text: { dataType: "STRING", value: spec.text ?? "" } };
+  } else if (spec.media) {
+    const key = spec.media.type;
+    data.outputs = {
+      [key]: {
+        dataType: key.toUpperCase(),
+        value: { url: spec.media.path, mimeType: spec.media.mimeType },
+      },
+    };
+  }
+  return data;
+}
+
+function candidateNodeForSpec(spec: PublishNodeSpec, nodeId: string, position: unknown = { x: 0, y: 0 }): StoredCanvasNode {
+  return { id: nodeId, type: spec.nodeType, position, data: nodeDataForSpec(spec) };
+}
+
+function nextCanvasNodePosition(nodes: StoredCanvasNode[]) {
+  const occupied = nodes.flatMap(node => {
+    const position = record(node.position);
+    return Number.isFinite(position.x) && Number.isFinite(position.y) ? [{ x: Number(position.x), y: Number(position.y) }] : [];
+  });
+  const columnWidth = 440;
+  const rowHeight = 320;
+  const columns = 5;
+  for (let row = 0; row < 1000; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const candidate = { x: 220 + column * columnWidth, y: 180 + row * rowHeight };
+      if (!occupied.some(position => Math.abs(position.x - candidate.x) < 360 && Math.abs(position.y - candidate.y) < 250)) return candidate;
+    }
+  }
+  return { x: 220 + nodes.length * 40, y: 180 + nodes.length * 24 };
+}
+
+function storedBridgeMetadata(node: StoredCanvasNode) {
+  return record(record(node.data).solodramaBridge);
+}
+
+function publishRequestHash(input: CanvasPublishInput) {
+  const targets = input.targets?.map(target => ({ entityType: target.entityType, entityId: target.entityId }))
+    .sort((left, right) => `${left.entityType}:${left.entityId}`.localeCompare(`${right.entityType}:${right.entityId}`)) ?? null;
+  return hashCanonical({ kind: "publish", canvasPath: input.canvasPath.replaceAll("\\", "/"), targets });
+}
+
+function parseOperationCounts(detail: string | undefined) {
+  try {
+    const value = JSON.parse(detail ?? "{}") as { created?: unknown; updated?: unknown; unchanged?: unknown };
+    return {
+      created: Number.isInteger(value.created) && Number(value.created) >= 0 ? Number(value.created) : 0,
+      updated: Number.isInteger(value.updated) && Number(value.updated) >= 0 ? Number(value.updated) : 0,
+      unchanged: Number.isInteger(value.unchanged) && Number(value.unchanged) >= 0 ? Number(value.unchanged) : 0,
+    };
+  } catch { return { created: 0, updated: 0, unchanged: 0 }; }
+}
+
+export async function publishProductionChanges(cwd: string, expectedRevision: number, input: CanvasPublishInput, actor?: CanvasBridgeActor): Promise<CanvasPublishResult> {
+  const inspection = await inspectCanvasSources(cwd);
+  const root = inspection.root;
+  const document = inspection.document;
+  const requestHash = publishRequestHash(input);
+  const appliedOperation = matchingOperation(document, input.requestId, "publish");
+  if (appliedOperation) {
+    if (appliedOperation.requestHash !== requestHash) invalid("requestId 已被用于不同的发布请求", 409, "CANVAS_REQUEST_CONFLICT");
+    const counts = parseOperationCounts(appliedOperation.detail);
+    const bindings = appliedOperation.bindingId ? document.canvasBindings.filter(item => item.id === appliedOperation.bindingId) : [];
+    return { document, ...counts, bindings, idempotent: true, canvasWritten: false };
+  }
+  const specs = await publishSpecs(root, document, input.targets);
+  if (!specs.length) return { document, created: 0, updated: 0, unchanged: 0, bindings: [], idempotent: true, canvasWritten: false };
+  const canvasState = await readPublishCanvas(root, input.canvasPath);
+  const releaseCanvasLock = lockWorkspaceFiles([canvasState.absolutePath]);
+  let canvasWritten = false;
+  let nextDocument: ProductionDocument | undefined;
+  let changedBindings: ProductionCanvasBinding[] = [];
+  let created = 0;
+  let updated = 0;
+  let unchanged = 0;
+  let bindingChanges = 0;
+  try {
+    const nextCanvas = structuredClone(canvasState.data) as StoredCanvasFile & { nodes: StoredCanvasNode[] };
+    nextDocument = structuredClone(document);
+    const savedRevision = document.revision + 1;
+    const hashMedia = mediaHasher(root);
+    const touchedBindings = new Map<string, ProductionCanvasBinding>();
+    for (const spec of specs) {
+      const bindingIndex = nextDocument.canvasBindings.findIndex(binding =>
+        binding.relation === "output"
+        && binding.entityType === spec.entityType
+        && (binding.productionEntityId ?? binding.entityId) === spec.entityId
+        && binding.canvasPath === canvasState.canvasPath);
+      const existingBinding = bindingIndex >= 0 ? nextDocument.canvasBindings[bindingIndex] : undefined;
+      const orphanNode = existingBinding ? undefined : nextCanvas.nodes.find(node => {
+        const metadata = storedBridgeMetadata(node);
+        return metadata.entityType === spec.entityType && metadata.productionEntityId === spec.entityId && metadata.relation === "output";
+      });
+      let node = existingBinding
+        ? nextCanvas.nodes.find(item => item.id === existingBinding.nodeId)
+        : orphanNode ?? (() => {
+          const legacy = nextCanvas.nodes.filter(item => record(item.data).label === spec.label && !Object.keys(storedBridgeMetadata(item)).length);
+          if (legacy.length > 1) invalid(`画布存在多个同名旧节点，无法安全绑定：${spec.label}`, 409, "CANVAS_LEGACY_NODE_AMBIGUOUS");
+          return legacy[0];
+        })();
+      if (existingBinding && !node) invalid(`绑定画布节点不存在：${spec.label}`, 409, "CANVAS_TARGET_NODE_MISSING");
+      const plannedBindingId = existingBinding?.id ?? (() => {
+        const candidate = text(storedBridgeMetadata(orphanNode ?? {}).bindingId);
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidate) ? candidate : crypto.randomUUID();
+      })();
+      if (existingBinding) {
+        const currentNode = node!;
+        const currentSource = await describeCanvasNode(root, canvasState.canvasPath, currentNode, hashMedia);
+        if (!currentSource) invalid(`绑定节点不再是有效画布来源：${spec.label}`, 409, "CANVAS_TARGET_NODE_INVALID");
+        const baselineCanvasHash = existingBinding.canvasHash ?? existingBinding.sourceHash;
+        if (currentSource.sourceHash !== baselineCanvasHash) {
+          invalid(`画布节点在 Production 修改后发生变化，不能覆盖：${spec.label}`, 409, "CANVAS_PUBLISH_CONFLICT");
+        }
+        if (existingBinding.productionHash === spec.productionHash) {
+          unchanged += 1;
+          continue;
+        }
+        const nextData = { ...record(currentNode.data), ...nodeDataForSpec(spec) };
+        delete nextData.textPath;
+        delete nextData.textSnapshot;
+        const nextNode: StoredCanvasNode = { ...currentNode, type: spec.nodeType, data: nextData };
+        const nextSource = await describeCanvasNode(root, canvasState.canvasPath, nextNode, hashMedia);
+        if (!nextSource) invalid("发布后的画布节点无效", 409, "CANVAS_TARGET_NODE_INVALID");
+        nextNode.data = nodeDataForSpec(spec, bridgeMetadata(spec.entityType, spec.entityId, plannedBindingId, spec.productionHash, nextSource.sourceHash, savedRevision, input.requestId));
+        const nodeIndex = nextCanvas.nodes.findIndex(item => item.id === currentNode.id);
+        nextCanvas.nodes[nodeIndex] = nextNode;
+        const updatedBinding: ProductionCanvasBinding = {
+          ...existingBinding,
+          productionEntityId: spec.entityId,
+          productionRevision: savedRevision,
+          entityRevision: spec.entityRevision,
+          sourceHash: nextSource.sourceHash,
+          canvasHash: nextSource.sourceHash,
+          productionHash: spec.productionHash,
+          syncStatus: "synced",
+          lastSyncedAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        nextDocument.canvasBindings[bindingIndex] = updatedBinding;
+        touchedBindings.set(updatedBinding.id, updatedBinding);
+        if (nextSource.sourceHash !== currentSource.sourceHash) updated += 1;
+        else updated += 1;
+        continue;
+      }
+      const expectedNode = candidateNodeForSpec(spec, node?.id ? String(node.id) : "candidate", node?.position);
+      const expectedSource = await describeCanvasNode(root, canvasState.canvasPath, expectedNode, hashMedia);
+      if (expectedSource?.mediaMissing) invalid(`Production 素材文件缺失，无法发布：${spec.label}`, 409, "CANVAS_MEDIA_MISSING");
+      if (node) {
+        const currentSource = await describeCanvasNode(root, canvasState.canvasPath, node, hashMedia);
+        if (!currentSource) invalid(`画布节点无效，无法绑定：${spec.label}`, 409, "CANVAS_TARGET_NODE_INVALID");
+        if (orphanNode) {
+          const metadata = storedBridgeMetadata(node);
+          const publishedCanvasHash = text(metadata.canvasHash);
+          if (publishedCanvasHash && currentSource.sourceHash !== publishedCanvasHash) {
+            invalid(`上次发布未完成且画布节点已被修改：${spec.label}`, 409, "CANVAS_PUBLISH_CONFLICT");
+          }
+          if (!publishedCanvasHash && currentSource.sourceHash !== expectedSource?.sourceHash) {
+            invalid(`未完成发布的节点内容无法自动确认：${spec.label}`, 409, "CANVAS_PUBLISH_CONFLICT");
+          }
+        } else if (!expectedSource || currentSource.sourceHash !== expectedSource.sourceHash) {
+          invalid(`画布已有同名节点但内容不同，不能静默覆盖：${spec.label}`, 409, "CANVAS_LEGACY_NODE_CONFLICT");
+        }
+      }
+      const adoptedExistingNode = !!node;
+      if (!node) {
+        const nodeId = crypto.randomUUID();
+        node = { id: nodeId, type: spec.nodeType, position: nextCanvasNodePosition(nextCanvas.nodes), data: nodeDataForSpec(spec) };
+        nextCanvas.nodes.push(node);
+        created += 1;
+      }
+      const nodeId = String(node.id);
+      const withoutMetadata: StoredCanvasNode = { ...node, type: spec.nodeType, data: nodeDataForSpec(spec) };
+      const source = await describeCanvasNode(root, canvasState.canvasPath, withoutMetadata, hashMedia);
+      if (!source) invalid("发布后的画布节点无效", 409, "CANVAS_TARGET_NODE_INVALID");
+      node.type = spec.nodeType;
+      node.data = nodeDataForSpec(spec, bridgeMetadata(spec.entityType, spec.entityId, plannedBindingId, spec.productionHash, source.sourceHash, savedRevision, input.requestId));
+      const now = Date.now();
+      const binding: ProductionCanvasBinding = {
+        id: plannedBindingId, sourceId: digest(canvasState.canvasPath, nodeId), entityType: spec.entityType,
+        entityId: spec.entityId, productionEntityId: spec.entityId, productionRevision: savedRevision,
+        entityRevision: spec.entityRevision, canvasPath: canvasState.canvasPath, nodeId,
+        relation: "output", sourceHash: source.sourceHash,
+        canvasHash: source.sourceHash, productionHash: spec.productionHash,
+        syncStatus: "synced", lastSyncedAt: now, importedAt: now, updatedAt: now,
+      };
+      nextDocument.canvasBindings.push(binding);
+      touchedBindings.set(binding.id, binding);
+      if (adoptedExistingNode) unchanged += 1;
+    }
+    if (created === 0 && updated === 0 && touchedBindings.size === 0) {
+      return { document, created: 0, updated: 0, unchanged, bindings: [], idempotent: true, canvasWritten: false };
+    }
+    if (document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后发布", 409, "CANVAS_REVISION_CONFLICT");
+    const singleSpec = specs.length === 1 ? specs[0] : undefined;
+    const operationAction = created > 0 ? "create" : "update";
+    const detail = JSON.stringify({ created, updated, unchanged });
+    const singleBinding = touchedBindings.size === 1 ? [...touchedBindings.values()][0] : undefined;
+    const publishOperation: ProductionCanvasOperation = {
+      id: crypto.randomUUID(), ...(input.requestId ? { requestId: input.requestId } : {}),
+      kind: "publish", action: operationAction, ...(actor?.id ? { actorId: actor.id } : {}), ...(actor?.role ? { actorRole: actor.role } : {}),
+      ...(singleSpec && singleBinding ? { sourceId: singleBinding.sourceId, bindingId: singleBinding.id } : {}),
+      canvasPath: canvasState.canvasPath,
+      ...(singleSpec ? { entityType: singleSpec.entityType, entityId: singleSpec.entityId, entityRevision: singleSpec.entityRevision } : {}),
+      productionRevision: savedRevision, result: created > 0 ? "created" : "updated",
+      requestHash, detail, createdAt: Date.now(),
+    };
+    nextDocument.canvasOperations = [...nextDocument.canvasOperations, publishOperation].slice(-100);
+    bindingChanges = touchedBindings.size;
+    changedBindings = [...touchedBindings.values()];
+    if (JSON.stringify(nextCanvas) !== JSON.stringify(canvasState.data)) {
+      const currentBytes = await readFile(canvasState.absolutePath);
+      if (createHash("sha256").update(currentBytes).digest("hex") !== canvasState.fileHash) {
+        invalid("画布在发布过程中已被修改，请刷新后重试", 409, "CANVAS_CHANGED_DURING_PUBLISH");
+      }
+      const serialized = `${JSON.stringify(nextCanvas, null, 2)}\n`;
+      if (Buffer.byteLength(serialized, "utf8") > maxCanvasWriteBytes) invalid("发布后的画布超过大小上限", 413, "CANVAS_FILE_TOO_LARGE");
+      await writeWorkspaceFile(canvasState.absolutePath, serialized);
+      canvasWritten = true;
+    }
+  } finally {
+    releaseCanvasLock();
+  }
+  const saved = await saveProduction(root, nextDocument!, expectedRevision, "canvas:publish");
+  const changedIds = new Set(changedBindings.map(binding => binding.id));
+  return { document: saved, created, updated, unchanged, bindings: saved.canvasBindings.filter(binding => changedIds.has(binding.id)), idempotent: created === 0 && updated === 0 && bindingChanges === 0, canvasWritten };
 }
