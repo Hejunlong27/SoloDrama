@@ -158,7 +158,7 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
     if (!context.question) throw new Error("当前宿主不支持启动提问，请直接传入 scriptText/scriptPath/sourceDirectory（或 themeId）、language 和三个工作流模型");
     const answer = await context.question.ask(toolCallId, {
       title: "启动短剧流水线",
-      question: `本流程先接收并使用用户提供的剧本，再调用 v1.1.1.8 长篇短剧制作技能（v118workflow）完成结构化改编与制作。可以直接填写剧本路径、剧本文件夹或粘贴剧本正文；没有剧本时才选择题材或由技能创作。未单独指定时，文生图使用 Moss 文生图，图像编辑使用 Qwen Image 2.1 Turbo，视频使用 MiniMax H3 工作流（可选 ComfyUI 或 Tela）。\n\n题材编号（仅在无剧本时使用）：\n${themeListText()}\n\n当前可用模型：\n${models || "无"}\n\n默认每部 ${defaults.defaultEpisodesPerDrama} 集 × ${defaults.defaultEpisodeSeconds} 秒；集数和时长只是起始配置，保存计划与生产时可随时调整，不因集数或镜头时长不足阻断后续工作。`,
+      question: `本流程先接收并使用用户提供的剧本，再调用 v1.1.1.8 长篇短剧制作技能（longDramaWorkflow）完成结构化改编与制作。可以直接填写剧本路径、剧本文件夹或粘贴剧本正文；没有剧本时才选择题材或由技能创作。未单独指定时，文生图使用 Moss 文生图，图像编辑使用 Qwen Image 2.1 Turbo，视频使用 MiniMax H3 工作流（可选 ComfyUI 或 Tela）。\n\n题材编号（仅在无剧本时使用）：\n${themeListText()}\n\n当前可用模型：\n${models || "无"}\n\n默认每部 ${defaults.defaultEpisodesPerDrama} 集 × ${defaults.defaultEpisodeSeconds} 秒；集数和时长只是起始配置，保存计划与生产时可随时调整，不因集数或镜头时长不足阻断后续工作。`,
       fields: [
         { field: "scriptPath", title: "剧本文件路径（有剧本可填）", type: "input" },
         { field: "sourceDirectory", title: "剧本所在文件夹（可选）", type: "input" },
@@ -226,7 +226,7 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
   const workbenchBaseUrl = request.workbenchBaseUrl ?? (typeof values.workbenchBaseUrl === "string" && values.workbenchBaseUrl.trim() ? values.workbenchBaseUrl.trim() : defaults.defaultWorkbenchBaseUrl) ?? `http://127.0.0.1:${process.env.SOLODRAMA_SERVER_PORT || 3000}`;
   return batchConfigSchema.parse({
     themeId: theme?.id ?? "scriptAdaptation",
-    creativeSkill: "v118workflow",
+    creativeSkill: "longDramaWorkflow",
     creativeSkillVersion: request.creativeSkillVersion,
     ...(scriptText ? { scriptText } : {}),
     ...(scriptPath ? { scriptPath } : {}),
@@ -463,7 +463,7 @@ function supervisorDecision(state: BatchState, override: { nextAction?: Supervis
     } else {
       nextAction = "continue";
       nextTool = "getShortDramaCreationSkill";
-      reason = `第 ${nextDrama.index} 部尚未保存制作计划。先调用 getShortDramaCreationSkill 读取 v118workflow 完成剧本、分镜、运镜和视频提示词，再调用 saveTikTokDramaPlan；插件不代替创作，也不要直接开始媒体生产。`;
+      reason = `第 ${nextDrama.index} 部尚未保存制作计划。先调用 getShortDramaCreationSkill 读取 longDramaWorkflow 完成剧本、分镜、运镜和视频提示词，再调用 saveTikTokDramaPlan；插件不代替创作，也不要直接开始媒体生产。`;
     }
   }
   if (override.nextAction) nextAction = override.nextAction;
@@ -535,7 +535,7 @@ async function startDramaBatch(context: ToolContext, toolCallId: string, params:
     ...batchSummary(saved),
     ...supervisorDecision(saved),
     stage: "awaiting_creative_plan",
-    message: "用户提供的剧本来源已登记。下一步必须先调用 getShortDramaCreationSkill 读取 v118workflow，由 Agent 完成剧本理解、分集、资产、分镜、运镜、视频提示词和视频任务后保存计划；不要跳过创作直接开始生产。",
+    message: "用户提供的剧本来源已登记。下一步必须先调用 getShortDramaCreationSkill 读取 longDramaWorkflow，由 Agent 完成剧本理解、分集、资产、分镜、运镜、视频提示词和视频任务后保存计划；不要跳过创作直接开始生产。",
   };
   return toolJson(value);
 }
@@ -547,7 +547,7 @@ const plugin: ToolPlugin = {
     const tools: ToolDefinition[] = [{
       name: "listTikTokDramaThemes",
       label: "列出短剧题材（旧版兼容）",
-      description: "列出插件内置的 21 个旧版题材及其编号。仅在没有用户剧本且用户明确选择旧版题材流程时参考；新流程先使用用户剧本并读取 v118workflow。",
+      description: "列出插件内置的 21 个旧版题材及其编号。仅在没有用户剧本且用户明确选择旧版题材流程时参考；新流程先使用用户剧本并读取 longDramaWorkflow。",
       parameters: z.toJSONSchema(emptySchema, { io: "input", target: "draft-07" }),
       async execute() {
         const themes = themeSkills.map((item, index) => ({ number: index + 1, id: item.id, category: item.category, label: item.label, description: item.description }));
@@ -567,8 +567,8 @@ const plugin: ToolPlugin = {
     }, {
       name: "startShortDramaPipeline",
       label: "启动短剧流水线",
-      description: "启动短剧生产监督批次。优先传入用户提供的剧本正文、剧本文件路径或剧本文件夹；有剧本时不要求选题材。本工具只登记批次，不代替 Agent 创作；返回 nextAction=continue 后必须立即调用 getShortDramaCreationSkill 读取 v1.1.1.8 v118workflow，由 Agent 完成创作计划，插件负责后续调度、断点、同步和发行。旧名称 startTikTokDramaBatch 继续兼容。",
-      promptSnippet: "用户给出剧本、剧本路径或剧本文件夹时先用本工具登记来源；随后按返回的 nextTool 立即读取 v118workflow。不要跳过创作直接调用生产。",
+      description: "启动短剧生产监督批次。优先传入用户提供的剧本正文、剧本文件路径或剧本文件夹；有剧本时不要求选题材。本工具只登记批次，不代替 Agent 创作；返回 nextAction=continue 后必须立即调用 getShortDramaCreationSkill 读取 v1.1.1.8 longDramaWorkflow，由 Agent 完成创作计划，插件负责后续调度、断点、同步和发行。旧名称 startTikTokDramaBatch 继续兼容。",
+      promptSnippet: "用户给出剧本、剧本路径或剧本文件夹时先用本工具登记来源；随后按返回的 nextTool 立即读取 longDramaWorkflow。不要跳过创作直接调用生产。",
       parameters: z.toJSONSchema(startSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
       async execute(id, params, signal) {
@@ -587,14 +587,14 @@ const plugin: ToolPlugin = {
     }, {
       name: "getShortDramaCreationSkill",
       label: "读取长篇短剧创作技能",
-      description: "读取默认 v1.1.1.8 长篇短剧制作技能 v118workflow 的 SKILL.md 或指定资料。剧本理解、分集、资产、导演、分镜、运镜和视频提示词必须由 Agent 按该技能完成；插件只承担批次、调度、断点、同步和发行。",
+      description: "读取默认 v1.1.1.8 长篇短剧制作技能 longDramaWorkflow 的 SKILL.md 或指定资料。剧本理解、分集、资产、导演、分镜、运镜和视频提示词必须由 Agent 按该技能完成；插件只承担批次、调度、断点、同步和发行。",
       promptSnippet: "创作前先读取 SKILL.md，再按技能要求读取 references，并把创作结果写入 saveTikTokDramaPlan / saveTikTokDramaEpisodes。不要把插件题材摘要当成完整创作技能。",
       parameters: z.toJSONSchema(creativeSkillSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
       async execute(_id, params, signal) {
         if (!context.skills) throw new Error("当前宿主未提供技能读取能力，请启用 skillOperator 或恢复工作区技能");
         const request = creativeSkillSchema.parse(params);
-        const result = await context.skills.read({ name: "v118workflow", path: request.path }, signal);
+        const result = await context.skills.read({ name: "longDramaWorkflow", path: request.path }, signal);
         const version = result.path.endsWith("SKILL.md") ? result.content.match(/^\s*version:\s*["']?([^"'\r\n]+)/m)?.[1]?.trim() ?? "unknown" : "1.1.1.8";
         const value = { defaultSkill: "长篇短剧制作技能", version, skill: result };
         return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }], details: value };
@@ -602,8 +602,8 @@ const plugin: ToolPlugin = {
     }, {
       name: "getTikTokDramaThemeSkill",
       label: "读取题材 Skill（旧版兼容）",
-      description: "旧版题材 Skill 兼容入口，新批次禁止调用。新流程必须先接收用户剧本并调用 getShortDramaCreationSkill 读取 v118workflow；只有用户明确要求使用旧版内置题材 Skill 或恢复旧批次时才调用本工具。",
-      promptSnippet: "旧版兼容入口，默认禁止调用。新创作流程只使用 getShortDramaCreationSkill 的 v118workflow。",
+      description: "旧版题材 Skill 兼容入口，新批次禁止调用。新流程必须先接收用户剧本并调用 getShortDramaCreationSkill 读取 longDramaWorkflow；只有用户明确要求使用旧版内置题材 Skill 或恢复旧批次时才调用本工具。",
+      promptSnippet: "旧版兼容入口，默认禁止调用。新创作流程只使用 getShortDramaCreationSkill 的 longDramaWorkflow。",
       parameters: z.toJSONSchema(z.strictObject({ themeId: z.string().trim().min(1).max(128), language: languageSchema, styleKey: z.string().trim().max(128).optional(), stylePrompt: z.string().max(10000).optional(), episodesPerDrama: z.number().int().min(1).default(defaults.defaultEpisodesPerDrama), episodeSeconds: z.number().int().min(10).max(600).default(defaults.defaultEpisodeSeconds) }), { io: "input", target: "draft-07" }),
       async execute(_id, params) {
         const request = z.strictObject({ themeId: z.string().trim().min(1).max(128), language: languageSchema, styleKey: z.string().trim().max(128).optional(), stylePrompt: z.string().max(10000).optional(), episodesPerDrama: z.number().int().min(1).default(defaults.defaultEpisodesPerDrama), episodeSeconds: z.number().int().min(10).max(600).default(defaults.defaultEpisodeSeconds) }).parse(params);
@@ -707,7 +707,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
         nextDramaIndex: job.index,
         reason: complete
           ? `第 ${job.index} 部剧集已保存；审核清单仅作提示，可直接调用 runTikTokDramaProduction 继续生产。`
-          : `第 ${job.index} 部还需补齐 ${remainingEpisodes} 集；继续按 v118workflow 创作并调用 saveTikTokDramaEpisodes，审核提示不阻断后续工作。`,
+          : `第 ${job.index} 部还需补齐 ${remainingEpisodes} 集；继续按 longDramaWorkflow 创作并调用 saveTikTokDramaEpisodes，审核提示不阻断后续工作。`,
       });
       return toolJson({ dramaIndex: job.index, updatedEpisodes: [...incoming.keys()], totalEpisodes: episodes.length, totalShots: episodes.reduce((sum, episode) => sum + episode.shots.length, 0), complete, remainingEpisodes, review, workbenchRevision: workbench.revision, workbenchWarnings: workbench.warnings, ...supervision });
     },
@@ -788,7 +788,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
         nextDramaIndex: saved.index,
         reason: complete
           ? `第 ${saved.index} 部计划已保存；审核清单仅作提示，可直接调用 runTikTokDramaProduction 继续生产。`
-          : `第 ${saved.index} 部还需补齐 ${remainingEpisodes} 集；继续按 v118workflow 创作并调用 saveTikTokDramaEpisodes，审核提示不阻断后续工作。`,
+          : `第 ${saved.index} 部还需补齐 ${remainingEpisodes} 集；继续按 longDramaWorkflow 创作并调用 saveTikTokDramaEpisodes，审核提示不阻断后续工作。`,
       });
       return toolJson({ dramaIndex: saved.index, title: saved.title, directory: saved.directory, planPath: saved.planPath, complete, remainingEpisodes, review, workbenchRevision: workbench.revision, workbenchWarnings: workbench.warnings, ...supervision });
     },
@@ -812,8 +812,8 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
   }, {
     name: "runTikTokDramaProduction",
     label: "监督并执行短剧生产",
-    description: "只执行 Agent/v118 已保存的制作计划：同步工作台，调用所选媒体工作流（ComfyUI 或 Tela）生成资产、分组视频、字幕、逐集母版和封面，每集完成后回写工作台 Take 和画布索引。插件不创作剧本、分镜、运镜或视频提示词；审核提示只记录控制点，不阻断执行；返回 nextAction 供持续监督循环。",
-    promptSnippet: "仅执行已由 Agent/v118 保存的计划。nextAction=recover 时立即用返回的 dramaIndex 再次调用本工具，不等待用户确认；nextAction 为 blocked 或 done 时才停止。",
+    description: "只执行 Agent/longDramaWorkflow 已保存的制作计划：同步工作台，调用所选媒体工作流（ComfyUI 或 Tela）生成资产、分组视频、字幕、逐集母版和封面，每集完成后回写工作台 Take 和画布索引。插件不创作剧本、分镜、运镜或视频提示词；审核提示只记录控制点，不阻断执行；返回 nextAction 供持续监督循环。",
+    promptSnippet: "仅执行已由 Agent/longDramaWorkflow 保存的计划。nextAction=recover 时立即用返回的 dramaIndex 再次调用本工具，不等待用户确认；nextAction 为 blocked 或 done 时才停止。",
     parameters: z.toJSONSchema(runSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
     async execute(_id, params, signal, _onUpdate, executionContext) {
@@ -833,7 +833,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
           nextAction: "continue",
           nextTool: "getShortDramaCreationSkill",
           nextDramaIndex: job.index,
-          reason: `第 ${job.index} 部尚未保存制作计划。先调用 getShortDramaCreationSkill 读取 v118workflow 完成剧本、分镜、运镜和视频提示词，再调用 saveTikTokDramaPlan；不要由插件代替创作，也不要直接开始媒体生产。`,
+          reason: `第 ${job.index} 部尚未保存制作计划。先调用 getShortDramaCreationSkill 读取 longDramaWorkflow 完成剧本、分镜、运镜和视频提示词，再调用 saveTikTokDramaPlan；不要由插件代替创作，也不要直接开始媒体生产。`,
         });
         return toolJson({ dramaIndex: job.index, title: job.title, status: job.status, ...decision });
       }

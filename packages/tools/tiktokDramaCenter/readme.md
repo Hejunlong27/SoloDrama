@@ -1,11 +1,11 @@
 # 短剧流水线
 
-面向英语、拉美西语或中文的单语言短剧持续生产流水线。每部剧集数不设上限，不再限制 100 集。Agent 使用 v1.1.1.8 长篇短剧制作技能（`v118workflow`）完成剧本、分集、资产、分镜、运镜和视频提示词；本插件只负责生产监督与执行，包括批次、计划落盘、ComfyUI/Tela 媒体任务调度、重试与断点恢复、工作台/画布同步、字幕和发行。旧工具名 `startTikTokDramaBatch` 继续兼容。
+面向英语、拉美西语或中文的单语言短剧持续生产流水线。每部剧集数不设上限，不再限制 100 集。Agent 使用 v1.1.1.8 长篇短剧制作技能（`longDramaWorkflow`）完成剧本、分集、资产、分镜、运镜和视频提示词；本插件只负责生产监督与执行，包括批次、计划落盘、ComfyUI/Tela 媒体任务调度、重试与断点恢复、工作台/画布同步、字幕和发行。旧工具名 `startTikTokDramaBatch` 继续兼容。
 
 ## 职责边界与持续监督协议
 
-- 用户提供剧本正文、剧本文件或剧本文件夹后，先调用 `startShortDramaPipeline` 登记来源，再立即调用 `getShortDramaCreationSkill` 读取 `v118workflow`。插件不会代替 Agent 创作，也不会在未保存计划时直接开工。
-- Agent 按 `v118workflow` 完成创作后，通过 `saveTikTokDramaPlan` / `saveTikTokDramaEpisodes` 写入计划；审核清单和节奏建议只作提示，不构成生产门禁。
+- 用户提供剧本正文、剧本文件或剧本文件夹后，先调用 `startShortDramaPipeline` 登记来源，再立即调用 `getShortDramaCreationSkill` 读取 `longDramaWorkflow`。插件不会代替 Agent 创作，也不会在未保存计划时直接开工。
+- Agent 按 `longDramaWorkflow` 完成创作后，通过 `saveTikTokDramaPlan` / `saveTikTokDramaEpisodes` 写入计划；审核清单和节奏建议只作提示，不构成生产门禁。
 - 关键工具返回 `nextAction`、`nextTool`、`continueWithoutUserConfirmation`、`progress`、`completedDramas` 和 `remainingDramas`。当 `nextAction` 为 `continue` 或 `recover` 时，Agent 必须立即按 `nextTool` 继续调用，不等待用户确认。
 - 单个媒体任务失败时，插件会继续执行其他可执行任务并保留断点；`nextAction: "recover"` 时立即按返回的 `dramaIndex` 重试 `runTikTokDramaProduction`。只有 `blocked`（配置、权限或用户停止）或 `done` 才停止循环并汇报。
 - 新流程禁止调用旧题材 Skill；旧题材 Skill 只用于恢复旧批次或用户明确要求兼容旧流程。
@@ -21,8 +21,8 @@
 
 ## 单部生产
 
-1. 调用 `getShortDramaCreationSkill` 读取 v1.1.1.8 `v118workflow` 的 `SKILL.md`，再按技能引用读取当前阶段资料。
-2. Agent 按 `v118workflow` 生成整部结构化制作计划；插件题材 Skill 仅作为旧版兼容入口，不作为默认创作引擎。
+1. 调用 `getShortDramaCreationSkill` 读取 v1.1.1.8 `longDramaWorkflow` 的 `SKILL.md`，再按技能引用读取当前阶段资料。
+2. Agent 按 `longDramaWorkflow` 生成整部结构化制作计划；插件题材 Skill 仅作为旧版兼容入口，不作为默认创作引擎。
 3. 先调用 `saveTikTokDramaPlan` 写入元数据、角色、场景、道具和已有剧集，再用 `saveTikTokDramaEpisodes` 分批补充。每次保存会生成 `00-创作/审核清单.md`，列出集数、时长、镜头与剧情检查提示，但不会拒绝后续生产。默认节奏建议：每集一般 65 秒左右、单镜建议不超过 6 秒、单集平均镜头建议 2–3 秒、视频任务一般按 8–12 秒相邻镜头分组；这些仅作为审核建议，不强制把所有镜头切成 3 秒。历史已完成的分组继续复用，不重新生成。
 4. 调用 `runTikTokDramaProduction` 生成角色四视图、场景和道具参考资产。每个角色只生成一张标准四视图，不再生成定妆照或独立基础图。统一流程为：Moss 文生图 → SeedVR2 2K 高清放大；参考图生成链不使用图像编辑模型。视频任务可使用 ComfyUI 或 Tela：分镜图写入镜头或视频任务的 `referenceImagePaths`，音色参考写入角色 `voiceReferencePath` 或视频任务 `audioReferencePaths`，视频参考写入 `referenceVideoPaths`；参考数量按所选模型能力裁剪。每集按“片段拼接 → NVIDIA RTX VSR 放大到 1080p → 字幕烧录”生成发行母版，并继续制作剧壳封面和版权资料。
 5. 整部剧目录生成后，必须通过镜像内置 `bdpan` 将整个剧目录上传到 `SOLODRAMA_BAIDU_REMOTE_ROOT/<MMDD+剧序号-剧名>`；上传内容包含创作记录、资产、提示词、成片和发行资料。上传失败不会标记为 `delivered`。
@@ -121,7 +121,7 @@
 - AI 生成过程材料必须抓取最新 SoloDrama 工作台真实页面截图，不使用旧版 UI、静态仿页面或合成图板。
 - 版权资料包含至少 10 张最新工作台截图和至少 10 张原始角色/场景/道具资产图片；单张版权资料图片不得超过 10MB，超限时只压缩版权副本，不改工作区原始资产。
 - 插件交付时同时输出 `09-发行/创作包`（含 `pack.json`、`layout.json`、资产、分镜、视频与分集脚本），可直接导入最新 SoloDrama 工作台。
-- 默认创作技能为 `v118workflow` 长篇短剧制作技能；旧题材 Skill 继续保留用于兼容已有批次。
+- 默认创作技能为 `longDramaWorkflow` 长篇短剧制作技能；旧题材 Skill 继续保留用于兼容已有批次。
 
 ## 统一长视频模式
 

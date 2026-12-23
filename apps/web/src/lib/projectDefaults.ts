@@ -1,5 +1,6 @@
 import type { ComicStudioSettings, ShortDramaStudioSettings, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import type { StudioKind } from "@solodrama/node-shared/studioCatalog";
+import { normalizeSkillName, normalizeStudioSkillId } from "@solodrama/node-shared/studioSkills";
 
 export type ProjectSetupValue = Pick<SoloDramaProjectSettings,
   "name" | "aspectRatio" | "resolution" | "width" | "height" | "styleKey" | "stylePrompt" | "language" | "directorSkill"
@@ -13,9 +14,12 @@ export type ProjectSetupValue = Pick<SoloDramaProjectSettings,
 
 export function buildProjectSettings(value: ProjectSetupValue, existing?: SoloDramaProjectSettings): SoloDramaProjectSettings {
   const now = new Date().toISOString();
-  const shortDrama = value.shortDrama
-    ? { ...(existing?.shortDrama ?? {}), ...value.shortDrama }
+  const existingShortDrama = existing?.shortDrama
+    ? { ...existing.shortDrama, ...(existing.shortDrama.skillId ? { skillId: normalizeStudioSkillId(existing.shortDrama.skillId) } : {}) }
     : existing?.shortDrama;
+  const shortDrama = value.shortDrama
+    ? { ...(existingShortDrama ?? {}), ...value.shortDrama, ...(value.shortDrama.skillId ? { skillId: normalizeStudioSkillId(value.shortDrama.skillId) } : {}) }
+    : existingShortDrama;
   const comic = value.comic
     ? { ...(existing?.comic ?? {}), ...value.comic }
     : existing?.comic;
@@ -36,7 +40,7 @@ export function buildProjectSettings(value: ProjectSetupValue, existing?: SoloDr
     styleKey: value.styleKey,
     stylePrompt: value.stylePrompt,
     language: value.language,
-    directorSkill: value.directorSkill,
+    directorSkill: normalizeSkillName(value.directorSkill) ?? value.directorSkill,
     episodeCount: value.episodeCount,
     episodeSeconds: value.episodeSeconds,
     fps: value.fps,

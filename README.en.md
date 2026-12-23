@@ -10,8 +10,8 @@ SoloDrama is a desktop AI production platform for vertical short dramas, comic d
 
 You can create a single short episode or maintain stable assets and production records across a full series. Project files, references, generated outputs, model parameters, task state, and human confirmations all remain in the workspace instead of depending on any single model call. The current branch also adds production governance, batch execution, project budgets, single-user remote control, and external Agent MCP control.
 
-> Current version 2.2.0: adds the Tela accelerated video workflow, rebuilds the short-drama workbench, restores canvas upscale, crop, and grid-split tools, and unifies the light theme and style previews. Read the [SoloDrama 2.2.0 release article](./docs/updates/solodramaV220Update.md) for the full update notes.
-> Production governance update: integrates Production Control, CanvasBridge, Batch Execution, Project Budget, and Approval / QC / Delivery governance. It supports single-user local creation, paired-device remote control, and external Agents such as WorkBuddy and Codex controlling cloud images over MCP.
+> Current version 2.3.0: completes Production Control, CanvasBridge, Batch Execution, Project Budget, and formal delivery governance; restores comic studio, interactive drama, promotion materials, and video dubbing; and unifies the long-form video prompt specification. Read the [SoloDrama 2.3.0 release article](./docs/updates/solodramaV230Update.md) for the full update notes.
+> The release also retains Tela workflow video, long-video stitching, single-user local creation, paired-device remote control, and external Agent MCP control for WorkBuddy, Codex, and other clients.
 
 ## Release Focus
 
@@ -20,7 +20,8 @@ You can create a single short episode or maintain stable assets and production r
 - **Restored canvas tools**: a single upscale node handles both images and videos, plus new image crop and grid-split nodes. Node toolbars now use compact capsules instead of a full-width blank strip.
 - **Shared style previews**: the home page, short-drama global style dialog, comic style library, and canvas style picker share 12 preview images and palettes.
 - **Unified light theme**: short-drama, comic, home, task center, skill panel, timeline, and asset dialogs now share Studio light tokens while keeping the paper surface and video player areas distinct.
-- **Continuous short-drama pipeline**: plugins supervise production and recovery while the Agent performs creation through `v118workflow`. Review checklists and pacing guidance remain advisory instead of blocking gates.
+- **Continuous short-drama pipeline**: plugins supervise production and recovery while the Agent performs creation through `longDramaWorkflow`. Review checklists and pacing guidance remain advisory instead of blocking gates.
+- **Unified video prompt structure**: the `longDramaWorkflow` skill writes one prompt per confirmed segment, with every shot using the same fields for timing, shot size, focal length, viewpoint, camera position, subject lock, movement, lighting, orientation, performance, dialogue, action/sound, off-screen anchors, last-frame handoff, and scene end-frame state. Prompt structure no longer branches by video model.
 - **REST placeholder hidden by default**: `solodramaRest` only appears in model selectors after it is explicitly enabled with a service URL.
 - **Production governance**: append-only ApprovalEvent, structured QcRun, review verification history, and DeliveryRecord bound to Production revision, content hash, and output hash. Generation success is not formal delivery.
 - **Batch execution and project budgets**: persistent BatchJob / BatchItem / Attempt queues with concurrency, cancellation, retry, and recovery; Project Budget stays separate from Wallet with atomic reserve, settle, release, and reconciliation.
@@ -177,9 +178,11 @@ SoloDrama includes two primary production skills to reduce overlap and keep mode
 
 Both skills read existing project content first and write each stage back to the canvas or Production. A chat summary cannot replace real project output.
 
+The Long-Form Drama Skill (`longDramaWorkflow`) writes video prompts per confirmed segment: one prompt contains every shot in the segment, with each shot using the same structured fields. Existing projects and already-confirmed single-shot segments remain compatible and are not retroactively split.
+
 ## Continuous Short-Drama Pipeline
 
-- The pipeline starts from the user-provided script text, file, or directory, then the Agent reads `v118workflow` to create the plan. The plugin does not replace Agent creation or start production before the plan is saved.
+- The pipeline starts from the user-provided script text, file, or directory, then the Agent reads `longDramaWorkflow` to create the plan. The plugin does not replace Agent creation or start production before the plan is saved.
 - After the Agent completes scripts, episodes, assets, storyboards, and video prompts, the pipeline manages scheduling, Tela / ComfyUI media execution, retries, checkpoint recovery, workbench synchronization, and delivery.
 - Review checklists and pacing guidance are advisory rather than blocking gates: roughly 65 seconds per episode, no more than 6 seconds per shot, a 2–3 second average, and 8–12 second video task groups.
 - Each tool response returns the next action. A single failed task does not stop other executable tasks; only configuration, permission, or user-stop conditions block the loop.
@@ -340,6 +343,7 @@ Upgrades, repairs, and restarts do not remove projects, workflows, provider conf
 
 ## Documentation
 
+- [SoloDrama 2.3.0 Release Article (Chinese)](./docs/updates/solodramaV230Update.md)
 - [SoloDrama 2.2.0 Release Article (Chinese)](./docs/updates/solodramaV220Update.md)
 - [Short-Drama Production Guide](./docs/guides/SOLODRAMA-PRODUCTION-GUIDE.md)
 - [ComfyUI Connection Guide](./docs/guides/CLOUD-COMFYUI-CONNECTION-GUIDE.md)

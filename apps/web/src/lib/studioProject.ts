@@ -1,7 +1,7 @@
 import axios from "axios";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { buildProjectSettings, type ProjectSetupValue } from "@/lib/projectDefaults";
-import { projectSettingsPath, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
+import { normalizeProjectSettings, projectSettingsPath, type SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
 
 type ProductionMetadata = {
@@ -26,7 +26,7 @@ async function ensureProjectMetadata(directory: string, name?: string, studioKin
   const hasProjectFile = entries.some(entry => entry.name === "project.json" && entry.type === "file");
   const production = await readProductionMetadata(files).catch(() => undefined);
   let settings: SoloDramaProjectSettings | undefined;
-  if (hasProjectFile) settings = await files.readJson<SoloDramaProjectSettings>(projectSettingsPath);
+  if (hasProjectFile) settings = normalizeProjectSettings(await files.readJson<SoloDramaProjectSettings>(projectSettingsPath));
   if (!settings) {
     const projectName = name?.trim() || production?.name?.trim() || directory.split(/[\/]/).filter(Boolean).at(-1) || "SoloDrama";
     const kind = studioKind ?? (production?.studioKind === "comic" ? "comic" : "shortDrama");
@@ -54,7 +54,7 @@ async function ensureProjectMetadata(directory: string, name?: string, studioKin
     await files.writeJson(projectSettingsPath, settings, true).catch(async error => {
       const code = axios.isAxiosError<{ data?: { code?: string } }>(error) ? error.response?.data?.data?.code : undefined;
       if (code !== "EEXIST") throw error;
-      settings = await files.readJson<SoloDramaProjectSettings>(projectSettingsPath);
+      settings = normalizeProjectSettings(await files.readJson<SoloDramaProjectSettings>(projectSettingsPath));
     });
   } else if (!settings.id || !settings.studioKind) {
     settings = {

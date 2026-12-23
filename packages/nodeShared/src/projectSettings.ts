@@ -1,4 +1,5 @@
 import type { StudioKind } from "./studioCatalog";
+import { normalizeSkillName, normalizeStudioSkillId } from "./studioSkills";
 
 import type { WorkspaceFiles } from "@solodrama/nodes-scaffold/workspaceFiles";
 
@@ -100,11 +101,21 @@ export type SoloDramaProjectSettings = {
 
 export const projectSettingsPath = ".solodrama/project.json";
 
+export function normalizeProjectSettings(settings: SoloDramaProjectSettings): SoloDramaProjectSettings {
+  const directorSkill = normalizeSkillName(settings.directorSkill) ?? settings.directorSkill;
+  const skillId = normalizeStudioSkillId(settings.shortDrama?.skillId);
+  const shortDrama = settings.shortDrama && skillId !== undefined && skillId !== settings.shortDrama.skillId
+    ? { ...settings.shortDrama, skillId }
+    : settings.shortDrama;
+  if (directorSkill === settings.directorSkill && shortDrama === settings.shortDrama) return settings;
+  return { ...settings, directorSkill, ...(shortDrama ? { shortDrama } : {}) };
+}
+
 export async function readSoloDramaProject(files: WorkspaceFiles) {
   try {
     const { entries } = await files.list(".solodrama");
     if (!entries.some(entry => entry.name === "project.json" && entry.type === "file")) return undefined;
-    return await files.readJson<SoloDramaProjectSettings>(projectSettingsPath);
+    return normalizeProjectSettings(await files.readJson<SoloDramaProjectSettings>(projectSettingsPath));
   } catch {
     return undefined;
   }

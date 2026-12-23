@@ -4,7 +4,7 @@
     <header class="topbar">
       <div class="brand">
         <span class="brandMark" aria-hidden="true"><span /></span>
-        <div><strong>SoloDrama</strong><small>Launcher · {{ status?.runtime.version || '2.2.0' }}</small></div>
+        <div><strong>SoloDrama</strong><small>Launcher · {{ status?.runtime.version || '2.3.0' }}</small></div>
       </div>
       <div class="topActions">
         <el-tag :type="overallTone" effect="plain">{{ overallLabel }}</el-tag>

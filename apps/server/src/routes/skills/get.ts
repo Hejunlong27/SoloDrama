@@ -9,7 +9,9 @@ const router = Router();
 
 export default router.get("/", async (req, res) => {
   const skillsDirectory = resolve(dirname(u.conf.path), "skills");
-  const { skills } = loadSkillsFromDir({ dir: skillsDirectory, source: "user" });
+  const { skills: loadedSkills } = loadSkillsFromDir({ dir: skillsDirectory, source: "user" });
+  // ACT: 保留旧安装目录，但新技能存在时不在设置列表中重复展示旧名称。
+  const skills = u.skillFile.visibleInstalledSkills(loadedSkills);
   const items = await Promise.all(skills.map(async (skill) => {
     const { frontmatter } = parseFrontmatter(await readFile(skill.filePath, "utf8"));
     // ACT: 旧技能没有安装记录，用独占目录创建时间兜底，避免编辑 SKILL.md 后重新排序。

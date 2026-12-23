@@ -4,7 +4,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { loadSkills, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import type { SkillContext, SkillLocation, SkillScope } from "@solodrama/tools-scaffold/runtime";
 import conf from "@/utils/conf";
-import { directory, isEnabled } from "@/utils/skills/files";
+import { canonicalSkillName, directory, isEnabled, visibleInstalledSkills } from "@/utils/skills/files";
 import { isWithin, lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 
 export type StudioSkillAccessScope = {
@@ -36,7 +36,7 @@ export function loadAgentSkills(cwd: string, scope?: SkillScope, studioScope?: S
       ...(scope !== "workspace" ? [join(dirname(conf.path), "skills")] : []),
     ].filter(existsSync),
   });
-  result.skills = result.skills.filter(skill => isEnabled(skill.name) && skillMatchesStudioScope(skill.filePath, studioScope));
+  result.skills = visibleInstalledSkills(result.skills).filter(skill => isEnabled(skill.name) && skillMatchesStudioScope(skill.filePath, studioScope));
   return result;
 }
 
@@ -44,29 +44,31 @@ export function createSkillContext(cwd: string, studioScope?: StudioSkillAccessS
   const skillScope = (filePath: string): SkillScope => isWithin(join(cwd, "skill"), filePath) ? "workspace" : "global";
 
   async function locate(request: SkillLocation, create = false) {
+    const requestedName = create ? request.name : canonicalSkillName(request.name);
     const scope = create ? request.scope ?? "workspace" : request.scope;
-    const skill = loadAgentSkills(cwd, scope, studioScope).skills.find(skill => skill.name === request.name);
+    const skill = loadAgentSkills(cwd, scope, studioScope).skills.find(skill => skill.name === requestedName);
     if (!skill && !create) throw new Error(t`技能不存在：${request.name}`);
-    if (!skill && (request.name.length > 64 || !/^[a-z][a-zA-Z0-9]*$/.test(request.name))) throw new Error("新技能名称必须为不超过 64 字符的小驼峰");
+    if (!skill && (requestedName.length > 64 || !/^[a-z][a-zA-Z0-9]*$/.test(requestedName))) throw new Error("新技能名称必须为不超过 64 字符的小驼峰");
     const targetScope = scope ?? skillScope(skill!.filePath);
     const root = await realpath(targetScope === "workspace" ? cwd : dirname(conf.path));
     const { path: scopeDirectory } = await resolveWorkspacePath(root, targetScope === "workspace" ? "skill" : "skills", true);
-    const baseDirectory = skill?.baseDir ?? join(scopeDirectory, request.name);
+    const baseDirectory = skill?.baseDir ?? join(scopeDirectory, requestedName);
     if (!isWithin(scopeDirectory, baseDirectory)) throw new Error("技能目录超出指定范围");
     const { path: skillDirectory } = await resolveWorkspacePath(scopeDirectory, relative(scopeDirectory, baseDirectory), true);
     const path = request.path ?? (skill ? basename(skill.filePath) : "SKILL.md");
     const { path: target } = await resolveWorkspacePath(skillDirectory, path, true);
     const filePath = relative(skillDirectory, target).split(sep).join("/");
     if (!skill && filePath !== "SKILL.md") throw new Error("请先创建技能的 SKILL.md，再添加参考资料");
-    return { name: request.name, scope: targetScope, path: filePath, target, manifest: basename(target).toLowerCase() === "skill.md" || target === skill?.filePath };
+    return { name: requestedName, scope: targetScope, path: filePath, target, manifest: basename(target).toLowerCase() === "skill.md" || target === skill?.filePath };
   }
 
   async function write(request: SkillLocation & { content: string }, create: boolean, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    const { target, manifest, ...document } = await locate(request, create);
+    const requestedName = create ? request.name : canonicalSkillName(request.name);
+    const { target, manifest, ...document } = await locate({ ...request, name: requestedName }, create);
     if (manifest) {
       const { frontmatter } = parseFrontmatter(request.content);
-      if (frontmatter.name !== request.name || typeof frontmatter.description !== "string" || !frontmatter.description.trim()) {
+      if (frontmatter.name !== requestedName || typeof frontmatter.description !== "string" || !frontmatter.description.trim()) {
         throw new Error("SKILL.md 必须包含匹配的 name 和非空 description");
       }
     }

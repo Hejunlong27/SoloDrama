@@ -13,7 +13,12 @@ export const videoModeSchema = z.enum(["firstFrame", "firstLastFrame", "imageRef
 
 export const batchConfigSchema = z.strictObject({
   themeId: z.string().trim().min(1).max(128),
-  creativeSkill: z.enum(["v118workflow", "legacyTheme"]).optional(),
+  // ACT: 兼容已保存的旧批次标识；解析后统一为 longDramaWorkflow。
+  creativeSkill: z.union([
+    z.literal("longDramaWorkflow"),
+    z.literal("v118workflow").transform(() => "longDramaWorkflow" as const),
+    z.literal("legacyTheme"),
+  ]).optional(),
   creativeSkillVersion: z.string().trim().min(1).max(64).optional(),
   scriptText: z.string().max(2000000).optional(),
   scriptPath: relativePath.optional(),
@@ -78,13 +83,13 @@ export const dramaShotSchema = z.strictObject({
   number: z.number().int().positive(),
   duration: z.number().positive().max(120),
   prompt: prompt,
-  videoPrompt: prompt.optional().describe("由 Agent/v118 编写的该镜头最终视频提示词；流水线只负责提交，不再自行生成"),
+  videoPrompt: prompt.optional().describe("由 Agent/longDramaWorkflow 编写的该镜头最终视频提示词；流水线只负责提交，不再自行生成"),
   negativePrompt: prompt.default(""),
   videoTransition: z.enum(["cut", "continue"]).optional(),
   shotSize: z.string().trim().max(80).optional(),
   cameraAngle: z.string().trim().max(80).optional(),
   cameraMovement: z.string().trim().max(80).optional(),
-  referenceImagePaths: z.array(relativePath).max(9).default([]).describe("Agent/v118 提供的分镜图或其他图片参考"),
+  referenceImagePaths: z.array(relativePath).max(9).default([]).describe("Agent/longDramaWorkflow 提供的分镜图或其他图片参考"),
   referenceVideoPaths: z.array(relativePath).max(3).default([]).describe("Agent 提供的视频参考，用于参考、续写或后续二创/复刻"),
   dialogue: z.string().max(20000).default(""),
   subtitle: z.string().max(20000).default(""),

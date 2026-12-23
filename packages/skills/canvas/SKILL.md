@@ -12,7 +12,7 @@ metadata:
 
 通过已启用的“画布操作”工具控制当前运行中的画布。工具仅在存在画布上下文时可用；缺少工具时，请用户打开目标项目的画布并确认工具已启用，不通过编辑画布 JSON 绕过工具。
 
-本技能只负责画布、节点与连线操作；短剧创作主流程是 `v118workflow`。节点是操作单元，模型由 `providerId` + `modelId` 标识，模型能力以节点工具或 `listCreativeModels` 返回为准；不要把节点、模型与模型能力混称。
+本技能只负责画布、节点与连线操作；短剧创作主流程是 `longDramaWorkflow`。节点是操作单元，模型由 `providerId` + `modelId` 标识，模型能力以节点工具或 `listCreativeModels` 返回为准；不要把节点、模型与模型能力混称。
 
 ## 操作流程
 
@@ -27,11 +27,11 @@ metadata:
 2. 通过画布创建或替换角色资产、九宫格/25 宫格分镜、视频节点后，调用 `syncProductionProjectFiles`，再读取 `getProduction` 核对资产、分镜和镜头索引。画布与工作台不是两套业务数据；不要用画布 JSON 另建平行索引。
 3. 同步只登记真实存在的文件，不删除、不移动用户素材，也不因一次画布整理重写整个 Production。
 
-用户明确要求批量制作连续短剧、或给出剧本正文/剧本文件/剧本文件夹要求“启动短剧流水线”时，调用短剧流水线的 `startShortDramaPipeline`，把 `scriptText`、`scriptPath` 或 `sourceDirectory` 原样传入；随后调用 `getShortDramaCreationSkill` 读取默认 `v118workflow`（v1.1.1.8）创作技能。流水线只负责批次和媒体编排，剧本、资产、分镜和视频提示词必须按该技能阶段产出并同步工作台。
+用户明确要求批量制作连续短剧、或给出剧本正文/剧本文件/剧本文件夹要求“启动短剧流水线”时，调用短剧流水线的 `startShortDramaPipeline`，把 `scriptText`、`scriptPath` 或 `sourceDirectory` 原样传入；随后调用 `getShortDramaCreationSkill` 读取默认 `longDramaWorkflow`（v1.1.1.8）创作技能。流水线只负责批次和媒体编排，剧本、资产、分镜和视频提示词必须按该技能阶段产出并同步工作台。
 
 故事或视频制作先读取 [制作阶段与确认](references/videoProduction.md#0-逐阶段协作)。默认只落实当前已确认阶段；先逐步收集信息，再展示阶段成果并询问调整，等用户明确继续。不因用户说“做一个短片”就一次创建全部分镜与生成节点，也不把提问失败、跳过或沉默当作确认。
 
-默认从本次完整剧本生成角色、场景、道具资产，再拆为多镜头片段；一片段对应一份视频提示词和一个视频节点，资产直接用于多参生成。写资产提示词前读取 [资产设计](../v118workflow/references/knowledge/assetDesign.md)，写视频提示词前读取 [视频制作](../v118workflow/references/videoProduction.md)，角色面部特写与正侧背完整三视图不能省成通用单张剧情图。
+默认从本次完整剧本生成角色、场景、道具资产，再拆为多镜头片段；一片段对应一份视频提示词和一个视频节点，资产直接用于多参生成。写资产提示词前读取 [资产设计](../longDramaWorkflow/references/knowledge/assetDesign.md)，写视频提示词前读取 [视频制作](../longDramaWorkflow/references/videoProduction.md)，角色面部特写与正侧背完整三视图不能省成通用单张剧情图。
 
 文档内链接相对当前文件目录。跨技能的 `script` 规范按 `available_skills` 中实际 `location` 定位；依赖缺失时说明缺项，仅继续不依赖它的结构操作，不凭简介补造规范。
 

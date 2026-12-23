@@ -78,7 +78,7 @@ import { ElButton, ElMessage, ElTag } from "element-plus";
 import { IconAlertTriangle, IconCheck, IconChecklist, IconClock, IconLoader2, IconRefresh, IconRotateClockwise, IconX } from "@tabler/icons-vue";
 import type { BatchCostSummary, BatchItem, BatchItemAttempt, BatchRecord, ProductionDocument } from "@solodrama/production";
 import { projectStudioMediaTask, projectStudioProductionJob, projectStudioSkillRun, sortStudioTasks, type StudioMediaTaskRecord, type StudioTask, type StudioTaskState } from "@solodrama/node-shared/studioTasks";
-import { studioSkillRunsPath, type StudioSkillRun } from "@solodrama/node-shared/studioSkills";
+import { normalizeStudioSkillRun, studioSkillRunsPath, type StudioSkillRun } from "@solodrama/node-shared/studioSkills";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import http from "@/lib/http";
 type StudioTaskDeliveryView = {
@@ -124,7 +124,7 @@ async function readStudioSkillRuns(directory: string) {
   const { entries } = await files.list(".solodrama").catch(() => ({ entries: [] as { name: string; type: "file" | "directory" }[] }));
   if (!entries.some(entry => entry.name === "studioSkillRuns.json" && entry.type === "file")) return [];
   const value = await files.readJson<{ runs?: StudioSkillRun[] }>(studioSkillRunsPath);
-  return Array.isArray(value.runs) ? value.runs : [];
+  return Array.isArray(value.runs) ? value.runs.map(normalizeStudioSkillRun) : [];
 }
 
 async function load() {

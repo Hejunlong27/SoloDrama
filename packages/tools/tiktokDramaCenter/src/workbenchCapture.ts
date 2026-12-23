@@ -81,7 +81,7 @@ export async function ensureStudioProjectMetadata(context: ToolContext, plan: Dr
     styleKey: typeof existing?.styleKey === "string" ? existing.styleKey : config.styleKey || "",
     stylePrompt: typeof existing?.stylePrompt === "string" ? existing.stylePrompt : plan.stylePrompt || "",
     language: typeof existing?.language === "string" ? existing.language : languageCode(config.language),
-    directorSkill: typeof existing?.directorSkill === "string" ? existing.directorSkill : "v118workflow",
+    directorSkill: existing?.directorSkill === "v118workflow" ? "longDramaWorkflow" : typeof existing?.directorSkill === "string" ? existing.directorSkill : "longDramaWorkflow",
     episodeCount: plan.episodes.length, episodeSeconds: config.episodeSeconds, fps, generationModels,
     shortDrama: { creationMode: "scriptCreation" },
     tts: { voice: "default", speed: 1, language: languageCode(config.language), format: "mp3", sampleRate: 44100, volume: 0 },

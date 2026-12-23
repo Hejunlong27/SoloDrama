@@ -7,18 +7,36 @@ import { isWithin, writeWorkspaceFile } from "@/utils/workspace/files";
 export const maxBytes = 20 * 1024 * 1024;
 // 记录附属文件的手动排序；不改动真实文件名，避免影响 SKILL.md 内部的相对链接。
 const orderFileName = ".solodramaOrder.json";
+const renamedSkillAliases = new Map([
+  ["v118workflow", "longDramaWorkflow"],
+]);
+
+export function canonicalSkillName(name: string) {
+  return renamedSkillAliases.get(name) ?? name;
+}
+
+export function visibleInstalledSkills<T extends { name: string }>(skills: readonly T[]) {
+  const installed = new Set(skills.map(skill => skill.name));
+  return skills.filter(skill => {
+    for (const [legacy, current] of renamedSkillAliases) {
+      if (skill.name === legacy && installed.has(current)) return false;
+    }
+    return true;
+  });
+}
 
 export function directory() {
   return resolve(dirname(conf.path), "skills");
 }
 
 export function isEnabled(name: string) {
-  return !conf.get("disabledSkills", []).includes(name);
+  return !conf.get("disabledSkills", []).includes(canonicalSkillName(name));
 }
 
 export async function applyDefaultEnabledStates() {
   const { root } = await verifyRoot();
-  const { skills } = loadSkillsFromDir({ dir: root, source: "user" });
+  const { skills: loadedSkills } = loadSkillsFromDir({ dir: root, source: "user" });
+  const skills = visibleInstalledSkills(loadedSkills);
   const applied = new Set(conf.get("skillDefaultApplied", []));
   const disabled = new Set(conf.get("disabledSkills", []));
   let changed = false;
@@ -37,10 +55,11 @@ export async function applyDefaultEnabledStates() {
 }
 
 export async function setEnabled(name: string, enabled: boolean) {
-  await resolveSkill(name);
+  const canonicalName = canonicalSkillName(name);
+  await resolveSkill(canonicalName);
   const disabledSkills = new Set(conf.get("disabledSkills", []));
-  if (enabled) disabledSkills.delete(name);
-  else disabledSkills.add(name);
+  if (enabled) disabledSkills.delete(canonicalName);
+  else disabledSkills.add(canonicalName);
   conf.set("disabledSkills", [...disabledSkills]);
 }
 
@@ -86,7 +105,9 @@ function validatePath(path: string) {
 
 async function resolveSkill(name: string) {
   const { root, actualRoot } = await verifyRoot();
-  const skill = loadSkillsFromDir({ dir: root, source: "user" }).skills.find(skill => skill.name === name);
+  const canonicalName = canonicalSkillName(name);
+  const skills = visibleInstalledSkills(loadSkillsFromDir({ dir: root, source: "user" }).skills);
+  const skill = skills.find(skill => skill.name === canonicalName);
   if (!skill) throw Object.assign(new Error("技能不存在"), { status: 404 });
   const mainTarget = resolve(skill.filePath);
   if (mainTarget === root || !isWithin(root, mainTarget)) throw Object.assign(new Error("技能文件超出目录范围"), { status: 403 });
@@ -98,7 +119,8 @@ async function resolveSkill(name: string) {
 }
 
 export async function uninstall(name: string) {
-  const { mainTarget, baseDir, isDirectorySkill } = await resolveSkill(name);
+  const canonicalName = canonicalSkillName(name);
+  const { mainTarget, baseDir, isDirectorySkill } = await resolveSkill(canonicalName);
   if (isDirectorySkill) {
     const entries = await readdir(baseDir, { recursive: true, withFileTypes: true });
     if (entries.some(entry => entry.name.toLowerCase() === "skill.md" && resolve(entry.parentPath, entry.name) !== mainTarget)) {
@@ -107,7 +129,7 @@ export async function uninstall(name: string) {
   }
   // ACT: 非标准目录布局仅删除主文件，保留可能与其他技能共享的目录。
   await rm(isDirectorySkill ? baseDir : mainTarget, { recursive: isDirectorySkill });
-  conf.set("disabledSkills", conf.get("disabledSkills", []).filter(item => item !== name));
+  conf.set("disabledSkills", conf.get("disabledSkills", []).filter(item => item !== name && item !== canonicalName));
 }
 
 export async function locate(name: string, path?: string) {

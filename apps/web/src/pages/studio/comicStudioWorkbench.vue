@@ -292,7 +292,7 @@ import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodram
 import { projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
 import { shortDramaQuickTools, type StudioKind, type StudioQuickToolOption } from "@solodrama/node-shared/studioCatalog";
 import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
-import { findStudioSkill, studioSkillRunsPath, type StudioSkillRegistryEntry, type StudioSkillRun, type StudioSkillScene } from "@solodrama/node-shared/studioSkills";
+import { findStudioSkill, normalizeStudioSkillRun, studioSkillRunsPath, type StudioSkillRegistryEntry, type StudioSkillRun, type StudioSkillScene } from "@solodrama/node-shared/studioSkills";
 import type { AgentEvent } from "@solodrama/server/agent/types";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
@@ -979,7 +979,7 @@ async function loadSkillRuns() {
       return;
     }
     const value = await files.readJson<{ runs?: StudioSkillRun[] }>(studioSkillRunsPath);
-    skillRuns.value = Array.isArray(value.runs) ? value.runs.slice(0, 200) : [];
+    skillRuns.value = Array.isArray(value.runs) ? value.runs.slice(0, 200).map(normalizeStudioSkillRun) : [];
   } catch {
     skillRuns.value = [];
   } finally {

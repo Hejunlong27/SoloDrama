@@ -61,6 +61,27 @@ export type StudioSkillRun = {
   updatedAt: number;
 };
 
+const renamedSkillNames = new Map([
+  ["v118workflow", "longDramaWorkflow"],
+]);
+const renamedStudioSkillIds = new Map([
+  ["shortDrama:v118workflow", "shortDrama:longDramaWorkflow"],
+]);
+
+export function normalizeSkillName(name: string | undefined) {
+  return name ? renamedSkillNames.get(name) ?? name : name;
+}
+
+export function normalizeStudioSkillId(id: string | undefined) {
+  return id ? renamedStudioSkillIds.get(id) ?? id : id;
+}
+
+export function normalizeStudioSkillRun(run: StudioSkillRun): StudioSkillRun {
+  const skillId = normalizeStudioSkillId(run.skillId) ?? run.skillId;
+  const skillName = normalizeSkillName(run.skillName) ?? run.skillName;
+  return skillId === run.skillId && skillName === run.skillName ? run : { ...run, skillId, skillName };
+}
+
 export const studioSkillRunsPath = ".solodrama/studioSkillRuns.json";
 
 const scriptParameters: StudioSkillParameter[] = [
@@ -82,15 +103,15 @@ const editingParameters: StudioSkillParameter[] = [
 ];
 
 export const studioSkillRegistry: StudioSkillRegistryEntry[] = [{
-  id: "shortDrama:v118workflow",
-  name: "v118workflow",
+  id: "shortDrama:longDramaWorkflow",
+  name: "longDramaWorkflow",
   displayName: "长篇短剧制作技能",
   description: "短剧工作室唯一内置创作主技能（不是模型、供应商或节点）：从原文分析、分集、剧本、角色/场景/道具资产、导演规划、分镜到视频提示词和成片交付，覆盖单集与长篇连续剧。",
   category: "短剧制作",
   studioKinds: ["shortDrama"],
   source: "soloDramaSkill",
   execution: "localSkill",
-  localSkillName: "v118workflow",
+  localSkillName: "longDramaWorkflow",
   sceneScopes: ["script", "assets", "storyboard", "director", "production"],
   version: "1.1.1.8",
   parameters: scriptParameters,
@@ -164,7 +185,8 @@ export function studioSkillsFor(kind: StudioKind, scene?: StudioSkillScene) {
 }
 
 export function findStudioSkill(id: string) {
-  return studioSkillRegistry.find(skill => skill.id === id);
+  const canonicalId = normalizeStudioSkillId(id) ?? id;
+  return studioSkillRegistry.find(skill => skill.id === canonicalId);
 }
 
 export function buildStudioSkillPrompt(skill: StudioSkillRegistryEntry, parameters: Record<string, string | number>, scene?: StudioSkillScene) {

@@ -49,7 +49,8 @@ export default router.get("/", validateFields({
     return res.set("Cache-Control", "no-store").attachment(fileName).send(bytes);
   }
 
-  const skill = loadSkillsFromDir({ dir: directory, source: "user" }).skills.find(item => item.name === name);
+  const skillName = u.skillFile.canonicalSkillName(name);
+  const skill = u.skillFile.visibleInstalledSkills(loadSkillsFromDir({ dir: directory, source: "user" }).skills).find(item => item.name === skillName);
   if (!skill) return res.status(404).json(error("技能不存在", null, 404));
   const files: Record<string, Uint8Array> = Object.create(null);
   let entries = 0;
@@ -68,13 +69,13 @@ export default router.get("/", validateFields({
     if (!(await lstat(skill.baseDir)).isDirectory() || !u.workspaceFile.isWithin(directory, await realpath(skill.baseDir))) {
       return res.status(400).json(error("技能目录无效", null, 400));
     }
-    await collectFiles(skill.baseDir, name);
+    await collectFiles(skill.baseDir, skillName);
   } else {
-    files[`${name}/SKILL.md`] = await readFileBytes(skill.filePath);
+    files[`${skillName}/SKILL.md`] = await readFileBytes(skill.filePath);
   }
   const bytes = await new Promise<Uint8Array>((resolve, reject) => {
     zip(files, { level: 1 }, (err, data) => err ? reject(err) : resolve(data));
   });
   if (bytes.byteLength > maxBytes) return res.status(413).json(error("技能 ZIP 文件不能超过 20 MB", null, 413));
-  res.set("Cache-Control", "no-store").attachment(`${name}.zip`).send(Buffer.from(bytes));
+  res.set("Cache-Control", "no-store").attachment(`${skillName}.zip`).send(Buffer.from(bytes));
 });

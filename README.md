@@ -10,8 +10,8 @@ SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 
 
 你可以从一个创意开始做单集短片，也可以按剧集维护稳定资产和制作记录。项目文件、参考素材、生成结果、模型参数、任务状态和人工确认都会保留下来，不依赖某一次模型调用。当前版本同时提供生产治理、批量执行、项目预算、单用户远程控制和外部 Agent MCP 控制能力。
 
-> 当前版本 2.2.0：新增 Tela 加速视频工作流，重构短剧制作工作台，恢复画布放大、裁剪与宫格分割工具，并统一浅色界面和画风预览。完整更新说明见 [SoloDrama 2.2.0 更新文章](./docs/updates/solodramaV220Update.md)。
-> 生产治理更新：已整合 Production Control、CanvasBridge、Batch Execution、Project Budget，以及 Approval / QC / Delivery 正式交付治理。支持本机单用户创作、设备互联远程控制和 WorkBuddy、Codex 等外部 Agent 通过 MCP 控制云端镜像。
+> 当前版本 2.3.0：完成 Production Control、CanvasBridge、Batch Execution、Project Budget 与正式交付治理，恢复漫画工作室、互动影游、宣发素材和视频配音能力，并统一长篇短剧视频提示词规范。完整更新说明见 [SoloDrama 2.3.0 更新文章](./docs/updates/solodramaV230Update.md)。
+> 持续保留 Tela 工作流视频、长视频接缝、本机单用户创作、设备互联远程控制和 WorkBuddy、Codex 等外部 Agent 的 MCP 控制能力。
 
 ## 这一版重点
 
@@ -20,7 +20,8 @@ SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 
 - **画布工具恢复**：高清放大同时支持图片和视频，补齐图片裁剪、宫格图分割；节点工具条改为紧凑胶囊，不再出现横贯节点的空白白条。
 - **画风预览统一**：首页、短剧全局画风、漫画风格库与画布画风库共用 12 张预览图和配色。
 - **统一浅色主题**：短剧、漫画、首页、任务中心、技能面板、时间线和资产弹窗统一使用 Studio 浅色 token，保留漫画纸张与视频播放器自身区域。
-- **持续短剧流水线**：插件只负责监督生成与断点恢复，创作由 Agent 调用 `v118workflow` 完成；审核清单和节奏建议保留为控制提示，不作为阻断生产的门禁。
+- **持续短剧流水线**：插件只负责监督生成与断点恢复，创作由 Agent 调用 `longDramaWorkflow` 完成；审核清单和节奏建议保留为控制提示，不作为阻断生产的门禁。
+- **统一视频提示词结构**：长篇短剧制作技能 `longDramaWorkflow` 以片段为单位输出一份视频提示词，片段内逐镜统一填写时段、景别、焦距、视角、机位、主体锁、运镜、光影、朝向、表演、台词、动作/音效、画外锚点、末帧衔接和场景尾帧状态，不再按视频模型拆分提示词格式。
 - **REST 占位模型默认隐藏**：`solodramaRest` 仅在显式启用并填写服务地址后出现在模型选择器中。
 - **正式生产治理**：ApprovalEvent、结构化 QcRun、Review Package 核验历史和 DeliveryRecord 绑定 Production revision、内容 Hash 与输出 Hash；生成完成不等于正式交付。
 - **批量执行与项目预算**：BatchJob / BatchItem / Attempt 持久化队列支持并发、取消、失败重试和恢复；Project Budget 与 Wallet 分离，提供原子预占、结算、释放和核对。
@@ -178,9 +179,11 @@ SoloDrama 内置两套主要制作技能，减少重复技能对模型注意力�
 
 两套技能都要求先读取已有项目内容，再把阶段成果写回画布或 Production，不能只用聊天摘要代替真实成果。
 
+长篇短剧制作技能（`longDramaWorkflow`）的视频提示词按已确认片段编写：一份提示词包含片段内全部镜头，逐个镜头使用统一字段结构；已有项目与正在生产的已确认单镜片段保持兼容，不追溯拆分。
+
 ## 持续短剧生产流水线
 
-- 流水线入口先接收用户提供的剧本正文、剧本文件或目录，再调用 `v118workflow` 完成创作；插件不替代 Agent 创作，也不会在计划未落盘时直接开工。
+- 流水线入口先接收用户提供的剧本正文、剧本文件或目录，再调用 `longDramaWorkflow` 完成创作；插件不替代 Agent 创作，也不会在计划未落盘时直接开工。
 - Agent 按长篇短剧制作技能完成剧本、分集、资产、分镜和视频提示词后，由流水线负责任务调度、Tela / ComfyUI 媒体执行、失败重试、断点恢复、工作台同步和交付。
 - 审核清单与节奏建议只作为审核和修改提示，不构成否定项门禁：每集一般 65 秒左右、单镜建议不超过 6 秒、单集平均 2–3 秒、视频任务一般按 8–12 秒相邻镜头分组。
 - 流水线持续返回下一步动作，单个任务失败后继续执行其他可执行任务，只有配置、权限或用户停止等阻塞条件才停止。
@@ -341,6 +344,7 @@ bun run start:server
 
 ## 文档
 
+- [SoloDrama 2.3.0 更新文章](./docs/updates/solodramaV230Update.md)
 - [SoloDrama 2.2.0 更新文章](./docs/updates/solodramaV220Update.md)
 - [短剧制作指南](./docs/guides/SOLODRAMA-PRODUCTION-GUIDE.md)
 - [ComfyUI 连接指南](./docs/guides/CLOUD-COMFYUI-CONNECTION-GUIDE.md)

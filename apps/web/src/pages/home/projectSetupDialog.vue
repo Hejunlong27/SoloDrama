@@ -122,6 +122,7 @@ import styleSelect from "@solodrama/node-shared/styleSelect";
 import { dimensionsFor, projectLanguageOptions, type ProjectLanguage, type ShortDramaStudioSettings } from "@solodrama/node-shared/projectSettings";
 import { styleByKey, styleLibrary } from "@solodrama/node-shared/styleLibrary";
 import { comicAudienceOptions, comicStudioGenres, shortDramaCreationModes, type StudioKind } from "@solodrama/node-shared/studioCatalog";
+import { normalizeSkillName, normalizeStudioSkillId } from "@solodrama/node-shared/studioSkills";
 import type { ProjectSetupValue } from "@/lib/projectDefaults";
 
 const visible = defineModel<boolean>({ default: false });
@@ -180,7 +181,7 @@ watch(visible, value => {
     resolution.value = props.settings.resolution;
     styleKey.value = props.settings.styleKey;
     language.value = props.settings.language ?? props.settings.tts.language as ProjectLanguage;
-    directorSkill.value = props.settings.directorSkill;
+    directorSkill.value = normalizeSkillName(props.settings.directorSkill) ?? "";
     episodeCount.value = props.settings.episodeCount;
     episodeSeconds.value = props.settings.episodeSeconds;
     fps.value = props.settings.fps;
@@ -219,7 +220,7 @@ async function loadSkills() {
   loadingSkills.value = true;
   try {
     const { data } = await axios.get<{ code: number; data: typeof skills.value; message?: string }>("/api/skills/get", { headers: { "x-solodrama-workspace": "1" } });
-    if (data.code === 200 && Array.isArray(data.data)) skills.value = data.data.filter(skill => skill.enabled !== false && skill.name === "v118workflow");
+    if (data.code === 200 && Array.isArray(data.data)) skills.value = data.data.filter(skill => skill.enabled !== false && skill.name === "longDramaWorkflow");
   } finally {
     loadingSkills.value = false;
   }
@@ -248,7 +249,7 @@ function submit() {
     topicPrompt: props.initialDraft?.topicPrompt || previousComic?.topicPrompt,
     preference: props.initialDraft?.preference || previousComic?.preference,
     scriptEngine: props.initialDraft?.scriptEngine || previousComic?.scriptEngine,
-    skillId: props.initialDraft?.skillId || previousComic?.skillId,
+    skillId: normalizeStudioSkillId(props.initialDraft?.skillId || previousComic?.skillId),
   } : undefined;
   const previousShortDrama = props.settings?.shortDrama;
   const shortDrama = studioKind.value === "shortDrama" ? {
@@ -262,7 +263,7 @@ function submit() {
       ? props.initialDraft.audience as "male" | "female" | "general"
       : previousShortDrama?.audience,
     scriptEngine: props.initialDraft?.scriptEngine || previousShortDrama?.scriptEngine,
-    skillId: props.initialDraft?.skillId || previousShortDrama?.skillId,
+    skillId: normalizeStudioSkillId(props.initialDraft?.skillId || previousShortDrama?.skillId),
   } : undefined;
   emit("confirm", {
     name: name.value.trim() || "SoloDrama",
@@ -277,7 +278,7 @@ function submit() {
     styleKey: studioKind.value === "comic" ? comicStyle?.key ?? "" : style?.key ?? "",
     stylePrompt: studioKind.value === "comic" ? comicStyle?.promptZh ?? "" : style?.promptZh ?? "",
     language: studioKind.value === "comic" ? "zh-CN" : language.value,
-    directorSkill: studioKind.value === "comic" ? "" : directorSkill.value,
+    directorSkill: studioKind.value === "comic" ? "" : normalizeSkillName(directorSkill.value) ?? "",
     episodeCount: studioKind.value === "comic" ? comicChapterCount.value : episodeCount.value,
     episodeSeconds: studioKind.value === "comic" ? 0 : episodeSeconds.value,
     fps: fps.value,

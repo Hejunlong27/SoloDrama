@@ -170,7 +170,7 @@ export async function syncDramaToWorkbench(context: ToolContext, job: DramaJob, 
   const promptMaps = new Map<number, Map<number, { text: string; group: string }>>();
   for (const episode of plan.episodes) promptMaps.set(episode.number, await groupPromptMap(context, job, episode.number));
   const applied = await context.production.applyUnderstanding(current.revision, understandingFor(plan, config), {
-    kind: config.creativeSkill === "v118workflow" ? "shortDramaPipeline" : "tiktokDramaCenter", input: JSON.stringify(plan), section: "all",
+    kind: config.creativeSkill === "longDramaWorkflow" ? "shortDramaPipeline" : "tiktokDramaCenter", input: JSON.stringify(plan), section: "all",
   }, { force: false, sections: ["synopsis", "world", "characters", "locations", "props", "episodes", "timeline"] });
   let document = await context.production.mutate(applied.revision, "sync:tiktokDramaWorkbench", latest => {
     const now = Date.now();

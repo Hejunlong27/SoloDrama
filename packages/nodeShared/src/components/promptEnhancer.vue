@@ -51,6 +51,7 @@ import { IconWand } from "@tabler/icons-vue";
 import { findNodeModel, getNodeModelIdentity, getNodeModelKey, useNodeAi, type NodeAiModel } from "@solodrama/nodes-scaffold/runtime";
 import { groupNodeModels } from "../groupNodeModels";
 import { h3ImageEditGuide, h3ImageSkill, h3ImageTextGuide, h3VideoBaseGuide, h3VideoReferenceGuide, h3VideoSkill } from "../h3PromptGuides";
+import { normalizeSkillName } from "../studioSkills";
 
 type SkillItem = { name: string; displayName?: string; description?: string; enabled?: boolean };
 type EnhanceMode = "generic" | "h3" | "happywan";
@@ -113,7 +114,7 @@ async function open() {
   result.value = props.prompt.trim();
   genericResult.value = "";
   enhanceMode.value = props.mediaType === "video" && videoEnhanceMode.value ? videoEnhanceMode.value : "generic";
-  directorSkill.value = props.defaultDirectorSkill || "";
+  directorSkill.value = normalizeSkillName(props.defaultDirectorSkill) || "";
   void Promise.all([loadModels(), props.showDirectorSkill ? loadSkills() : Promise.resolve()]);
 }
 
@@ -242,7 +243,7 @@ function cleanPrompt(value: string) {
 
 function apply() {
   if (!result.value.trim()) return;
-  emit("apply", result.value.trim(), { modelKey: modelKey.value, directorSkill: directorSkill.value });
+  emit("apply", result.value.trim(), { modelKey: modelKey.value, directorSkill: normalizeSkillName(directorSkill.value) || "" });
   visible.value = false;
 }
 </script>

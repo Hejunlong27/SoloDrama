@@ -578,7 +578,7 @@ function authoredVideoTask(plan: DramaPlan, episodeNumber: number, group: ShotGr
 function groupVideoInstruction(plan: DramaPlan, episodeNumber: number, group: ShotGroup) {
   const authored = authoredVideoTask(plan, episodeNumber, group);
   const prompt = authored?.prompt.trim() || group.shots.map(shot => shot.videoPrompt?.trim() || shot.prompt.trim()).filter(Boolean).join("\n\n");
-  if (!prompt) throw new Error(`第 ${group.key} 组缺少 Agent/v118 提供的视频提示词`);
+  if (!prompt) throw new Error(`第 ${group.key} 组缺少 Agent/longDramaWorkflow 提供的视频提示词`);
   const negativePrompt = authored?.negativePrompt.trim() || [...new Set(group.shots.map(shot => shot.negativePrompt.trim()).filter(Boolean))].join("\n");
   return { prompt, negativePrompt };
 }
@@ -774,7 +774,7 @@ export async function generateDramaMedia(context: ToolContext, job: DramaJob, pl
       progress.episodes[episodeKey] = episodeProgress;
       const orderedShots = [...episode.shots].sort((left, right) => left.number - right.number);
 
-      // ACT: Agent/v118 提供 videoTasks 时以它的分组为准；否则才使用插件兜底分组，绝不改写 Agent 提供的提示词。
+      // ACT: Agent/longDramaWorkflow 提供 videoTasks 时以它的分组为准；否则才使用插件兜底分组，绝不改写 Agent 提供的提示词。
       const shotGroups: ShotGroup[] = authoredEpisodeGroups(plan, episode.number, orderedShots)
         ?? existingEpisodeGroups(plan, orderedShots, progress, episodeProgress, config.shotsPerVideoTask, durationLimits);
       const groupPaths = new Map<string, string>();

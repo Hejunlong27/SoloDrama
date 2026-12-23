@@ -7,7 +7,8 @@ import * as skillFile from "@/utils/skills/files";
 
 export const skillResources: NonNullable<McpOptions["resources"]> = {
   async list(signal) {
-    const { skills } = loadSkillsFromDir({ dir: skillFile.directory(), source: "user" });
+    const { skills: loadedSkills } = loadSkillsFromDir({ dir: skillFile.directory(), source: "user" });
+    const skills = skillFile.visibleInstalledSkills(loadedSkills);
     const resources = [];
     for (const skill of skills) {
       signal.throwIfAborted();
@@ -29,7 +30,7 @@ export const skillResources: NonNullable<McpOptions["resources"]> = {
     signal.throwIfAborted();
     const match = /^solodrama:\/\/skills\/([^/]+)\/(.+)$/.exec(uri);
     if (!match) throw Object.assign(new Error("技能资源地址无效"), { status: 400 });
-    const name = decodeURIComponent(match[1]!);
+    const name = skillFile.canonicalSkillName(decodeURIComponent(match[1]!));
     if (!skillFile.isEnabled(name)) throw Object.assign(new Error("技能已禁用"), { status: 404 });
     const path = match[2]!.split("/").map(decodeURIComponent).join("/");
     const { mainPath, files } = await skillFile.list(name);

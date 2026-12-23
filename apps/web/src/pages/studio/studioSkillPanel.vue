@@ -41,7 +41,7 @@
 import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { IconRefresh } from "@tabler/icons-vue";
-import { buildStudioSkillPrompt, studioSkillsFor, type StudioKind, type StudioSkillRegistryEntry, type StudioSkillRun, type StudioSkillRunState, type StudioSkillScene } from "@solodrama/node-shared/studioSkills";
+import { buildStudioSkillPrompt, normalizeStudioSkillId, studioSkillsFor, type StudioKind, type StudioSkillRegistryEntry, type StudioSkillRun, type StudioSkillRunState, type StudioSkillScene } from "@solodrama/node-shared/studioSkills";
 const props = defineProps<{ studioKind: StudioKind; runs: StudioSkillRun[]; refreshing?: boolean; scene?: StudioSkillScene }>();
 const emit = defineEmits<{
   execute: [payload: { skill: StudioSkillRegistryEntry; parameters: Record<string, string | number>; scene?: StudioSkillScene; prompt: string }];
@@ -60,7 +60,7 @@ const filteredSkills = computed(() => skills.value.filter(skill => {
   return categoryMatch && (!query || `${skill.displayName} ${skill.description} ${skill.category}`.toLowerCase().includes(query));
 }));
 const selectedSkill = computed(() => skills.value.find(skill => skill.id === selectedSkillId.value));
-const relatedRuns = computed(() => selectedSkill.value ? props.runs.filter(run => run.skillId === selectedSkill.value?.id).slice(0, 8) : []);
+const relatedRuns = computed(() => selectedSkill.value ? props.runs.filter(run => normalizeStudioSkillId(run.skillId) === selectedSkill.value?.id).slice(0, 8) : []);
 watch(skills, value => {
   if (!value.some(skill => skill.id === selectedSkillId.value)) selectedSkillId.value = value[0]?.id ?? "";
 }, { immediate: true });
