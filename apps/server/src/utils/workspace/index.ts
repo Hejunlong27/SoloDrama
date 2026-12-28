@@ -49,11 +49,31 @@ export async function getWorkspaceRoot(req: Request) {
   return root;
 }
 
-export function isLocalWorkspaceRequest(req: Request) {
+function isSameOriginRequest(req: Request) {
   const origin = req.get("origin");
   const localOrigin = `${req.protocol}://${req.get("host")}`;
-  const sameOrigin = origin === undefined ? req.get("referer")?.startsWith(`${localOrigin}/`) : origin === localOrigin;
-  return isLocalHostRequest(req) && sameOrigin && req.get("x-solodrama-workspace") === "1";
+  return origin === undefined ? req.get("referer")?.startsWith(`${localOrigin}/`) === true : origin === localOrigin;
+}
+
+export function isLocalWorkspaceRequest(req: Request) {
+  return isLocalHostRequest(req) && isSameOriginRequest(req) && req.get("x-solodrama-workspace") === "1";
+}
+
+export function isServerManagedRequest(req: Request) {
+  if (isLocalWorkspaceRequest(req)) return true;
+  if (isMobileLinkRequest(req) || getRuntimePlatform().requiresLocalHost) return false;
+  if (conf.get("settings", {}).multiTenantEnabled === true && req.res?.locals.multiTenantUser?.role !== "admin") return false;
+  // ACT: 独立服务器（如仙宫云镜像）没有桌面宿主，模型供应商与 ComfyHub 允许同源页面管理；
+  // 该放宽不扩大到文件选择、插件等本机能力。
+  return isSameOriginRequest(req) && req.get("x-solodrama-workspace") === "1";
+}
+
+export function isComfyHubManagementRequest(req: Request) {
+  return isServerManagedRequest(req);
+}
+
+export function isModelProviderManagementRequest(req: Request) {
+  return isServerManagedRequest(req);
 }
 
 export async function resolveWorkspace(req: Request, path: string) {

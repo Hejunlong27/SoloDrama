@@ -42,6 +42,48 @@ function selectedTake(shot: ProductionShot): ShotTake | undefined {
   const legacy = shot.takes.filter(take => take.selected);
   return legacy.length === 1 ? legacy[0] : undefined;
 }
+
+// ACT: H3 多镜头视频的 Take 只挂在组内一个锚点镜头上；按 videoGroupShotIds 回查，供预览阶段共享同一成片。
+function videoGroupShotIdsForTake(shots: ProductionShot[], owner: ProductionShot, take: ShotTake) {
+  const knownShotIds = new Set(shots.map(shot => shot.id));
+  const explicit = (take.videoGroupShotIds ?? []).filter(shotId => knownShotIds.has(shotId));
+  if (explicit.length) return explicit;
+  const shotNumbers = Array.isArray(take.parameters?.shotNumbers)
+    ? take.parameters.shotNumbers.filter((value): value is number => typeof value === "number" && Number.isFinite(value))
+    : [];
+  if (shotNumbers.length) {
+    const numbers = new Set(shotNumbers);
+    const legacyIds = shots.filter(shot => numbers.has(shot.number)).map(shot => shot.id);
+    if (legacyIds.length) return legacyIds;
+  }
+  const groupKey = typeof take.parameters?.groupKey === "string" ? take.parameters.groupKey.trim() : "";
+  const prompt = [take.prompt, shotPromptForMode(owner, "h3"), shotPromptForMode(owner, "happywan")]
+    .map(value => value?.trim() ?? "")
+    .find(Boolean) ?? "";
+  const match = prompt.match(/(?:^|\n)(G\d+)｜对应镜(\d+)-(\d+)镜｜/);
+  if (match && (!groupKey || groupKey.toUpperCase() === match[1]!.toUpperCase())) {
+    const start = Number(match[2]);
+    const end = Number(match[3]);
+    const rangeIds = shots.filter(shot => shot.number >= start && shot.number <= end).map(shot => shot.id);
+    if (rangeIds.length) return rangeIds;
+  }
+  return [owner.id];
+}
+
+export function buildVideoGroupTakeByShot(shots: ProductionShot[]) {
+  const byShot = new Map<string, { take: ShotTake; selected: boolean }>();
+  for (const owner of shots) {
+    for (const take of owner.takes) {
+      if (!take.outputAssetId) continue;
+      const selected = take.selected || owner.selectedTakeId === take.id;
+      for (const shotId of videoGroupShotIdsForTake(shots, owner, take)) {
+        const current = byShot.get(shotId);
+        if (!current || (selected && !current.selected)) byShot.set(shotId, { take, selected });
+      }
+    }
+  }
+  return new Map([...byShot].map(([shotId, entry]) => [shotId, entry.take]));
+}
 function validImage(document: ProductionDocument, entity: AssetEntity) {
   const assetId = entity.masterImageAssetId || entity.referenceImages?.find(item => item.confirmed)?.assetId || entity.referenceImages?.[0]?.assetId;
   return Boolean(assetId && document.assets.some(asset => asset.id === assetId && asset.type === "image"));

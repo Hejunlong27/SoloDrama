@@ -48,6 +48,12 @@ export const providerSchema = z.object({
   apiUrl: z.url({ protocol: /^https?$/ }),
   website: z.url({ protocol: /^https?$/ }).optional(),
   apiKey: z.string(),
+  apiKeys: z.array(z.object({
+    id: z.string().min(1).max(96),
+    name: z.string().max(128),
+    apiKey: z.string().max(8192),
+    models: z.array(z.string().max(256)).max(2000),
+  })).max(50).optional(),
   headers: providerHeadersSchema.optional(),
   protocol: z.enum(["openai-completions", "openai-responses", "anthropic-messages"]),
   maxRequestImageBytes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),

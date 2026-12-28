@@ -22,6 +22,7 @@ export type ProductionGenerationInput = {
   prompt?: string;
   negativePrompt?: string;
   referenceAssetIds?: string[];
+  videoGroupShotIds?: string[];
   firstFrameAssetId?: string;
   lastFrameAssetId?: string;
   workflowId?: string;
@@ -495,8 +496,15 @@ export async function startProductionGeneration(cwd: string, expectedRevision: n
   if (input.targetType === "shot") {
     const numbering = Math.max(0, ...shot!.takes.map(item => item.number)) + 1;
     if (input.mediaType === "video") request = { ...request, outputBaseName: productionVideoOutputBase(document, shot!, numbering) };
+    const episodeShots = input.mediaType === "video"
+      ? document.episodes.find(episode => episode.scenes.some(scene => scene.shots.some(item => item.id === shot!.id)))
+          ?.scenes.flatMap(scene => scene.shots) ?? []
+      : [];
+    const requestedGroupShotIds = new Set([input.targetId, ...(input.videoGroupShotIds ?? [])]);
+    const videoGroupShotIds = episodeShots.filter(item => requestedGroupShotIds.has(item.id)).map(item => item.id);
     const take: ShotTake = {
       id: itemId, shotId: shot!.id, number: numbering, status: "generating", executionStatus: "generating", selected: false, taskId,
+      ...(videoGroupShotIds.length ? { videoGroupShotIds } : {}),
       ...(input.workflowId ? { workflowId: input.workflowId } : {}), ...(input.workflowVersion ? { workflowVersion: input.workflowVersion } : {}),
       providerId: input.providerId, modelId: input.modelId, ...(input.instanceId ? { instanceId: input.instanceId } : {}),
       prompt, negativePrompt: input.negativePrompt ?? "", referenceAssetIds, parameters: request as unknown as Record<string, never>, createdAt: Date.now(), updatedAt: Date.now(),

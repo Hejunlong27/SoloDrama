@@ -119,7 +119,7 @@ SoloDrama 以浏览器工作台的形式运行，可以作为镜像自定义服�
 
 默认文生图使用 MiniMax H3 Image，默认视频使用 MiniMax H3 多参考图工作流。RTX VSR 工作流由流水线内部调用，不作为普通视频生成模型选择。
 
-![媒体模型与云端 ComfyUI 配置入口](./xiangongYunImageAssets/03-workflowCenter.png)
+![闭源模型接口与 ComfyUI 连接中心配置入口](./xiangongYunImageAssets/03-workflowCenter.png)
 
 ### 4. 多参考图视频生成
 
@@ -281,12 +281,12 @@ http://127.0.0.1:8188
 
 ![镜像自定义服务中的 SoloDrama 入口](./xiangongYunImageAssets/05-solodramaService.png)
 
-### 第五步：检查云端算力中心
+### 第五步：检查 ComfyUI 连接中心
 
 进入 SoloDrama：
 
 ```text
-设置 → 云端算力中心
+设置 → ComfyUI 连接中心
 ```
 
 检查：
@@ -538,7 +538,7 @@ bash /scripts/start.d/solodrama.sh
 进入：
 
 ```text
-设置 → 云端算力中心 → 工作流
+设置 → ComfyUI 连接中心 → 工作流
 ```
 
 执行兼容性检测，确认是否存在缺失节点或缺失模型。
@@ -581,7 +581,7 @@ RTX VSR 工作流需要：
 
 ### 6. 如何新增第二台 GPU 实例？
 
-在 SoloDrama 云端算力中心新增 ComfyUI 实例，填写公网地址和 Token。
+在 SoloDrama 的 ComfyUI 连接中心新增 ComfyUI 实例，填写公网地址和 Token。
 
 新增实例必须：
 
@@ -592,6 +592,12 @@ RTX VSR 工作流需要：
 - 能加载六套默认工作流
 
 新增完成后，在流水线配置中设置实例列表即可轮转调度。
+
+### 7. 为什么镜像里出现旧版 Skill、插件或模型入口？
+
+旧版本会保留 `data/` 中曾经安装过的内置 Skill 和供应商文件。当前版本启动时只隐藏已下线的 SoloDrama 内置项，避免它们继续出现在设置、Agent 和 MCP 目录中；用户自行修改或安装的内容不会被强制删除。
+
+如果“关于”页显示的版本号早于当前发布版，说明镜像仍在使用旧构建，而不是当前源码。请在构建机拉取当前发布版本后重新构建镜像，并保留持久云盘中的项目；不要只替换单个程序文件，也不要复制旧 `data/` 到新镜像。
 
 ## 镜像维护建议
 
@@ -637,8 +643,9 @@ RTX VSR 工作流需要：
 ## 联系方式与版本
 
 - 产品：SoloDrama AI 短剧生产镜像
+- SoloDrama：2.3.1
 - ComfyUI：0.45.3
-- 镜像更新日期：2026-11-30
+- 镜像更新日期：2026-12-28
 - 技术支持：请联系镜像发布者
 
 ---
@@ -649,7 +656,7 @@ RTX VSR 工作流需要：
 
 1. `01-imageOverview.png`：镜像概览与自定义服务入口
 2. `02-solodramaWorkbench.png`：SoloDrama 工作台首页
-3. `03-workflowCenter.png`：媒体模型与云端 ComfyUI 配置入口
+3. `03-workflowCenter.png`：闭源模型接口与 ComfyUI 连接中心配置入口
 4. `04-instanceStatus.png`：SoloDrama 镜像运行状态
 5. `05-solodramaService.png`：镜像自定义服务中的 SoloDrama 入口
 6. `06-pipelineSetup.png`：短剧流水线插件与工作台入口

@@ -7,7 +7,7 @@
         <p>生成交付成片只创建待审核记录；正式交付必须重新通过 QC、Review Package 与管理员审批，并绑定当前 Production 版本。</p>
       </div>
       <div class="deliveryHeaderActions">
-        <el-input v-model="outputPath" class="deliveryPathInput" placeholder="outputs/SoloDrama-日期.mp4" />
+        <el-input v-model="outputPath" class="deliveryPathInput" placeholder="05_成片/EP001/EP001_成片.mp4" />
         <el-button type="primary" :loading="exporting" @click="exportDelivery">生成交付成片</el-button>
         <el-button :loading="loading" @click="load">刷新</el-button>
       </div>
@@ -114,7 +114,7 @@
 </template><script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import type { ProductionDocument, QcFinding } from "@solodrama/production";
+import { episodeDeliverablePath, type ProductionDocument, type QcFinding } from "@solodrama/production";
 import http from "@/lib/http";
 
 type DeliveryStatus = "prepared" | "deliveryReady" | "deliveryApproved" | "delivered" | "stale" | "rejected" | "revoked";
@@ -145,7 +145,7 @@ type QcView = { run: QcRun; effectiveStatus: string };
 type ApprovalListResponse = { target?: ApprovalState; events: ApprovalEvent[] };
 type ApprovalEventResponse = { event: ApprovalEvent; effective: ApprovalState; reused: boolean };
 
-const props = defineProps<{ directory: string; document: ProductionDocument; flushSave?: () => Promise<boolean> }>();
+const props = defineProps<{ directory: string; document: ProductionDocument; episodeNumber?: number; flushSave?: () => Promise<boolean> }>();
 const emit = defineEmits<{ changed: [] }>();
 const loading = ref(false);
 const exporting = ref(false);
@@ -155,7 +155,18 @@ const deliveries = ref<DeliveryView[]>([]);
 const selectedId = ref("");
 const qcView = ref<QcView>();
 const approvalEvents = ref<ApprovalEvent[]>([]);
-const outputPath = ref(`outputs/SoloDrama-${new Date().toISOString().slice(0, 10)}.${props.document.output.format === "mov" ? "mov" : "mp4"}`);
+function defaultOutputPath() {
+  const episode = props.episodeNumber ?? [...props.document.episodes].sort((left, right) => left.number - right.number)[0]?.number ?? 1;
+  const extension = props.document.output.format === "mov" ? "mov" : "mp4";
+  return episodeDeliverablePath(episode, extension);
+}
+const outputPath = ref(defaultOutputPath());
+const defaultPath = computed(defaultOutputPath);
+const lastDefaultPath = ref("");
+watch(defaultPath, value => {
+  if (!outputPath.value || outputPath.value === lastDefaultPath.value) outputPath.value = value;
+  lastDefaultPath.value = value;
+}, { immediate: true });
 
 const selectedView = computed(() => deliveries.value.find(item => item.delivery.id === selectedId.value));
 const canRequestApproval = computed(() => Boolean(selectedView.value && selectedView.value.effectiveStatus !== "delivered" && ["not_requested", "rejected", "revoked", "stale"].includes(selectedView.value.approval.status)));

@@ -132,7 +132,7 @@
       <el-tab-pane label="连接说明" name="guide">
         <div class="guide">
           <h4>一个连接器，多个平台</h4>
-          <p>仙宫云、晨羽、优云智算、RunningHub 或其他平台，只要实例暴露标准 ComfyUI API，就填写其 ComfyUI 服务地址即可。平台生命周期开关机不属于 ComfyUI 标准 API，SoloDrama 不会调用未经确认的私有接口。</p>
+          <p>仙宫云、晨羽、RunningHub 或其他平台，只要实例暴露标准 ComfyUI API，就填写其 ComfyUI 服务地址即可。平台生命周期开关机不属于 ComfyUI 标准 API，SoloDrama 不会调用未经确认的私有接口。</p>
           <ul>
             <li>默认探测 `/system_stats`、`/object_info`、`/queue`、`/features` 和 `/ws`。</li>
             <li>WebSocket 不可用时自动使用 `/history/{prompt_id}` 轮询。</li>
@@ -154,7 +154,7 @@
       <el-form labelPosition="top" :disabled="savingInstance">
         <div class="formGrid">
           <el-form-item label="实例名称" required><el-input v-model="instanceForm.name" maxlength="120" /></el-form-item>
-          <el-form-item label="平台标签"><el-input v-model="instanceForm.platformLabel" maxlength="120" placeholder="例如：仙宫云、晨羽、优云智算" /></el-form-item>
+          <el-form-item label="平台标签"><el-input v-model="instanceForm.platformLabel" maxlength="120" placeholder="例如：仙宫云、晨羽、RunningHub" /></el-form-item>
         </div>
         <el-form-item label="ComfyUI API 地址" required><el-input v-model="instanceForm.endpoint" dir="ltr" placeholder="https://example.com/comfyui" /></el-form-item>
         <div class="formGrid">

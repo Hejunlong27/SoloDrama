@@ -9,6 +9,6 @@ export default Router().post("/", validateFields({
   modelId: z.string().trim().min(1).max(200),
   config: z.record(z.string(), z.json()).optional(),
 }), async (req, res) => {
-  if (!u.workspace.isLocalWorkspaceRequest(req)) return res.status(403).json(error("请在桌面端或服务器本机探测模型能力", null, 403));
+  if (!u.workspace.isModelProviderManagementRequest(req)) return res.status(403).json(error("请在桌面端或服务器本机探测模型能力", null, 403));
   res.set("Cache-Control", "no-store").json(success(await u.mediaProvider.probeMediaModel(req.body.fileName, req.body.modelId, req.body.config)));
 });

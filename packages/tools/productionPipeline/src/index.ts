@@ -82,6 +82,7 @@ const productionGenerationSchema = z.strictObject({
   prompt: z.string().max(100000).optional(),
   negativePrompt: z.string().max(100000).optional(),
   referenceAssetIds: z.array(z.uuid()).max(64).optional(),
+  videoGroupShotIds: z.array(z.uuid()).max(50).optional(),
   firstFrameAssetId: z.uuid().optional(),
   lastFrameAssetId: z.uuid().optional(),
   workflowId: z.string().max(128).optional(),

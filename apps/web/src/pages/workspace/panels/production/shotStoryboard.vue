@@ -146,7 +146,7 @@
         <div class="cardTitle"><strong>视频片段预览</strong><el-button size="small" text @click="emit('sync')">同步任务</el-button></div>
         <div class="videoPreview"><video v-if="displayVideoUrl" :src="displayVideoUrl" controls preload="metadata" /><div v-else><icon-video :size="38" /><span>当前视频任务尚无片段</span><small>生成或同步现有成片后会在这里播放</small></div></div>
         <div v-if="selectedTake" class="selectedVideoMeta"><strong>Take {{ selectedTake.number }}</strong><span>{{ selectedTake.providerId }} / {{ selectedTake.modelId }}</span><small>{{ selectedTake.outputAssetId ? assetName(selectedTake.outputAssetId) : selectedTake.error || '等待视频输出' }}</small></div>
-        <div class="takeStrip"><div class="cardTitle"><strong>Take 版本</strong><el-button size="small" text @click="emit('sync')">同步</el-button></div><div class="takeList"><article v-for="entry in groupTakeEntries" :key="entry.take.id" class="takeCard" :class="{ selected: entry.take.id === selectedTake?.id }"><div><strong>Take {{ entry.take.number }}<el-tag v-if="entry.take.id === selectedTake?.id" size="small" type="success" effect="dark">当前正式</el-tag></strong><small>镜{{ groupShots.find(item => item.id === entry.ownerShotId)?.number || "?" }} · {{ entry.take.providerId }} / {{ entry.take.modelId }}</small></div><el-tag size="small" :type="entry.take.status === 'completed' || entry.take.status === 'confirmed' ? 'success' : entry.take.status === 'failed' ? 'danger' : 'warning'">{{ entry.take.status }}</el-tag><small>{{ entry.take.outputAssetId ? assetName(entry.take.outputAssetId) : entry.take.error || '等待任务' }}</small><div class="takeActions"><el-button v-if="entry.take.outputAssetId && entry.take.id !== selectedTake?.id" size="small" type="primary" plain @click="selectGroupTake(entry.take.id)">设为正式</el-button><el-button v-if="entry.take.status === 'generating' && entry.take.taskId" size="small" type="danger" @click="emit('cancelTask', entry.take.taskId)">取消</el-button></div></article><el-empty v-if="!groupTakeEntries.length" description="当前视频任务尚未生成 Take" :imageSize="52" /></div></div>
+        <div class="takeStrip"><div class="cardTitle"><strong>Take 版本</strong><el-button size="small" text @click="emit('sync')">同步</el-button></div><div class="takeList"><article v-for="entry in groupTakeEntries" :key="entry.take.id" class="takeCard" :class="{ selected: entry.take.id === selectedTake?.id }"><div><strong>Take {{ entry.take.number }}<el-tag v-if="entry.take.id === selectedTake?.id" size="small" type="success" effect="dark">当前正式</el-tag></strong><small>镜{{ takeOwnerShotNumber(entry.ownerShotId) }} · {{ entry.take.providerId }} / {{ entry.take.modelId }}</small></div><el-tag size="small" :type="entry.take.status === 'completed' || entry.take.status === 'confirmed' ? 'success' : entry.take.status === 'failed' ? 'danger' : 'warning'">{{ entry.take.status }}</el-tag><small>{{ entry.take.outputAssetId ? assetName(entry.take.outputAssetId) : entry.take.error || '等待任务' }}</small><div class="takeActions"><el-button v-if="entry.take.outputAssetId && entry.take.id !== selectedTake?.id" size="small" type="primary" plain @click="selectGroupTake(entry.take.id)">设为正式</el-button><el-button v-if="entry.take.status === 'generating' && entry.take.taskId" size="small" type="danger" @click="emit('cancelTask', entry.take.taskId)">取消</el-button></div></article><el-empty v-if="!groupTakeEntries.length" description="当前视频任务尚未生成 Take" :imageSize="52" /></div></div>
       </aside>
     </div>
 
@@ -166,7 +166,7 @@
 import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import { groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, type ProductionCharacter, type ProductionDocument, type ProductionEpisode, type ProductionLocation, type ProductionProp, type ProductionScene, type ProductionShot, type ShotTake, type VideoPromptMode } from "@solodrama/production";
+import { buildVideoGroupTakeByShot, groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, type ProductionCharacter, type ProductionDocument, type ProductionEpisode, type ProductionLocation, type ProductionProp, type ProductionScene, type ProductionShot, type ShotTake, type VideoPromptMode } from "@solodrama/production";
 import { IconBox, IconBuilding, IconMap, IconPhoto, IconUser, IconVideo } from "@tabler/icons-vue";
 import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
 import modelForm from "@solodrama/node-shared/modelForm";
@@ -196,7 +196,7 @@ const ensureOptions = (shot: ProductionShot) => { if (!shot.generationOptions) s
 ensureOptions(props.shot);
 const options = computed(() => props.shot.generationOptions!);
 const blockingVisible = computed(() => props.showBlocking !== false);
-const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets, ["image", "video"]);
+const { assetUrls, resetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets, ["image", "video"]);
 const promptModelKey = ref("");
 const videoModelKey = ref("");
 const imageModelKey = ref("");
@@ -223,6 +223,8 @@ const currentEpisodeGroup = computed(() => shotGroups.value.find(group => group.
 const currentEpisodeId = computed({ get: () => currentEpisodeGroup.value?.id || "", set: (id: string) => { const target = shotGroups.value.find(group => group.id === id)?.shots[0]; if (target) emit("selectShot", target.id); } });
 const currentEpisode = computed(() => props.document.episodes.find(episode => episode.id === (currentEpisodeGroup.value?.id || props.episode.id)));
 const currentEpisodeShots = computed(() => currentEpisode.value?.scenes.slice().sort((left, right) => left.number - right.number).flatMap(scene => scene.shots.slice().sort((left, right) => left.number - right.number)) ?? []);
+const videoGroupTakeByShot = computed(() => buildVideoGroupTakeByShot(currentEpisodeShots.value));
+watch(() => currentEpisode.value?.id, () => resetUrls());
 const formalVideoTaskGroups = computed<VideoTaskGroup[]>(() => {
   const groups = new Map<string, VideoTaskGroup>();
   for (const shot of currentEpisodeShots.value) {
@@ -411,10 +413,30 @@ const generationSettingsButtonLabel = computed(() => {
   return `${resolution} · ${label.length > 14 ? `${label.slice(0, 14)}…` : label}`;
 });
 const groupShots = computed(() => currentVideoTask.value?.shots ?? [props.shot]);
-const groupTakeEntries = computed<GroupTake[]>(() => groupShots.value.flatMap(shot => shot.takes.map(take => ({ take, ownerShotId: shot.id }))));
-const selectedTakeEntry = computed(() => groupTakeEntries.value.find(entry => entry.take.id === groupShots.value.find(shot => shot.selectedTakeId)?.selectedTakeId)
-  ?? groupTakeEntries.value.find(entry => entry.take.selected)
-  ?? groupTakeEntries.value.find(entry => !!entry.take.outputAssetId));
+const groupTakeEntries = computed<GroupTake[]>(() => {
+  const entries: GroupTake[] = [];
+  const seen = new Set<string>();
+  const add = (take: ShotTake, ownerShotId: string) => {
+    if (seen.has(take.id)) return;
+    seen.add(take.id);
+    entries.push({ take, ownerShotId });
+  };
+  for (const shot of groupShots.value) {
+    for (const take of shot.takes) add(take, shot.id);
+    const grouped = videoGroupTakeByShot.value.get(shot.id);
+    if (grouped) add(grouped, grouped.shotId || shot.id);
+  }
+  return entries;
+});
+const selectedTakeEntry = computed(() => {
+  const selectedById = groupTakeEntries.value.find(entry => {
+    const owner = currentEpisodeShots.value.find(shot => shot.id === entry.ownerShotId) ?? groupShots.value.find(shot => shot.id === entry.ownerShotId);
+    return !!owner?.selectedTakeId && owner.selectedTakeId === entry.take.id;
+  });
+  return selectedById
+    ?? groupTakeEntries.value.find(entry => entry.take.selected)
+    ?? groupTakeEntries.value.find(entry => !!entry.take.outputAssetId);
+});
 const groupFrameItems = computed(() => groupShots.value.map(shot => ({ shot, url: shot.firstFrameAssetId ? assetUrls.value[shot.firstFrameAssetId] : undefined, cellIndex: shot.storyboardCellIndex })));watch([() => props.languageModels, () => props.mediaModels, () => props.defaultImageModelKey, () => props.defaultVideoModelKey], () => {
   promptModelKey.value ||= props.languageModels[0] ? modelKey(props.languageModels[0]) : "";
   videoModelKey.value ||= props.defaultVideoModelKey || (videoModels.value[0] ? modelKey(videoModels.value[0]) : "");
@@ -582,7 +604,7 @@ function generateVideo() {
   const duration = normalizeVideoTaskDuration(groupDuration, capability);
   const other = groupVideoOther.value;
   emit("generateShot", {
-    targetType: "shot", targetId: targetShot.id, mediaType: "video", providerId: model.providerId, modelId: model.modelId,
+    targetType: "shot", targetId: targetShot.id, videoGroupShotIds: groupShots.value.map(shot => shot.id), mediaType: "video", providerId: model.providerId, modelId: model.modelId,
     duration, prompt: prompt || undefined,
     ...(Object.keys(other).length ? { other } : {}),
     ratio: videoRatio.value || undefined, resolution: videoResolution.value || undefined,
@@ -592,6 +614,7 @@ function generateVideo() {
   });
 }
 function generateArtifact(targetType: "blocking" | "shotImage") { if (targetType === "blocking" && !blockingVisible.value) return; const model = pickModel(imageModels.value, imageModelKey.value); if (!model) return ElMessage.warning("请选择图片模型"); emit("generateArtifact", { targetType, targetId: props.shot.id, mediaType: "image", providerId: model.providerId, modelId: model.modelId, prompt: artifactPrompt(targetType), referenceAssetIds: artifactReferences(), ratio: imageRatio.value || undefined, size: imageSize.value || undefined }); }
+function takeOwnerShotNumber(shotId: string) { return currentEpisodeShots.value.find(item => item.id === shotId)?.number ?? groupShots.value.find(item => item.id === shotId)?.number ?? "?"; }
 function selectGroupTake(takeId: string) { const entry = groupTakeEntries.value.find(item => item.take.id === takeId); if (entry) emit("selectGroupTake", entry.ownerShotId, takeId); }function onChildDocumentChanged(document: ProductionDocument) { emit("changed", document); }
 async function optimize(mode: VideoPromptMode) {
   if (mode !== selectedVideoCapability.value.promptMode) return ElMessage.warning("请先切换到对应视频模型，再按该模型重写提示词");
@@ -640,7 +663,7 @@ function optimizeForModel() {
 .groupShotStrip { display: flex; align-items: center; gap: 7px; overflow-x: auto; padding-top: 3px; }.groupShotStrip > span { flex: 0 0 auto; color: var(--el-text-color-secondary); font-size: 12px; }.groupShotStrip button { flex: 0 0 auto; padding: 6px 9px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; color: var(--el-text-color-secondary); background: var(--el-fill-color-lighter); font-size: 12px; cursor: pointer; }.groupShotStrip button.active { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .frameStrip { display: flex; gap: 7px; overflow-x: auto; margin-top: 8px; }.frameStrip button { display: grid; flex: 0 0 76px; gap: 3px; padding: 4px; overflow: hidden; border: 1px solid var(--el-border-color-lighter); border-radius: 7px; background: var(--el-fill-color-lighter); color: var(--el-text-color-secondary); cursor: pointer; }.frameStrip button.active { border-color: var(--el-color-primary); box-shadow: 0 0 0 1px var(--el-color-primary-light-5); }.frameStrip img, .frameStrip button > span { display: grid; width: 100%; aspect-ratio: 16/9; place-items: center; object-fit: contain; background: var(--el-bg-color); }.frameStrip small { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .studioGrid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
-.assetColumn, .promptColumn, .outputColumn { min-width: 0; min-height: 0; border: 1px solid var(--el-border-color-light); border-radius: 12px; background: var(--el-bg-color-overlay); }.assetColumn { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 12px; max-height: 840px; }.infoCard, .artifactCard { display: flex; min-height: 0; flex-direction: column; padding: 13px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }.cardTitle { justify-content: space-between; gap: 8px; margin-bottom: 10px; }.cardTitle strong { font-size: 14px; }.cardTitle > span { color: var(--el-text-color-secondary); font-size: 11px; }
+.assetColumn, .promptColumn, .outputColumn { min-width: 0; min-height: 0; border: 1px solid var(--el-border-color-light); border-radius: 12px; background: var(--el-bg-color-overlay); }.assetColumn { display: grid; grid-auto-rows: minmax(0, 1fr); gap: 12px; padding: 12px; max-height: 840px; }.infoCard, .artifactCard { display: flex; min-height: 0; flex-direction: column; padding: 13px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }.cardTitle { justify-content: space-between; gap: 8px; margin-bottom: 10px; }.cardTitle strong { font-size: 14px; }.cardTitle > span { color: var(--el-text-color-secondary); font-size: 11px; }
 .infoBlock { margin-top: 8px; padding: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-bg-color-overlay); }.infoSplit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }.blockTitle { justify-content: space-between; margin-bottom: 8px; color: var(--el-text-color-secondary); font-size: 12px; }.blockTitle strong { color: var(--el-text-color-primary); font-size: 13px; }.castRow { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; margin-bottom: 9px; }.castThumb, .sceneThumb, .propThumb { display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: var(--el-fill-color); color: var(--el-text-color-placeholder); }.castThumb { width: 64px; height: 54px; }.castThumb img, .sceneThumb img, .propThumb img { width: 100%; height: 100%; object-fit: contain; }.castMain { min-width: 0; padding: 8px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; background: var(--el-fill-color-light); }.castMain strong, .castMain span, .sceneRow strong, .sceneRow span, .propRow strong, .propRow span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.castMain strong, .sceneRow strong, .propRow strong { font-size: 13px; }.castMain span, .sceneRow span, .propRow span { margin-top: 3px; color: var(--el-text-color-secondary); font-size: 11px; }.voiceRow { display: flex; grid-column: 2; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: 6px; background: var(--el-fill-color-light); color: var(--el-text-color-secondary); font-size: 11px; }.sceneRow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; }.sceneThumb { width: 96px; height: 60px; }.propRow { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; margin-top: 7px; }.propThumb { width: 48px; height: 40px; }.emptyHint { color: var(--el-text-color-placeholder); font-size: 12px; }
 .artifactPreview { display: grid; min-height: 160px; flex: 1; place-items: center; overflow: hidden; padding: 0; border: 1px dashed var(--el-border-color); border-radius: 8px; background: repeating-conic-gradient(var(--el-fill-color-light) 0 25%, var(--el-fill-color-lighter) 0 50%) 50% / 20px 20px; color: var(--el-text-color-placeholder); }.artifactPreview img { width: 100%; height: 100%; object-fit: contain; }.artifactPreview span { display: grid; place-items: center; gap: 7px; padding: 16px; font-size: 12px; text-align: center; }.artifactMeta { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; color: var(--el-text-color-secondary); font-size: 11px; }.artifactActions { justify-content: space-between; gap: 8px; margin-top: 9px; }.artifactModelCard { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--el-border-color-lighter); }.artifactModelCard > div { display: grid; min-width: 0; gap: 3px; }.artifactModelCard span { color: var(--el-text-color-secondary); font-size: 11px; }.artifactModelCard strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }.artifactModelCard > small { flex: 0 0 auto; color: var(--el-text-color-secondary); font-size: 11px; }
 .promptColumn { display: flex; flex-direction: column; height: 840px; }.promptColumnHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 15px 17px; border-bottom: 1px solid var(--el-border-color-lighter); }.promptColumnHeader > div:first-child { display: grid; gap: 4px; }.promptColumnHeader strong { font-size: 16px; }.promptColumnHeader span { color: var(--el-text-color-secondary); font-size: 12px; }.promptActions { display: flex; gap: 7px; }.promptEditor { display: flex; min-height: 0; flex: 1; padding: 16px; }.promptFullInput { display: flex; width: 100%; height: 100%; }.promptFullInput :deep(.el-textarea) { display: flex; width: 100%; height: 100%; }.promptFullInput :deep(.el-textarea__inner) { min-height: 0 !important; height: 100%; font: 15px/1.8 ui-monospace, SFMono-Regular, Consolas, monospace; resize: none; }.generationBar { flex-wrap: wrap; gap: 9px; padding: 13px 15px; border-top: 1px solid var(--el-border-color-lighter); background: var(--el-fill-color-lighter); }.videoModel { width: 260px; }.continuationToggle { display: flex; align-items: center; gap: 7px; font-size: 13px; }
@@ -650,7 +673,7 @@ function optimizeForModel() {
 .takeStrip { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--el-border-color-lighter); }.takeList { display: grid; max-height: 210px; overflow: auto; gap: 8px; }.takeCard { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; }.takeCard.selected { border-color: var(--el-color-success); background: var(--el-color-success-light-9); }.takeCard strong, .takeCard small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.takeCard strong { display: flex; align-items: center; gap: 6px; font-size: 13px; }.takeCard small { display: block; }.takeCard small { margin-top: 2px; color: var(--el-text-color-secondary); font-size: 10px; }.takeCard > small, .takeActions { grid-column: 1 / -1; }.takeActions { display: flex; gap: 6px; }
 .storyboardDialog :deep(.el-dialog__body) { max-height: 94vh; overflow: auto; padding: 10px; }
 @media (max-width: 1500px) { .studioGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }.shotSelect { width: min(340px, 36vw); } }
-@media (max-width: 1180px) { .capabilityBar { grid-template-columns: 1fr; }.studioGrid { grid-template-columns: 1fr; }.assetColumn, .promptColumn, .outputColumn { height: auto; max-height: none; }.assetColumn { grid-template-rows: repeat(3, minmax(260px, auto)); }.infoSplit { grid-template-columns: 1fr; } }
+@media (max-width: 1180px) { .capabilityBar { grid-template-columns: 1fr; }.studioGrid { grid-template-columns: 1fr; }.assetColumn, .promptColumn, .outputColumn { height: auto; max-height: none; }.assetColumn { grid-auto-rows: minmax(260px, auto); }.infoSplit { grid-template-columns: 1fr; } }
 
 /* 第二轮验收：默认收起参数区，首屏直接看到参考资产、提示词和视频三栏。 */
 .shotStudio { gap: 10px; }

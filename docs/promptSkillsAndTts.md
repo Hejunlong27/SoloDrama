@@ -22,7 +22,7 @@
 
 ## TTS 媒体模型
 
-媒体模型 → 添加供应商 → `SoloDrama TTS`。
+闭源模型接口 → 添加供应商 → `SoloDrama TTS`。
 
 支持两种协议：
 

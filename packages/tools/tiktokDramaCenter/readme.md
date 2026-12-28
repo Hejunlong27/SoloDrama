@@ -38,7 +38,7 @@
 
 ## 晨羽智云视频 API 配置
 
-- 供应商：`chenyu`。在“设置 → 媒体模型 → 晨羽智云”填写 API Key 后，模型列表会显示当前可用的 MiniMax H3 与 Seedance 视频模型。
+- 供应商：`chenyu`。在“设置 → 闭源模型接口 → 晨羽智云”填写 API Key 后，模型列表会显示当前可用的 MiniMax H3 与 Seedance 视频模型。
 - 标准流水线：`videoExecution: "standard"` 可直接选择 `chenyu::minimax-h3-comfyui-max-10021` 等模型；参考图和角色音色参考会先上传到 `/v1/assets`，再提交 `/v1/videos` 异步任务，并保存任务 ID 以支持恢复查询。
 - 默认分辨率：H3 模型优先 768P、Seedance 优先 720p；实际可用档位和时长以模型能力为准。
 - `videoExecution: "longVideo"` 的整集长视频执行器仍使用 Tela 工作流。
@@ -89,7 +89,7 @@
 
 ## 凭据
 
-- 插件不保存仙宫云或 ComfyUI 令牌。实例地址、Token 和 Header 统一在“设置 → 云端算力中心”配置，由宿主加密存储。
+- 插件不保存仙宫云或 ComfyUI 令牌。实例地址、Token 和 Header 统一在“设置 → ComfyUI 连接中心”配置，由宿主加密存储。
 - 插件只引用已确认的 `providerId::modelId`，不读取令牌明文。
 
 ## 参考图 2K 前置放大

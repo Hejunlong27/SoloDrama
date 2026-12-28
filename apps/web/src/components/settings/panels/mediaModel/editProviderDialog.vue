@@ -80,6 +80,7 @@ import aiAppsEditor from "./aiAppsEditor.vue";
 import type { MediaProvider, MediaProviderModel } from "@solodrama/provider-web/types";
 import { settings, saveSettings } from "@/stores/settings";
 import { invalidateNodeModels } from "@solodrama/nodes-scaffold/nodeAi";
+import { syncPrimaryProviderApiKey } from "@solodrama/providers/providerKeys";
 import providerTestPanel from "./providerTestPanel.vue";
 
 const { provider } = defineProps<{ provider?: MediaProvider }>();
@@ -115,7 +116,14 @@ function specialDefaults() {
 const legacyComfyFields = ["textToImageWorkflow", "textToImageMapping", "imageEditWorkflow", "imageEditMapping", "videoWorkflow", "videoMapping", "imageWorkflow", "imageMapping"];
 function mergedConfig() {
   const fields = [...comfyFields.value, ...routeFields.value, ...aiAppFields.value, ...legacyComfyFields.filter(field => Object.hasOwn(formValues.value, field))];
-  return { ...formApi.value!.formData(), ...Object.fromEntries(fields.map(field => [field, formValues.value[field] ?? ""])) };
+  const configs = settings.value.mediaProviderConfigs;
+  const stored = configs && typeof configs === "object" && !Array.isArray(configs) && provider
+    ? (configs as Record<string, unknown>)[provider.id]
+    : undefined;
+  const apiKeys = stored && typeof stored === "object" && !Array.isArray(stored) && "apiKeys" in stored
+    ? { apiKeys: structuredClone((stored as Record<string, unknown>).apiKeys) }
+    : {};
+  return { ...formApi.value!.formData(), ...Object.fromEntries(fields.map(field => [field, formValues.value[field] ?? ""])), ...apiKeys };
 }
 const revision = ref("");
 const formError = ref("");
@@ -236,8 +244,10 @@ async function saveModels() {
       if (configs !== undefined && (!configs || typeof configs !== "object" || Array.isArray(configs))) throw new Error("媒体供应商配置格式无效");
       const current = configs?.[providerId];
       if (current !== undefined && (!current || typeof current !== "object" || Array.isArray(current))) throw new Error("当前供应商配置格式无效");
-      if (Object.entries(config).every(([field, value]) => JSON.stringify(value) === JSON.stringify(current?.[field]))) return;
-      return { mediaProviderConfigs: { ...configs, [providerId]: { ...current, ...config } } };
+      const apiKeys = "apiKey" in config ? syncPrimaryProviderApiKey(current?.apiKeys, config.apiKey, "默认密钥") : undefined;
+      const nextConfig = apiKeys ? { ...config, apiKeys, apiKey: apiKeys[0]?.apiKey ?? "" } : config;
+      if (Object.entries(nextConfig).every(([field, value]) => JSON.stringify(value) === JSON.stringify(current?.[field]))) return;
+      return { mediaProviderConfigs: { ...configs, [providerId]: { ...current, ...nextConfig } } };
     });
     configSaved = true;
     const response = await axios.get<{ code: number; data: MediaProvider[]; message?: string }>("/api/providers/media/list");

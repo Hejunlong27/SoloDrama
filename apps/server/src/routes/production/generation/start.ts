@@ -10,7 +10,7 @@ export default Router().post("/", validateFields({
   targetId: z.uuid(), variantId: z.uuid().optional(), mediaType: z.enum(["image", "video", "audio"]),
   providerId: z.string().min(1).max(96), modelId: z.string().min(1).max(256),
   prompt: z.string().max(100000).optional(), negativePrompt: z.string().max(100000).optional(),
-  referenceAssetIds: z.array(z.uuid()).max(64).optional(), firstFrameAssetId: z.uuid().optional(), lastFrameAssetId: z.uuid().optional(),
+  referenceAssetIds: z.array(z.uuid()).max(64).optional(), videoGroupShotIds: z.array(z.uuid()).max(50).optional(), firstFrameAssetId: z.uuid().optional(), lastFrameAssetId: z.uuid().optional(),
   workflowId: z.string().min(1).max(128).optional(), workflowVersion: z.number().int().positive().optional(),
   instanceId: z.string().min(1).max(128).optional(), ratio: z.string().regex(/^[1-9]\d{0,3}:[1-9]\d{0,3}$/).optional(),
   size: z.string().min(1).max(64).optional(), resolution: z.string().min(1).max(64).optional(),

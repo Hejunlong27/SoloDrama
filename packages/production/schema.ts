@@ -104,6 +104,7 @@ export const takeSchema = z.object({
   prompt: z.string().max(100000).default(""),
   negativePrompt: z.string().max(100000).default(""),
   referenceAssetIds: z.array(id).default([]),
+  videoGroupShotIds: z.array(id).optional(),
   firstFrameAssetId: id.optional(),
   firstFrameSourceHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   seam: z.object({

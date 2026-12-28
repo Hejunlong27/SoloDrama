@@ -42,7 +42,7 @@ export default {
   id: "solodramaComfyHub",
   label: "ComfyUI 工作流",
   version: "1.0.0",
-  readme: "统一选择已保存的 ComfyUI 工作流，并自动调度本地或云端实例。实例、认证和工作流在「设置 → 云端算力中心」管理。",
+  readme: "统一选择已保存的 ComfyUI 工作流，并自动调度本地或云端实例。实例、认证和工作流在「设置 → ComfyUI 连接中心」管理。",
   rules: [],
   models: [],
   async getPrice() {

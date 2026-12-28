@@ -48,12 +48,12 @@
         </el-form-item>
         <template v-if="showMediaDefaults">
           <el-form-item label="默认生图模型">
-            <el-select :modelValue="mediaDefaultValue('image')" filterable clearable :loading="loadingMediaModels" :disabled="disabled" :teleported="false" placeholder="跟随模型列表顺序" noDataText="请先在媒体模型设置中添加图片模型" aria-label="默认生图模型" @update:modelValue="setMediaDefault('image', $event)">
+            <el-select :modelValue="mediaDefaultValue('image')" filterable clearable :loading="loadingMediaModels" :disabled="disabled" :teleported="false" placeholder="跟随模型列表顺序" noDataText="请先在闭源模型接口中添加图片模型" aria-label="默认生图模型" @update:modelValue="setMediaDefault('image', $event)">
               <el-option v-for="model in imageMediaModels" :key="mediaModelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="mediaModelKey(model)" />
             </el-select>
           </el-form-item>
           <el-form-item label="默认视频模型">
-            <el-select :modelValue="mediaDefaultValue('video')" filterable clearable :loading="loadingMediaModels" :disabled="disabled" :teleported="false" placeholder="跟随模型列表顺序" noDataText="请先在媒体模型设置中添加视频模型" aria-label="默认视频模型" @update:modelValue="setMediaDefault('video', $event)">
+            <el-select :modelValue="mediaDefaultValue('video')" filterable clearable :loading="loadingMediaModels" :disabled="disabled" :teleported="false" placeholder="跟随模型列表顺序" noDataText="请先在闭源模型接口中添加视频模型" aria-label="默认视频模型" @update:modelValue="setMediaDefault('video', $event)">
               <el-option v-for="model in videoMediaModels" :key="mediaModelKey(model)" :label="`${model.providerLabel} / ${model.label}`" :value="mediaModelKey(model)" />
             </el-select>
           </el-form-item>

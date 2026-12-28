@@ -2,7 +2,7 @@
  * SoloDrama RunningHub Provider
  *
  * 仅使用 RunningHub AI App 协议；一个通道可配置多个独立 AI 应用。
- * 不依赖 SoloDrama 内部模块，可由「设置 → 媒体模型 → 添加自定义供应商」直接导入。
+ * 不依赖 SoloDrama 内部模块，可由「设置 → 闭源模型接口 → 添加自定义供应商」直接导入。
  */
 
 type MediaType = "image" | "video" | "audio";

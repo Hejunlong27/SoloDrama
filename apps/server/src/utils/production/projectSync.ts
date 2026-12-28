@@ -218,7 +218,7 @@ async function collectDeliverableVideos(root: string) {
       const episodeNumber = parseEpisodeRange(relativePath)?.start;
       if (!episodeNumber) continue;
       const name = basename(path);
-      const group = name.match(/^G(\d+)_镜(\d+)-(\d+)/i);
+      const group = name.match(/(?:^|[_-])G(\d+)[_-]镜(\d+)\s*[-~至]\s*(\d+)/i);
       if (group) {
         videos.push({ path: relativePath, episodeNumber, role: "videoTaskGroup", groupKey: `G${group[1]!.padStart(2, "0")}`, shotStart: Number(group[2]), shotEnd: Number(group[3]) });
         continue;
@@ -499,11 +499,18 @@ export async function syncProjectFiles(cwd: string, expectedRevision: number, op
         id: randomUUID(), shotId: firstShot.id, number: Math.max(0, ...firstShot.takes.map(item => item.number)) + 1,
         status: "completed", selected: true, providerId: "projectFiles", modelId: "existingOutput",
         prompt: firstShot.videoPrompt || firstShot.h3VideoPrompt || "", negativePrompt: "", referenceAssetIds: [],
+        videoGroupShotIds: shots.map(shot => shot.id),
         ...(firstShot.firstFrameAssetId ? { firstFrameAssetId: firstShot.firstFrameAssetId } : {}),
         parameters: { groupKey: output.groupKey, shotNumbers: shots.map(shot => shot.number), groupDuration: duration },
         outputAssetId: asset.id, createdAt: now, updatedAt: now, completedAt: now,
       };
       firstShot.takes.push(take);
+      documentChanged = true;
+    }
+    const groupShotIds = shots.map(shot => shot.id);
+    if (take.videoGroupShotIds?.join("|") !== groupShotIds.join("|")) {
+      take.videoGroupShotIds = groupShotIds;
+      take.updatedAt = now;
       documentChanged = true;
     }
     for (const item of firstShot.takes) item.selected = item.id === take.id;

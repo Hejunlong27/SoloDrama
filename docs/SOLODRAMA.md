@@ -8,8 +8,8 @@ SoloDrama 是面向竖屏短剧、漫剧和连续内容生产的本地 AI 创作
 
 - 项目工作台：按剧本、设定、分镜、成片组织项目内容，并与画布共享同一份数据。
 - 无限画布：文本、图片、视频、音频、3D 导演台和生成节点可以组合连线。
-- 媒体模型：本地 ComfyUI、自定义云端 ComfyUI、RunningHub、优云智算、TTS 和多模型通道。
-- 文本模型：OpenAI Chat Completions 兼容接口，支持 OpenCode、Command Code、DeepSeek、自定义服务和本地模型。
+- 媒体模型：ComfyUI 连接中心、RunningHub、真真 AI、TTS 和多模型接口。
+- 文本模型：OpenAI Chat Completions 兼容接口，支持 OpenCode、Command Code、DeepSeek、真真 AI LLM、自定义服务和本地模型。
 - Agent 与 Skills：读取项目上下文，支持全局技能、工作区技能和导演约束。
 - 创作插件：项目预算、剪映草稿、封面设计、流水线出片、工作区文件和联网搜索。
 - 旧项目导入：读取旧 SoloDrama 工作区并生成当前版本的画布、资产和节点。

@@ -34,7 +34,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import { IconLayoutSidebarRight } from "@tabler/icons-vue";
 import type { AgentEvent } from "@solodrama/server/agent/types";
 import { useWorkspaceStore, type Project } from "@/stores/workspace";
@@ -75,6 +75,7 @@ const sceneBySection: Record<string, string> = {
   cost: "production",
   review: "production",
   canvas: "director",
+  canvasSources: "director",
 };
 const agentScene = computed(() => sceneBySection[activeSection.value] || "script");
 
@@ -103,10 +104,10 @@ function openTasks() {
   taskCenterVisible.value = true;
 }
 
-async function openCanvas() {
-  const saved = await panelRef.value?.flushSave();
-  if (saved === false) return;
-  await router.push({ path: "/legacy/workspace", query: { panel: "canvas" } });
+function openCanvas() {
+  const projectId = String(route.params.projectId || props.project.id || "");
+  if (!projectId) return;
+  void router.push(`/studio/project/${projectId}/canvas`);
 }
 
 function handleSectionChange(section: string) {
@@ -139,6 +140,10 @@ watch(() => props.initialSection, section => {
   if (section) activeSection.value = section;
 });
 
+onBeforeRouteLeave(async () => {
+  const saved = await panelRef.value?.flushSave();
+  return saved !== false;
+});
 onMounted(() => { void openProject(); });
 onScopeDispose(() => {
   if (panelSyncTimer) clearTimeout(panelSyncTimer);

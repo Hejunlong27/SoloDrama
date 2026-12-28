@@ -165,6 +165,7 @@ import {
 } from "@tabler/icons-vue";
 import { saveSettings, type CustomProvider, type CustomProviderModel } from "@/stores/settings";
 import { languageProviders } from "@solodrama/providers";
+import { syncPrimaryProviderApiKey } from "@solodrama/providers/providerKeys";
 import { thinkingLevels, type ThinkingLevel, type ReasoningEfforts } from "@solodrama/server/modelReasoning";
 
 const props = defineProps<{
@@ -416,6 +417,8 @@ async function addProvider() {
   }
   saving.value = true;
   try {
+    const primaryApiKey = form.apiKey.trim();
+    const apiKeys = syncPrimaryProviderApiKey(props.provider?.apiKeys, primaryApiKey, "默认密钥");
     const updatedProvider = {
       ...form,
       protocol: "openai-completions",
@@ -424,7 +427,8 @@ async function addProvider() {
       version: props.provider?.version ?? props.preset?.version ?? languageProviders.find(item => item.id === form.id)?.version,
       website: form.website.trim() || undefined,
       apiUrl: form.apiUrl.trim(),
-      apiKey: form.apiKey.trim(),
+      apiKey: apiKeys[0]?.apiKey ?? "",
+      apiKeys,
       headers: getProviderHeaders(),
       models: models.value.map(({ key, ...item }) => ({
         ...item,

@@ -92,6 +92,7 @@ import { settingsStorage } from "@/stores/settings";
 import { writeClipboardText } from "@/lib/clipboard";
 import { isMobile, isRemoteConnection } from "@/lib/platform";
 import { t, translate } from "@solodrama/i18n/vue";
+import { productionFolders } from "@solodrama/production";
 import { isCanvasFile } from "@/pages/workspace/canvasFile";
 import { extensionCandidates, extensionIcon, listExtensions } from "../extensions";
 import { getNodeIcon } from "../../canvas/loadNodeComponent";
@@ -163,6 +164,8 @@ const assetNodes = new Map<AbortSignal, Promise<Map<string, DocumentNode[]>>>();
 let treeController = new AbortController();
 const busy = ref(false);
 const rootItem = computed<FileTreeItem>(() => ({ key: "root", name: directory.value?.split(/[\\/]/).filter(Boolean).at(-1) ?? translate("工作区"), path: "", type: "directory" }));
+const standardFolderOrder = new Map<string, number>(Object.values(productionFolders).map((name, index) => [name, index]));
+const internalFolderNames = new Set([".solodrama", "assets", "outputs", "画布"]);
 const expandedSet = computed(() => new Set(expandedKeys.value));
 const checkedKeys = computed(() => new Set(checkedItems.value.map(item => item.key)));
 const treeRows = computed<TreeRow[]>(() => {
@@ -563,6 +566,19 @@ function fileExtension(item: FileTreeItem) {
   const index = item.name.lastIndexOf(".");
   return index > 0 ? item.name.slice(index + 1).toLowerCase() : "";
 }
+function sortTreeItems(left: FileTreeItem, right: FileTreeItem) {
+  const leftDirectory = left.type === "directory";
+  const rightDirectory = right.type === "directory";
+  if (leftDirectory !== rightDirectory) return leftDirectory ? -1 : 1;
+  if (leftDirectory) {
+    const leftRank = standardFolderOrder.get(left.name) ?? (internalFolderNames.has(left.name) ? 100 : 50);
+    const rightRank = standardFolderOrder.get(right.name) ?? (internalFolderNames.has(right.name) ? 100 : 50);
+    if (leftRank !== rightRank) return leftRank - rightRank;
+    return left.name.localeCompare(right.name, "zh-CN", { numeric: true });
+  }
+  return fileExtension(left).localeCompare(fileExtension(right), "zh-CN")
+    || (left.displayLabel || left.name).localeCompare(right.displayLabel || right.name, "zh-CN", { numeric: true });
+}
 
 function selectNode(item: FileTreeItem, preview = false) {
   focusedItem.value = item;
@@ -745,8 +761,7 @@ async function readDirectory(currentDirectory: string, path: string, signal: Abo
       }
     }
   }));
-  return items.sort((left, right) => Number(left.type !== "directory") - Number(right.type !== "directory")
-    || fileExtension(left).localeCompare(fileExtension(right), "zh-CN") || (left.displayLabel || left.name).localeCompare(right.displayLabel || right.name, "zh-CN", { numeric: true }));
+  return items.sort(sortTreeItems);
 }
 
 watch([searchTerm, directory, treeVersion], ([term, currentDirectory], _previous, onCleanup) => {

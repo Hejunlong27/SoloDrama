@@ -230,6 +230,7 @@
                 :exportingDraft="exportingDraft"
                 :exportResult="exportResult"
                 :jianyingResult="jianyingResult"
+                :episodeNumber="selectedEpisode?.number"
                 :flushSave="() => saveStudio(true)"
                 @dirty="markStudioDirty"
                 @addSubtitle="addSubtitle"
@@ -287,7 +288,7 @@ import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconBox, IconChevronLeft, IconChevronRight, IconFileText, IconLayoutGrid, IconLayoutSidebarRight, IconMessageChatbot, IconMicrophone, IconMovie, IconPhoto, IconPlus, IconPointer, IconReceipt, IconSettings, IconSparkles, IconUser, IconWand, IconWaveSine } from "@tabler/icons-vue";
 import logoUrl from "@solodrama/assets/logo.svg";
-import { emptyComicDocument, type ComicDocument, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionEpisode, type ProductionLocation, type ProductionProp, type ProductionScene, type ProductionShot } from "@solodrama/production";
+import { emptyComicDocument, episodeDeliverablePath, type ComicDocument, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionEpisode, type ProductionLocation, type ProductionProp, type ProductionScene, type ProductionShot } from "@solodrama/production";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
 import { shortDramaQuickTools, type StudioKind, type StudioQuickToolOption } from "@solodrama/node-shared/studioCatalog";
@@ -560,7 +561,7 @@ async function loadProject() {
     startComicGenerationPolling();
     if (!episodes.value.some(item => item.id === selectedEpisodeId.value)) selectedEpisodeId.value = episodes.value[0]?.id ?? "";
     if (!shotContexts.value.some(item => item.shot.id === selectedShotId.value)) selectedShotId.value = shotContexts.value[0]?.shot.id ?? "";
-    exportPath.value = `outputs/SoloDrama-${new Date().toISOString().slice(0, 10)}.${document.output.format}`;
+    exportPath.value = episodeDeliverablePath(selectedEpisode.value?.number ?? document.episodes[0]?.number ?? 1, document.output.format === "mov" ? "mov" : "mp4");
     scriptDraft.value = selectedEpisode.value?.script ?? "";
     if (route.params.section === "overview" || route.params.section === "canvas") await router.replace(`/studio/project/${projectId}/assets`);
   } catch (cause) {

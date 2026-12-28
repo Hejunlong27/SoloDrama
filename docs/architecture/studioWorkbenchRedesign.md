@@ -65,8 +65,8 @@
 ### 3.4 画布与 Agent 兼容
 
 - 短剧工作台顶部保留 Agent 入口，使用抽屉挂载现有 `agent` 组件。
-- 画布按钮进入 `/legacy/workspace?panel=canvas`，复用现有完整画布、节点与同步能力。
-- `productionPanel` 在独立工作台模式下不依赖工作区画布节点，但保留 `openCanvas` 事件和旧工作区模式。
+- 画布按钮进入 `/studio/project/:projectId/canvas`，在同一 Studio 工作台壳层内按需挂载完整画布、节点与同步能力。
+- `productionPanel` 在独立工作台模式下内嵌画布并复用同一套画布来源、发布和节点定位通道；`/legacy/workspace` 仅保留为旧入口兼容。
 
 ### 3.5 Tela H3 视频生成分辨率适配
 

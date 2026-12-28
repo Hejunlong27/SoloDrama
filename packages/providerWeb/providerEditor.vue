@@ -104,11 +104,11 @@ import formCreate, { type Api, type Options } from "./formCreate";
 import modelEditor from "./modelEditorDialog.vue";
 import type { MediaProviderModel } from "./types";
 import type { ProviderConfiguration, ProviderDescription, ProviderInspection, ProviderKind } from "./providerTypes";
+import { syncPrimaryProviderApiKey } from "@solodrama/providers/providerKeys";
 import deepSeekSource from "@solodrama/providers/language/deepSeek?raw";
 import apiMartSource from "@solodrama/providers/media/apiMart?raw";
 import chenyuSource from "@solodrama/providers/media/chenyu?raw";
 import metasoSource from "@solodrama/providers/media/metaso?raw";
-import compshareSource from "@solodrama/providers/media/compshare?raw";
 import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/dialog/style/css";
@@ -132,7 +132,6 @@ const presets = [
   { kind: "media", id: "chenyu", label: "晨羽智云", source: chenyuSource },
   { kind: "media", id: "apiMart", label: "APIMart", source: apiMartSource },
   { kind: "media", id: "metaso", label: "秘塔", source: metasoSource },
-  { kind: "media", id: "compshare", label: "优刻得", source: compshareSource },
 ];
 const availablePresets = computed(() => presets.filter(item => item.kind === props.kind));
 const method = ref("manual");
@@ -247,6 +246,11 @@ function currentConfig() {
     if (!value || typeof value !== "object" || Array.isArray(value) || Object.values(value).some(item => typeof item !== "string")) throw new Error(translate("请求头必须是 JSON 对象"));
     config.headers = value;
     config.models = models.value.map(({ type, ...model }) => model);
+  }
+  if (Array.isArray(config.apiKeys) && config.apiKeys.length) {
+    const apiKeys = syncPrimaryProviderApiKey(config.apiKeys, config.apiKey, "Key 1");
+    config.apiKeys = apiKeys;
+    config.apiKey = apiKeys[0]?.apiKey ?? "";
   }
   return config;
 }

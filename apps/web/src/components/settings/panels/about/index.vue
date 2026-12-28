@@ -63,6 +63,20 @@
       <privacy />
     </el-dialog>
 
+    <el-card class="infoCard" shadow="never">
+      <div class="cardHeader">
+        <div class="cardLabel">
+          <icon-file-text-shield :size="20" aria-hidden="true" />
+          <span>使用协议</span>
+        </div>
+        <el-button size="small" aria-haspopup="dialog" @click="usageAgreementVisible = true">查看</el-button>
+      </div>
+    </el-card>
+
+    <el-dialog v-model="usageAgreementVisible" title="使用协议" width="min(660px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose>
+      <usageAgreement />
+    </el-dialog>
+
     <el-dialog v-model="resultVisible" title="版本更新" width="min(480px, 92vw)" alignCenter appendToBody>
       <div class="updateResult" aria-live="polite" :aria-busy="working">
         <div class="resultHeader">
@@ -141,6 +155,7 @@ import {
   IconArrowUpCircle,
   IconCircleCheck,
   IconArrowRight,
+  IconFileTextShield,
 } from "@tabler/icons-vue";
 import logoUrl from "@solodrama/assets/logo.svg";
 import { saveSettings } from "@/stores/settings";
@@ -158,6 +173,7 @@ import {
 } from "@/stores/desktopUpdate";
 
 const privacy = defineAsyncComponent(() => import("./privacy.vue"));
+const usageAgreement = defineAsyncComponent(() => import("./usageAgreement.vue"));
 const desktopDownloadUrl = import.meta.env.VITE_SOLODRAMA_DOWNLOAD_URL || "";
 const clientBuild = ref<{ version: string; channel: string }>();
 const currentVersion = computed(() => actualPlatform.isDesktop && actualPlatform.isRemoteConnection
@@ -172,6 +188,7 @@ const updatePercentage = computed(() => !updateInProgress.value && snapshot.valu
   : updateProgress.value?.total ? Math.min(100, Math.floor(updateProgress.value.received / updateProgress.value.total * 100)) : 0);
 const resultVisible = ref(false);
 const privacyVisible = ref(false);
+const usageAgreementVisible = ref(false);
 const controller = new AbortController();
 const resultTitle = computed(() => {
   if (snapshot.value?.installFailure) return translate("上次更新未成功");

@@ -3,7 +3,7 @@
 import opencodeGo from "./src/language/opencodeGo";
 import commandCode from "./src/language/commandCode";
 import deepSeek from "./src/language/deepSeek";
-import compshare from "./src/media/compshare";
+import zhenzhenLlm from "./src/language/zhenzhenLlm";
 import chenyu from "./src/media/chenyu";
 import solodramaComfy from "./src/media/solodramaComfy";
 import solodramaComfyCloud from "./src/media/solodramaComfyCloud";
@@ -29,7 +29,9 @@ export type { ComfyNodeTarget, ComfyWorkflowConversion, ComfyWorkflowMapping } f
 export type { ProviderDiagnosticCheck, ProviderDiagnosticCheckStatus, ProviderDiagnosticResult, ProviderDiagnosticStatus, ProviderDiagnostics } from "./diagnostics";
 export type { ProviderErrorCode, ProviderErrorDetails, ProviderSubmissionState } from "./errors";
 export { annotateProviderError, classifyProviderError, isProviderErrorCode, providerErrorMessage } from "./errors";
+export type { ProviderApiKeyEntry } from "./src/providerKeys";
+export { normalizeProviderApiKeys, resolveProviderApiKey, syncPrimaryProviderApiKey } from "./src/providerKeys";
 export type { FfmpegFactory, FfmpegCommand } from "@solodrama/ffmpeg/types";
 
-export const languageProviders = [opencodeGo, commandCode, deepSeek] as const;
-export const mediaProviders = [chenyu, solodramaComfy, solodramaComfyCloud, solodramaComfyHub, solodramaTela, solodramaRunningHub, solodramaRunningHubClosed, solodramaZhenzhen, compshare, solodramaTts, solodramaQwen3Tts, solodramaRest] as const;
+export const languageProviders = [opencodeGo, commandCode, deepSeek, zhenzhenLlm] as const;
+export const mediaProviders = [chenyu, solodramaComfy, solodramaComfyCloud, solodramaComfyHub, solodramaTela, solodramaRunningHub, solodramaRunningHubClosed, solodramaZhenzhen, solodramaTts, solodramaQwen3Tts, solodramaRest] as const;

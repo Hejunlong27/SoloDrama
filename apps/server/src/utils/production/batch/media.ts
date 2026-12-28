@@ -43,6 +43,7 @@ const mediaParametersSchema = z.strictObject({
   prompt: z.string().max(100000).optional(),
   negativePrompt: z.string().max(100000).optional(),
   referenceAssetIds: z.array(z.uuid()).max(64).optional(),
+  videoGroupShotIds: z.array(z.uuid()).max(50).optional(),
   firstFrameAssetId: z.uuid().optional(),
   lastFrameAssetId: z.uuid().optional(),
   workflowId: z.string().trim().min(1).max(128).optional(),
@@ -179,6 +180,7 @@ function generationInputOf(target: MediaTargetInput, parameters: MediaParameters
     ...(parameters.prompt !== undefined ? { prompt: parameters.prompt } : {}),
     ...(parameters.negativePrompt !== undefined ? { negativePrompt: parameters.negativePrompt } : {}),
     ...(parameters.referenceAssetIds ? { referenceAssetIds: parameters.referenceAssetIds } : {}),
+    ...(parameters.videoGroupShotIds ? { videoGroupShotIds: parameters.videoGroupShotIds } : {}),
     ...(parameters.firstFrameAssetId ? { firstFrameAssetId: parameters.firstFrameAssetId } : {}),
     ...(parameters.lastFrameAssetId ? { lastFrameAssetId: parameters.lastFrameAssetId } : {}),
     ...(parameters.workflowId ? { workflowId: parameters.workflowId } : {}),
@@ -470,11 +472,17 @@ function createMediaRecords(document: ProductionDocument, batch: BatchRecord, in
     if (item.dispatchKind === "shotTake") {
       const shot = document.episodes.flatMap(episode => episode.scenes.flatMap(scene => scene.shots)).find(entry => entry.id === item.targetEntityId);
       if (!shot) invalid("镜头不存在", 404, "BATCH_MEDIA_TARGET_NOT_FOUND");
+      const episodeShots = document.episodes
+        .find(episode => episode.scenes.some(scene => scene.shots.some(entry => entry.id === shot.id)))
+        ?.scenes.flatMap(scene => scene.shots) ?? [];
+      const requestedGroupShotIds = new Set([shot.id, ...(prepared.input.videoGroupShotIds ?? [])]);
+      const videoGroupShotIds = episodeShots.filter(entry => requestedGroupShotIds.has(entry.id)).map(entry => entry.id);
       const take: ShotTake = {
         id: item.itemId, shotId: shot.id, number: Math.max(0, ...shot.takes.map(entry => entry.number)) + 1,
         status: "queued", executionStatus: "queued", selected: false, taskId: item.itemId,
         providerId: prepared.input.providerId, modelId: prepared.input.modelId,
         prompt: prepared.prompt, negativePrompt: prepared.input.negativePrompt ?? "", referenceAssetIds: prepared.referenceAssetIds,
+        ...(videoGroupShotIds.length ? { videoGroupShotIds } : {}),
         parameters: prepared.request as unknown as Record<string, never>, batchId: batch.batchId, batchItemId: item.itemId,
         createdAt: now, updatedAt: now,
       };

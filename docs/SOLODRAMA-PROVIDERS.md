@@ -10,10 +10,10 @@ Provider 使用当前 SoloDrama 的 `ProviderDefinition`、媒体节点请求和
 - 云端 ComfyUI：`packages/providers/src/media/solodramaComfyCloud.ts`
 - RunningHub 工作流：`packages/providers/src/media/solodramaRunningHub.ts`
 - RunningHub 闭源模型：`packages/providers/src/media/solodramaRunningHubClosed.ts`
-- 优云智算：`packages/providers/src/media/compshare.ts`
+- 真真 AI：`packages/providers/src/media/solodramaZhenzhen.ts`
 - SoloDrama TTS：`packages/providers/src/media/solodramaTts.ts`
 
-真真 AI、APIMart、秘塔版 MiniMax 仍保留源码兼容能力，但不再出现在默认供应商目录中；需要时可通过“添加自定义媒体供应商”导入。
+APIMart、秘塔版 MiniMax 仍保留源码兼容能力，但不出现在默认供应商目录中；需要时可通过“添加自定义供应商”导入。
 
 内部包名、画布数据键、请求头和事件名统一使用 SoloDrama 命名。
 
@@ -54,7 +54,7 @@ Provider 字段：
 
 本地调用显示 `¥0（本地）`，仅表示不产生模型 API 调用费；电费和设备折旧不计入。
 
-### 仙宫云 / 优云智算镜像
+### 仙宫云镜像
 
 云端 ComfyUI 支持两种连接方式：
 
@@ -68,9 +68,6 @@ SSH 是登录 GPU 实例的传输方式，不是 ComfyUI API 的鉴权 Header。
 
 - 仙宫云获取 API Key / 注册：https://www.xiangongyun.com/register/PNLH4L
 - 仙宫云端口说明：https://www.xiangongyun.com/a/ymb72dfxtogn
-- 优云智算获取 API Key / 注册：https://passport.compshare.cn/register?referral_code=2UZNw7j4pcEExqFlumDrU
-- 优云智算 ComfyUI 镜像：https://www.compshare.cn/image-community?keyword=ComfyUI
-- 优云智算软件访问地址 API：https://www.compshare.cn/docs/gpus/instance/getsoftwareurl
 
 云端费用没有可核验金额时显示“未知”，不会回退为 0。提交前必须在模型设置中显式开启“云端费用未知时仍允许提交”。
 
@@ -122,7 +119,7 @@ POST /api/providers/diagnostics/run
 
 ## 云端 ComfyUI Hub
 
-“设置 → 云端算力中心”采用“两阶段连接流程”，平台无关：
+“设置 → ComfyUI 连接中心”采用“两阶段连接流程”，平台无关：
 
 1. 连接探测：检查 system stats、节点、队列、features 和 WebSocket。
 2. 工作流调试：在已探测实例上真实提交已保存的 API Workflow，验证提示词、Seed、尺寸和参考图注入，并查看 prompt_id、耗时和输出。
@@ -175,6 +172,7 @@ Provider 支持 API Key、`.cn` / `.ai` 站点、多个 AI App ID、`nodeInfoLis
 真真 AI 源码仍保留，可用于手动导入：
 
 - 真真图片 G v2.6（低价版）
+- Seedance 2.6 Flash 特价版（`seedance-2.6-flash-lowprice`）：4–30 秒，480p / 720p / 1080p，按条计费且与视频时长无关（480p 3 元、720p 4.8 元、1080p 8.8 元，带参考视频时翻倍）；最多 10 张参考图、5 段视频和 5 段音频，不支持首尾帧。
 - Muse Video
 - MiniMax H3 ComfyUI Max
 - Qwen3 TTS 1.7B（`qwen/qwen3-tts-1.7b`，9 音色多语种语音合成，WAV）
@@ -188,8 +186,11 @@ Provider 支持 API Key、`.cn` / `.ai` 站点、多个 AI App ID、`nodeInfoLis
 - OpenCode Go（Token Plan）
 - Command Code（Token Plan）
 - DeepSeek
+- 真真 AI LLM（`https://api.seedance.nz`，OpenAI Chat Completions 兼容）
 
-OpenCode Go、Command Code 和 DeepSeek 统一使用 OpenAI Chat Completions 兼容协议。已添加的自定义文本供应商也会直接显示在列表中。
+OpenCode Go、Command Code、DeepSeek 和真真 AI LLM 统一使用 OpenAI Chat Completions 兼容协议。已添加的自定义文本供应商也会直接显示在列表中。
+
+供应商 API Key 支持按供应商保存多组密钥，并为每组密钥选择适用模型。指定模型时优先使用对应 Key；不选择模型时，该 Key 作为供应商其余模型的默认 Key。旧版单个 `apiKey` 会作为默认 Key 兼容显示。
 
 “接入本地模型”会预填 `http://127.0.0.1:11434/v1` 等本地 OpenAI 兼容地址，API Key 可留空。支持手动填写模型 ID，也可以通过 `/v1/models` 自动获取模型列表。
 

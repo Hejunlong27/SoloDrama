@@ -7,6 +7,7 @@ import { canvasShortcutFields, defaultCanvasShortcuts, getShortcutBindings, isSh
 import { normalizeNodeMenu, type StoredNodeMenuItem } from "@solodrama/server/nodeMenu";
 import { nodeToolPermissionsSchema } from "@solodrama/tool-canvas/runtime";
 import type { ReasoningEfforts, ThinkingLevel } from "@solodrama/server/modelReasoning";
+import type { ProviderApiKeyEntry } from "@solodrama/providers/providerKeys";
 import { currentUser, publicWeb } from "@/stores/multiTenant";
 import { defaultEnabledStyleKeys, migrateEnabledStyleKeys, normalizeCustomStyles, normalizeEnabledStyleKeys, presetStyleRevision, registerCustomStyles, writeEnabledStyleKeys } from "@solodrama/node-shared/styleLibrary";
 import "element-plus/es/components/message/style/css";
@@ -140,7 +141,7 @@ export function updateGeneralSettings(patch: Omit<Partial<typeof generalSettings
 }
 
 export type CustomProviderModel = { id: string; label: string; contextWindow?: number; maxOutputTokens?: number; reasoningEfforts?: ReasoningEfforts };
-export type CustomProvider = { id: string; label: string; icon?: string; version?: string; website?: string; apiUrl: string; apiKey: string; headers?: Record<string, string>; protocol: string; models: CustomProviderModel[] };
+export type CustomProvider = { id: string; label: string; icon?: string; version?: string; website?: string; apiUrl: string; apiKey: string; apiKeys?: ProviderApiKeyEntry[]; headers?: Record<string, string>; protocol: string; models: CustomProviderModel[] };
 export const customProviders = computed<CustomProvider[]>(() => {
   const providers = Array.isArray(settings.value.customProviders) ? [...settings.value.customProviders] : [];
   return providers.filter((item): item is CustomProvider => !!item && typeof item.id === "string" && typeof item.label === "string" && Array.isArray(item.models)

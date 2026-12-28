@@ -1,5 +1,5 @@
 <template>
-  <section class="productionPage" :class="{ standalone: props.standalone }" :data-capture-ready="captureReady ? 'true' : 'false'" :data-capture-section="activeTab === 'assets' ? `assets:${assetKind}` : activeTab">
+  <section class="productionPage" :class="{ standalone: props.standalone, canvasActive: activeTab === 'canvas' && props.standalone }" :data-capture-ready="captureReady ? 'true' : 'false'" :data-capture-section="activeTab === 'assets' ? `assets:${assetKind}` : activeTab">
     <header class="productionHeader">
       <div class="projectIdentity">
         <el-button class="projectBack" text circle :icon="IconArrowLeft" aria-label="返回项目" title="返回项目" @click="goHome" />
@@ -34,18 +34,18 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <el-button size="small" :icon="IconVector" @click="emit('openCanvas')">画布</el-button>
-        <el-button size="small" type="primary" :loading="saving" :disabled="!dirty || !document" @click="save()">保存修改</el-button>
+        <el-button size="small" :icon="IconVector" :type="activeTab === 'canvas' && props.standalone ? 'primary' : 'default'" :plain="activeTab === 'canvas' && props.standalone" @click="openCanvasView">{{ activeTab === "canvas" && props.standalone ? "返回工作台" : "画布" }}</el-button>
+        <el-button size="small" type="primary" :loading="saving" :disabled="!dirty || !document" @click="saveAll()">保存修改</el-button>
         <el-dropdown trigger="click" @command="handleMoreCommand">
           <el-button size="small" :icon="IconDots" aria-label="更多工作台操作" title="更多操作" />
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="syncDocuments" :icon="IconRefresh" :disabled="syncDocumentLoading">同步项目文档</el-dropdown-item>
-              <el-dropdown-item v-if="props.syncToCanvas" command="syncCanvas" :icon="IconVector" :disabled="canvasSyncLoading">同步到画布</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind === 'shortDrama' && (props.syncToCanvas || props.standalone)" command="syncCanvas" :icon="IconVector" :disabled="canvasSyncLoading">同步到画布</el-dropdown-item>
               <el-dropdown-item command="models" :icon="IconCpu">通用生成模型</el-dropdown-item>
               <el-dropdown-item v-if="studioKind !== 'comic'" command="style" :icon="IconPalette">全局画风</el-dropdown-item>
               <el-dropdown-item command="overview" :icon="IconLayoutDashboard" divided>项目总览</el-dropdown-item>
-              <el-dropdown-item v-if="studioKind === 'shortDrama'" command="canvas" :icon="IconVector">画布来源</el-dropdown-item>
+              <el-dropdown-item v-if="studioKind === 'shortDrama'" command="canvasSources" :icon="IconVector">画布来源</el-dropdown-item>
               <el-dropdown-item v-if="studioKind === 'shortDrama'" command="cost" :icon="IconReceipt">成本台账</el-dropdown-item>
               <el-dropdown-item v-if="studioKind === 'shortDrama'" command="review" :icon="IconCheck">提审与交付</el-dropdown-item>
               <el-dropdown-item command="refresh" :icon="IconRefresh" divided>刷新</el-dropdown-item>
@@ -135,8 +135,36 @@
         </template>
       </aside>
 
-      <main class="studioWorkspace">
-        <div class="stagePane" :class="{ scriptPane: activeTab === 'script', assetsPane: activeTab === 'assets', storyboardPane: activeTab === 'storyboard' }">
+      <main class="studioWorkspace" :class="{ canvasWorkspace: activeTab === 'canvas' && props.standalone }">
+        <div v-if="props.standalone && canvasMounted" v-show="activeTab === 'canvas'" class="embeddedCanvasPane">
+          <header class="embeddedCanvasHeader">
+            <div class="embeddedCanvasTitle">
+              <strong>项目画布</strong>
+              <span>{{ canvasHostRef?.canvasId || "正在准备画布" }}</span>
+            </div>
+            <div class="embeddedCanvasTools" role="toolbar" aria-label="画布工具">
+              <el-tooltip content="添加节点" placement="top" :showArrow="false" :hideAfter="0" :enterable="false" :triggerKeys="[]">
+                <el-button class="canvasToolButton canvasAddButton" :disabled="!canvasHostRef?.canvasReady" aria-label="添加节点" @click="canvasHostRef?.addNodeAtPointer()">
+                  <icon-plus :size="16" aria-hidden="true" />
+                </el-button>
+              </el-tooltip>
+              <el-tooltip :content="canvasTool === 'move' ? '移动工具，点击切换为抓手' : '抓手工具，点击切换为移动'" placement="top" :showArrow="false" :hideAfter="0" :enterable="false" :triggerKeys="[]">
+                <el-button class="canvasToolButton" text :type="canvasTool === 'hand' ? 'primary' : 'default'" :aria-pressed="canvasTool === 'hand'" aria-label="切换抓手/移动工具" @click="canvasTool = canvasTool === 'move' ? 'hand' : 'move'">
+                  <component :is="canvasTool === 'move' ? IconPointer : IconHandStop" :size="16" aria-hidden="true" />
+                </el-button>
+              </el-tooltip>
+              <el-tooltip content="搜索节点" placement="top" :showArrow="false" :hideAfter="0" :enterable="false" :triggerKeys="[]">
+                <el-button class="canvasToolButton" text :disabled="!canvasHostRef?.canvasReady" aria-label="搜索节点" @click="canvasHostRef?.openNodeSearch()">
+                  <icon-search :size="16" aria-hidden="true" />
+                </el-button>
+              </el-tooltip>
+            </div>
+          </header>
+          <div class="embeddedCanvasViewport">
+            <canvasHost ref="canvasHostRef" v-model:selectedTool="canvasTool" :active="activeTab === 'canvas'" :settingsVisible="false" />
+          </div>
+        </div>
+        <div v-show="!props.standalone || activeTab !== 'canvas'" class="stagePane" :class="{ scriptPane: activeTab === 'script', assetsPane: activeTab === 'assets', storyboardPane: activeTab === 'storyboard' }">
           <div v-if="activeTab === 'overview'" class="overviewStack">
             <governanceSummary :directory="directory" :document="document" @openReview="activeTab = 'review'" />
             <productionOverview
@@ -256,6 +284,7 @@
             :exportingDraft="exportingDraft"
             :exportResult="exportResult"
             :jianyingResult="jianyingResult"
+            :episodeNumber="currentEpisode?.number"
             :flushSave="() => save(true)"
             @dirty="markDirty"
             @addSubtitle="addSubtitle"
@@ -268,20 +297,20 @@
           <costLedger v-else-if="activeTab === 'cost'" :directory="directory" />
           <div v-else-if="activeTab === 'review'" class="reviewDeliveryStack">
             <reviewPackagePanel :directory="directory" :documentName="document.name" />
-            <deliveryPanel :directory="directory" :document="document" :flushSave="() => save(true)" @changed="reloadAfterDelivery" />
+            <deliveryPanel :directory="directory" :document="document" :episodeNumber="currentEpisode?.number" :flushSave="() => save(true)" @changed="reloadAfterDelivery" />
           </div>
           <canvasSources
-            v-else-if="activeTab === 'canvas'"
+            v-else-if="activeTab === 'canvasSources'"
             :document="document"
             :sources="canvasSourceItems"
             :loading="canvasLoading"
             :importingId="importingSourceId"
-            :focusNode="props.focusNode"
+            :focusNode="focusCanvasSource"
             @refresh="loadCanvasSources"
             @import="importCanvasSource"
             @focus="focusCanvasSource"
             @create="createCanvasNode"
-            @openCanvas="emit('openCanvas')" />
+            @openCanvas="openCanvasView" />
         </div>
       </main>
     </div>
@@ -330,13 +359,14 @@ import { resolveMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat";
 import { computed, nextTick, onMounted, onScopeDispose, ref, toRaw, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { IconArrowLeft, IconCheck, IconChecklist, IconCpu, IconDots, IconFolderOpen, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconReceipt, IconRefresh, IconSparkles, IconVector } from "@tabler/icons-vue";
-import { episodeScriptPath, groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveGenerationExecutionStatus, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, summarizeProductionStages, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type StageIssue, type StageStatus, type StageSummary, type ScriptUnderstanding, type VideoModelCapability, type VideoPromptMode } from "@solodrama/production";
+import { IconArrowLeft, IconCheck, IconChecklist, IconCpu, IconDots, IconFolderOpen, IconHandStop, IconLayoutDashboard, IconMessageChatbot, IconPalette, IconPointer, IconPlus, IconReceipt, IconRefresh, IconSearch, IconSparkles, IconVector } from "@tabler/icons-vue";
+import { episodeDeliverablePath, episodeScriptPath, groupVideoShots, modelParameterValues, normalizeVideoTaskDuration, resolveGenerationExecutionStatus, resolveVideoModelCapability, setShotPromptForMode, shotPromptForMode, summarizeProductionStages, type ProductionAsset, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionShot, type StageIssue, type StageStatus, type StageSummary, type ScriptUnderstanding, type VideoModelCapability, type VideoPromptMode } from "@solodrama/production";
 import type { ProjectGenerationModel, SoloDramaProjectSettings } from "@solodrama/node-shared/projectSettings";
 import { dimensionsFor, projectSettingsPath, readSoloDramaProject } from "@solodrama/node-shared/projectSettings";
 import { styleByKey } from "@solodrama/node-shared/styleLibrary";
 import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter";
 import http from "@/lib/http";
+import { waitForControlValue } from "@/lib/mcpControl";
 import productionOverview from "./productionOverview.vue";
 import canvasSources from "./canvasSources.vue";
 import assetOverview from "./assetOverview.vue";
@@ -347,6 +377,7 @@ import comicWorkspace from "./comicWorkspace.vue";
 import productionTimeline from "./productionTimeline.vue";
 import creationProcess from "./creationProcess.vue";
 import scriptReader from "./scriptReader.vue";
+
 import voiceDesignDialog from "./voiceDesignDialog.vue";
 import batchExecutionDialog from "./batchExecutionDialog.vue";
 import generationModelDialog from "./generationModelDialog.vue";
@@ -356,6 +387,8 @@ import deliveryPanel from "./deliveryPanel.vue";
 import governanceSummary from "./governanceSummary.vue";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import type { CanvasImportRequest, CanvasPublishResult, CanvasSource, CanvasSourcePreview } from "./canvasSourceTypes";
+import canvasHost from "../canvas/canvasHost.vue";
+
 
 type AssetKind = "character" | "location" | "prop";
 type ShortDramaStage = { value: string; tab: string; label: string; step: string; count: number; done: boolean; warning: string; status: StageStatus; blockers: StageIssue[]; assetKind?: AssetKind };
@@ -386,6 +419,10 @@ const props = defineProps<{
   captureSelection?: { episodeNumber?: number; shotNumber?: number; entityName?: string };
 }>();
 const emit = defineEmits<{ openCanvas: []; sectionChange: [section: string] }>();
+const canvasTool = ref<"move" | "hand">("move");
+const canvasMounted = ref(false);
+const previousWorkbenchTab = ref("script");
+const canvasHostRef = ref<InstanceType<typeof canvasHost>>();
 const router = useRouter();
 const activeTab = ref(props.standalone ? "script" : "overview");
 const assetKind = ref<AssetKind>("character");
@@ -514,7 +551,7 @@ const missingPromptCount = computed(() => allShots.value.filter(item => !shotPro
 const missingStoryboardCount = computed(() => allShots.value.filter(item => !item.shot.storyboardAssetId && !item.shot.confirmed).length);
 
 const shortDramaTools = [
-  { value: "canvas", label: "画布来源" },
+  { value: "canvasSources", label: "画布来源" },
   { value: "cost", label: "成本台账" },
   { value: "review", label: "提审与交付" },
 ];
@@ -633,6 +670,19 @@ function assetKindLabel(kind: AssetKind = assetKind.value) {
 function isStageActive(stage: ShortDramaStage) {
   return stage.assetKind ? activeTab.value === "assets" && assetKind.value === stage.assetKind : activeTab.value === stage.tab;
 }
+function openCanvasView() {
+  if (!props.standalone) {
+    emit("openCanvas");
+    return;
+  }
+  if (activeTab.value === "canvas") {
+    activeTab.value = previousWorkbenchTab.value;
+    return;
+  }
+  if (activeTab.value !== "canvasSources") previousWorkbenchTab.value = activeTab.value;
+  canvasMounted.value = true;
+  activeTab.value = "canvas";
+}
 function selectStage(stage: ShortDramaStage) {
   if (stage.assetKind) {
     assetKind.value = stage.assetKind;
@@ -651,7 +701,8 @@ function handleMoreCommand(command: string) {
   else if (command === "syncCanvas") void syncToCanvas();
   else if (command === "models") modelSettingsVisible.value = true;
   else if (command === "style") globalStyleVisible.value = true;
-  else if (command === "overview" || command === "canvas" || command === "cost" || command === "review") activeTab.value = command;
+  else if (command === "canvas") openCanvasView();
+  else if (command === "overview" || command === "canvasSources" || command === "cost" || command === "review") activeTab.value = command;
   else if (command === "refresh") void load();
   else if (command === "openFolder") void openProjectFolder();
 }
@@ -700,8 +751,17 @@ function applySection(section?: string) {
     activeTab.value = "assets";
     return;
   }
+  if (section === "canvas") {
+    canvasMounted.value = props.standalone;
+    activeTab.value = props.standalone ? "canvas" : "canvasSources";
+    return;
+  }
+  if (section === "canvasSources") {
+    activeTab.value = "canvasSources";
+    return;
+  }
   if (section === "storyboard") storyboardModule.value = "shot";
-  if (["overview", "script", "storyboard", "timeline", "cost", "review", "canvas"].includes(section)) activeTab.value = section;
+  if (["overview", "script", "storyboard", "timeline", "cost", "review"].includes(section)) activeTab.value = section;
 }
 
 function applyEpisodeScript(payload: { episodeId: string; text: string }) {
@@ -1011,13 +1071,63 @@ async function generateDesignerVariantSource(id: string, ownerId: string, prompt
   if (!prompt.trim()) return ElMessage.warning("请先填写变体提示词");
   await generateReference("characterReference", id, modelKeyValue, { prompt: prompt.trim(), referenceAssetIds: [masterImageAssetId] });
 }
+async function ensureEmbeddedCanvas() {
+  canvasMounted.value = true;
+  await nextTick();
+  const ready = () => {
+    const canvas = canvasHostRef.value;
+    return canvas && (canvas.canvasReady || canvas.canvasListReady) ? canvas : undefined;
+  };
+  try {
+    const canvas = ready() ?? await waitForControlValue(ready, AbortSignal.timeout(15000));
+    if (!canvas) throw new Error("画布尚未就绪");
+    return canvas;
+  } catch {
+    throw new Error("画布尚未就绪，请先打开画布");
+  }
+}
+
+async function publishProductionToCanvas(targets?: { entityType: "asset"; entityId: string }[]) {
+  if (!props.standalone) throw new Error("当前工作台未启用内嵌画布");
+  const current = document.value;
+  if (!current) throw new Error("制作数据尚未加载");
+  const canvas = await ensureEmbeddedCanvas();
+  await canvas.flushSave();
+  const canvasPath = canvas.canvasId;
+  if (!canvasPath) throw new Error("请先打开一个画布");
+  return http<CanvasPublishResult>({
+    method: "POST",
+    url: "/api/production/canvas/publish",
+    data: {
+      directory: props.directory,
+      expectedRevision: current.revision,
+      canvasPath,
+      ...(targets ? { targets } : {}),
+    },
+  });
+}
+
 async function sendAssetToCanvas(assetId: string) {
   const asset = document.value?.assets.find(item => item.id === assetId);
-  if (!asset || !props.publishAssetToCanvas) return ElMessage.warning("当前素材无法送入画布");
+  if (!asset || (!props.publishAssetToCanvas && !props.standalone)) return ElMessage.warning("当前素材无法送入画布");
   if (!await save(true)) return;
   try {
-    const result = await props.publishAssetToCanvas(asset);
+    if (props.publishAssetToCanvas) {
+      const result = await props.publishAssetToCanvas(asset);
+      await reloadAfterMutation(result.document);
+      ElMessage.success(result.created ? "已送入画布并创建素材节点" : "该素材已在画布同步");
+      return;
+    }
+    const result = await publishProductionToCanvas([{ entityType: "asset", entityId: asset.id }]);
+    const canvasPath = result.bindings[0]?.canvasPath || canvasHostRef.value?.canvasId;
+    if (canvasPath) await canvasHostRef.value?.reloadCanvas(props.directory, canvasPath).catch(() => undefined);
     await reloadAfterMutation(result.document);
+    const binding = result.bindings.find(item => item.entityId === asset.id) ?? result.bindings[0];
+    if (binding?.nodeId) {
+      openCanvasView();
+      await nextTick();
+      await canvasHostRef.value?.focusDocumentNode(props.directory, binding.canvasPath, binding.nodeId).catch(() => undefined);
+    }
     ElMessage.success(result.created ? "已送入画布并创建素材节点" : "该素材已在画布同步");
   } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "送入画布失败"); }
 }
@@ -1079,7 +1189,7 @@ async function load() {
     applyCaptureSelection(props.captureSelection);
     await nextTick();
     captureReady.value = true;
-    exportPath.value = `outputs/SoloDrama-${new Date().toISOString().slice(0, 10)}.${production.output.format}`;
+    exportPath.value = episodeDeliverablePath(currentEpisode.value?.number ?? production.episodes[0]?.number ?? 1, production.output.format === "mov" ? "mov" : "mp4");
     dirty.value = false;
     await loadCanvasSources();
   } catch (cause) {
@@ -1169,23 +1279,48 @@ async function importCanvasSource(request: CanvasImportRequest) {
 }
 
 async function focusCanvasSource(canvasPath: string, nodeId: string) {
-  if (!props.focusNode) return;
-  try { await props.focusNode(canvasPath, nodeId); }
-  catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "无法定位画布节点"); }
+  try {
+    if (props.focusNode) {
+      await props.focusNode(canvasPath, nodeId);
+      return;
+    }
+    if (!props.standalone) return;
+    openCanvasView();
+    const canvas = await ensureEmbeddedCanvas();
+    await canvas.focusDocumentNode(props.directory, canvasPath, nodeId);
+  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "无法定位画布节点"); }
 }
 
 async function createCanvasNode(type: string, label: string) {
-  if (!props.createNode) return;
-  try { await props.createNode(type, label); }
-  catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "无法创建画布节点"); }
+  try {
+    if (props.createNode) {
+      await props.createNode(type, label);
+      return;
+    }
+    if (!props.standalone) {
+      ElMessage.warning("请先打开画布");
+      return;
+    }
+    openCanvasView();
+    const canvas = await ensureEmbeddedCanvas();
+    const context = canvas.getCanvasContext();
+    if (!context) throw new Error("画布尚未就绪");
+    const created = await context.call({ name: "addNode", args: { type, label } }) as { node?: { id?: string } };
+    const nodeId = created?.node?.id;
+    const canvasPath = canvas.canvasId;
+    if (nodeId && canvasPath) await canvas.focusDocumentNode(props.directory, canvasPath, nodeId).catch(() => undefined);
+  } catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : "无法创建画布节点"); }
 }
 
 async function syncToCanvas() {
-  if (!props.syncToCanvas || !document.value) return;
+  if (!document.value || (!props.syncToCanvas && !props.standalone)) return;
   if (!await save(true)) return;
   canvasSyncLoading.value = true;
   try {
-    const result = await props.syncToCanvas(document.value);
+    const result = props.syncToCanvas ? await props.syncToCanvas(document.value) : await publishProductionToCanvas();
+    if (!props.syncToCanvas && canvasHostRef.value?.canvasId) {
+      await canvasHostRef.value.reloadCanvas(props.directory, canvasHostRef.value.canvasId).catch(() => undefined);
+    }
     await reloadAfterMutation(result.document);
     ElMessage.success(`已同步 ${result.created} 个新画布节点，更新 ${result.updated} 个节点`);
     await loadCanvasSources();
@@ -1195,7 +1330,6 @@ async function syncToCanvas() {
     canvasSyncLoading.value = false;
   }
 }
-
 async function save(quiet = false) {
   if (!document.value || !dirty.value || saving.value) return true;
   saving.value = true;
@@ -1430,7 +1564,7 @@ async function batchShotVideos() {
           method: "POST", url: "/api/production/generation/start",
           data: {
             directory: props.directory, expectedRevision: document.value!.revision,
-            targetType: "shot", targetId: first.id, mediaType: "video",
+            targetType: "shot", targetId: first.id, videoGroupShotIds: shots.map(shot => shot.id), mediaType: "video",
             providerId: model.providerId, modelId: model.modelId,
             duration: normalizeVideoTaskDuration(totalDuration, capability),
             ...(prompt ? { prompt } : {}),
@@ -1749,10 +1883,20 @@ watch([() => props.initialSection, () => props.captureSelection], async ([sectio
   captureReady.value = true;
 }, { immediate: true, deep: true });
 watch([activeTab, assetKind], ([tab, kind]) => {
+  if (tab !== "canvas" && tab !== "canvasSources") previousWorkbenchTab.value = tab;
   const section = tab === "assets" ? (kind === "prop" ? "props" : kind === "location" ? "locations" : "characters") : tab;
   emit("sectionChange", section);
 });
-defineExpose({ flushSave: () => save(true), reload: load, syncExternal });
+async function saveAll(quiet = false) {
+  const saved = await save(quiet);
+  if (saved && props.standalone && canvasMounted.value && canvasHostRef.value) await canvasHostRef.value.flushSave();
+  return saved;
+}
+defineExpose({
+  flushSave: () => saveAll(true),
+  reload: load,
+  syncExternal,
+});
 </script>
 <style scoped lang="scss">
 .productionPage {
@@ -2013,13 +2157,15 @@ defineExpose({ flushSave: () => save(true), reload: load, syncExternal });
   .studioToolLinks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .studioToolLinks button { min-height: 32px; padding: 0 8px; border: 1px solid var(--studio-border-soft); border-radius: 8px; color: var(--studio-text-soft); background: var(--studio-surface); font: inherit; font-size: 11px; cursor: pointer; }
   .studioToolLinks button:hover, .studioToolLinks button.active { border-color: color-mix(in srgb, var(--el-color-primary) 24%, var(--studio-border-soft)); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
-  .studioConfigCard { display: grid; gap: 11px; margin-top: auto; padding: 14px; border: 1px solid var(--studio-border); border-radius: 12px; background: var(--studio-surface-soft); }
-  .studioConfigCard > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--studio-text-soft); font-size: 12px; font-weight: 700; }
+  .studioConfigCard { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 11px; margin-top: auto; padding: 14px; border: 1px solid var(--studio-border); border-radius: 12px; background: var(--studio-surface-soft); }
+  .studioConfigCard > header { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; align-items: center; gap: 8px; color: var(--studio-text-soft); font-size: 12px; font-weight: 700; }
+  .studioConfigCard > header span { min-width: 0; overflow-wrap: anywhere; }
+  .studioConfigCard > header small { min-width: 0; white-space: nowrap; }
   .studioConfigCard > header button { padding: 0; border: 0; color: var(--el-color-primary); background: transparent; font: inherit; font-size: 11px; font-weight: 500; cursor: pointer; }
-  .studioConfigCard dl { display: grid; gap: 8px; margin: 0; }
-  .studioConfigCard dl div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .studioConfigCard dt { color: var(--studio-text-muted); font-size: 11px; }
-  .studioConfigCard dd { max-width: 136px; overflow: hidden; margin: 0; color: var(--studio-text-soft); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .studioConfigCard dl { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; margin: 0; }
+  .studioConfigCard dl > div { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); min-width: 0; align-items: start; gap: 6px; }
+  .studioConfigCard dl > div > dt { min-width: 0; color: var(--studio-text-muted); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
+  .studioConfigCard dl > div > dd { display: grid; min-width: 0; max-width: 100%; overflow: hidden; justify-items: end; gap: 1px; margin: 0; color: var(--studio-text-soft); font-size: 11px; font-weight: 600; line-height: 1.3; text-align: right; text-overflow: ellipsis; white-space: normal; overflow-wrap: anywhere; }
   .studioConfigActions { display: grid; gap: 6px; }
   .studioConfigActions .el-button { width: 100%; margin: 0 !important; justify-content: center; }
 }
@@ -2081,11 +2227,9 @@ defineExpose({ flushSave: () => save(true), reload: load, syncExternal });
   .assetModuleBar.compactAssetBar button { min-height: 28px; padding: 0 11px; border: 0; border-radius: 7px; color: var(--studio-text-muted); background: transparent; font: inherit; font-size: 12px; cursor: pointer; }
   .assetModuleBar.compactAssetBar button:hover, .assetModuleBar.compactAssetBar button.active { color: var(--el-color-primary); background: var(--studio-surface); box-shadow: 0 1px 4px rgb(31 43 64 / 8%); }
   .assetModuleBar.compactAssetBar > span { color: var(--studio-text-muted); font-size: 11px; }
-  .studioConfigCard .oneClickButton, .studioConfigCard .modelButton { width: 100%; margin: 0 !important; justify-content: center; }
-  .studioConfigCard .oneClickButton { min-height: 38px; font-weight: 650; }
-  .studioConfigCard .modelButton { min-height: 34px; }
-  .studioConfigCard dl div { align-items: baseline; }
-  .studioConfigCard dd { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 5px; max-width: 150px; }
+  .studioConfigCard .oneClickButton, .studioConfigCard .modelButton { width: 100%; min-width: 0; margin: 0 !important; justify-content: center; }
+  .studioConfigCard .oneClickButton { height: auto; min-height: 38px; padding: 4px 6px; font-size: 11px; line-height: 1.25; font-weight: 650; white-space: normal; overflow-wrap: anywhere; }
+  .studioConfigCard .modelButton { height: auto; min-height: 34px; padding: 0 6px; font-size: 11px; white-space: normal; }
   .studioConfigCard dd small { flex: 0 0 auto; color: var(--studio-text-muted); font-size: 9px; font-weight: 400; }
   .studioConfigCard dd.clickableValue { cursor: pointer; }
   .studioConfigCard dd.clickableValue:hover { color: var(--el-color-primary); }
@@ -2130,18 +2274,118 @@ defineExpose({ flushSave: () => save(true), reload: load, syncExternal });
   .studioToolLinks button { min-height: 28px; padding: 0 4px; font-size: 9px; white-space: nowrap; }
   .studioConfigCard { gap: 7px; padding: 11px; border-radius: 11px; }
   .studioConfigCard > header { font-size: 11px; }
-  .studioConfigCard .oneClickButton { min-height: 34px; padding: 3px 6px; font-size: 11px; line-height: 1.25; white-space: nowrap; }
+  .studioConfigCard .oneClickButton { min-height: 34px; padding: 3px 6px; font-size: 11px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
   .studioConfigCard .modelButton { min-height: 29px; padding: 0 6px; font-size: 11px; }
   .studioConfigCard dl { gap: 5px; }
-  .studioConfigCard dl div { align-items: start; gap: 6px; }
-  .studioConfigCard dt { flex: 0 0 auto; font-size: 10.5px; line-height: 1.35; }
-  .studioConfigCard dd { display: grid; max-width: 124px; justify-items: end; gap: 1px; font-size: 10.5px; line-height: 1.3; text-align: right; white-space: normal; }
+  .studioConfigCard dl > div { align-items: start; gap: 6px; }
+  .studioConfigCard dl > div > dt { font-size: 10.5px; line-height: 1.35; }
+  .studioConfigCard dl > div > dd { max-width: 100%; font-size: 10.5px; line-height: 1.3; }
   .studioConfigCard dd small { font-size: 8px; }
 }
 
 /* 第三轮审核修复：本集配置字段改为可操作控件。 */
 .studioConfigCard > header small { color: var(--studio-text-muted); font-size: 9px; font-weight: 400; }
-.studioConfigCard dd .configSelect { width: 118px; }
+.studioConfigCard dd .configSelect { width: 100%; max-width: 118px; min-width: 0; }
 .studioConfigCard dd .configSelect :deep(.el-select__wrapper) { width: 100%; min-height: 26px; padding: 0 7px; border-radius: 7px; font-size: 10px; }
 .studioConfigCard dd .configSelect :deep(.el-select__selected-item) { max-width: 100%; }
+
+/* 统一工作室：画布直接进入工作台壳层，避免跳转旧工作区形成两套界面。 */
+.productionPage.standalone.canvasActive {
+  .studioWorkspace.canvasWorkspace {
+    margin: 12px 14px 14px;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .embeddedCanvasPane {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .embeddedCanvasHeader {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--studio-border);
+    background: var(--studio-surface);
+  }
+
+  .embeddedCanvasTitle {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+
+    strong {
+      color: var(--studio-text);
+      font-size: 13px;
+    }
+
+    span {
+      overflow: hidden;
+      max-width: 44vw;
+      color: var(--studio-text-muted);
+      font-size: 10px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .embeddedCanvasTools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .canvasToolButton {
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border-radius: 8px;
+  }
+
+  .canvasAddButton {
+    color: var(--studio-surface);
+    background: var(--studio-text);
+    border-color: transparent;
+  }
+
+  .embeddedCanvasViewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--el-bg-color-page);
+  }
+}
+
+.productionPage.standalone {
+  .productionHeader {
+    flex-wrap: wrap;
+  }
+
+  .headerActions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .projectTitleRow {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 900px) {
+  .productionPage.standalone.canvasActive {
+    .studioWorkspace.canvasWorkspace {
+      margin: 10px;
+    }
+  }
+}
 </style>

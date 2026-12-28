@@ -127,13 +127,11 @@ import aiAppsEditor from "./aiAppsEditor.vue";
 import type { MediaProviderModel } from "@solodrama/provider-web/types";
 import { invalidateNodeModels } from "@solodrama/nodes-scaffold/nodeAi";
 import chenyuSource from "@solodrama/providers/media/chenyu?raw";
-import compshareSource from "@solodrama/providers/media/compshare?raw";
-import solodramaComfySource from "@solodrama/providers/media/solodramaComfy?raw";
-import solodramaComfyCloudSource from "@solodrama/providers/media/solodramaComfyCloud?raw";
 import solodramaTelaSource from "@solodrama/providers/media/solodramaTela?raw";
 import solodramaRunningHubSource from "@solodrama/providers/media/solodramaRunningHub?raw";
 import solodramaRunningHubClosedSource from "@solodrama/providers/media/solodramaRunningHubClosed?raw";
 import solodramaZhenzhenSource from "@solodrama/providers/media/solodramaZhenzhen?raw";
+import { syncPrimaryProviderApiKey } from "@solodrama/providers/providerKeys";
 import type { MediaProvider } from "@solodrama/provider-web/types";
 import { providerPrompt } from "./providerPrompt";
 import { modelChoices, saveSettings } from "@/stores/settings";
@@ -143,8 +141,11 @@ import { actualPlatform } from "@/lib/platform";
 const { mode = "custom", provider } = defineProps<{ mode?: "builtin" | "custom"; provider?: MediaProvider }>();
 const visible = defineModel<boolean>({ default: false });
 const emit = defineEmits<{ added: [provider: MediaProvider]; saved: [provider: MediaProvider] }>();
-const providerSources: Record<string, string> = { chenyu: chenyuSource, solodramaComfy: solodramaComfySource, solodramaComfyCloud: solodramaComfyCloudSource, solodramaTela: solodramaTelaSource, solodramaRunningHub: solodramaRunningHubSource, solodramaRunningHubClosed: solodramaRunningHubClosedSource, solodramaZhenzhen: solodramaZhenzhenSource, compshare: compshareSource };
-const selectableProviders = mediaProviders.filter(provider => provider.id !== "solodramaComfyHub").map(provider => ({ ...provider, icon: "icon" in provider ? provider.icon : undefined }));
+const providerSources: Record<string, string> = { chenyu: chenyuSource, solodramaTela: solodramaTelaSource, solodramaRunningHub: solodramaRunningHubSource, solodramaRunningHubClosed: solodramaRunningHubClosedSource, solodramaZhenzhen: solodramaZhenzhenSource };
+const comfyProviderIds = new Set(["solodramaComfyHub", "solodramaComfy", "solodramaComfyCloud"]);
+const selectableProviders = mediaProviders
+  .filter(provider => !comfyProviderIds.has(provider.id))
+  .map(provider => ({ ...provider, icon: "icon" in provider ? provider.icon : undefined }));
 const selectedProvider = ref<string>(selectableProviders[0]?.id ?? "");
 const activeProvider = computed(() => selectableProviders.find(provider => provider.id === selectedProvider.value));
 const activeProviderVersion = computed(() => activeProvider.value && "version" in activeProvider.value ? activeProvider.value.version : "");
@@ -355,7 +356,17 @@ async function addProvider() {
         if (configs !== undefined && (!configs || typeof configs !== "object" || Array.isArray(configs))) throw new Error("媒体供应商配置格式无效");
         const current = configs?.[providerId];
         if (current !== undefined && (!current || typeof current !== "object" || Array.isArray(current))) throw new Error("当前供应商配置格式无效");
-        return { mediaProviderConfigs: { ...configs, [providerId]: { ...current, ...values } } };
+        const apiKeys = "apiKey" in values ? syncPrimaryProviderApiKey(current?.apiKeys, values.apiKey, "默认密钥") : undefined;
+        return {
+          mediaProviderConfigs: {
+            ...configs,
+            [providerId]: {
+              ...current,
+              ...values,
+              ...(apiKeys ? { apiKeys, apiKey: apiKeys[0]?.apiKey ?? "" } : {}),
+            },
+          },
+        };
       });
     }
     invalidateNodeModels("media");

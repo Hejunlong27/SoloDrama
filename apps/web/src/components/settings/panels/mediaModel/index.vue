@@ -2,25 +2,11 @@
   <div class="providerList">
     <header class="providerHubHeader">
       <div>
-        <p class="eyebrow">GENERATION SOURCES</p>
-        <h3>媒体模型</h3>
-        <p>管理媒体供应商（Provider）及其图片、视频、音频模型。工作流类接入填写工作流，闭源 API 填写凭据；这里不是模型能力设置，也不是创作技能。</p>
-      </div>
-      <div class="providerFamilyTabs" role="tablist" aria-label="供应商接入方式">
-        <button type="button" :class="{ active: providerFamily === 'all' }" @click="providerFamily = 'all'">全部 <span>{{ providers.length }}</span></button>
-        <button type="button" :class="{ active: providerFamily === 'comfyui' }" @click="providerFamily = 'comfyui'">工作流 <span>{{ comfyProviderCount }}</span></button>
-        <button type="button" :class="{ active: providerFamily === 'closed' }" @click="providerFamily = 'closed'">闭源 API <span>{{ closedProviderCount }}</span></button>
+        <p class="eyebrow">CLOSED MODEL APIS</p>
+        <h3>闭源模型接口</h3>
+        <p>按供应商管理 API Key、模型和连接配置。真真 AI、RunningHub CN / AI 站等接口在这里接入；ComfyUI 实例、工作流与运行统一在“ComfyUI 连接中心”管理。</p>
       </div>
     </header>
-    <div v-if="providerFamily !== 'closed'" class="providerGuide">
-      <div>
-        <strong>{{ providerFamily === 'all' ? '工作流视频优先' : '直接运行工作流' }}</strong>
-        <span>本地 Tela 与云端 ComfyUI 共用工作流入口；旧版直连配置仅在排障或迁移时展开。</span>
-      </div>
-      <el-button v-if="legacyProviderCount" text @click="legacyExpanded = !legacyExpanded">
-        {{ legacyExpanded ? '收起兼容配置' : `展开兼容配置 ${legacyProviderCount}` }}
-      </el-button>
-    </div>
     <div class="itemList">
       <el-card v-for="item in visibleProviders" :key="item.fileName" class="providerItem" shadow="never">
         <div class="providerHeader">
@@ -37,12 +23,13 @@
         <el-alert v-if="item.loadError" :title="item.loadError" type="error" :closable="false" showIcon />
         <div class="providerFooter">
           <div class="providerMeta">
-            <el-tag size="small" :type="providerFamilyOf(item) === 'comfyui' ? 'primary' : 'warning'" effect="plain">{{ providerFamilyLabel(item) }}</el-tag>
+            <el-tag size="small" type="warning" effect="plain">模型接口</el-tag>
             <el-tag v-if="item.version" size="small" type="info" effect="plain">v{{ item.version }}</el-tag>
             <el-text size="small" type="info">{{ item.models.length }} 个模型</el-text>
           </div>
           <el-space class="itemActions" wrap>
             <el-button v-if="item.modelsUrl" text :icon="IconDownload" :loading="fetchingFile === item.fileName" :disabled="!!fetchingFile || !!deletingFile || !!item.loadError || !item.revision" @click="fetchModels(item)">获取模型</el-button>
+            <el-button v-if="supportsApiKey(item)" text :icon="IconKey" :disabled="!!fetchingFile || !!deletingFile || !!item.loadError" @click="openProviderKeys(item)">API Key</el-button>
             <el-button text :icon="IconEdit" :disabled="!!fetchingFile || !!deletingFile || !!item.loadError" @click="editProvider(item)">编辑模型</el-button>
             <el-button text :icon="IconCode" :disabled="!!fetchingFile || !!deletingFile || !item.revision" @click="editProviderCode(item)">编辑代码</el-button>
             <el-popconfirm title="确定删除此供应商及其模型？" confirmButtonText="删除" cancelButtonText="取消" @confirm="deleteProvider(item)">
@@ -58,6 +45,12 @@
     </div>
     <component :is="mediaProviderDialog" v-model="providerDialogVisible" :mode="addMode" :provider="editingSourceProvider" @added="saveProviderItem" @saved="saveProviderItem" />
     <component :is="editProviderDialog" v-model="editorVisible" :provider="editingProvider" @saved="saveProviderItem" />
+    <providerKeyManager
+      v-model="keyManagerVisible"
+      :providerName="keyManagerProvider?.label ?? ''"
+      :models="keyManagerModels"
+      :config="keyManagerConfig"
+      @save="saveProviderKeys" />
   </div>
 </template>
 
@@ -66,45 +59,71 @@ import { translate } from "@solodrama/i18n/vue";
 import axios from "axios";
 import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, ref, shallowRef, type Component } from "vue";
 import { ElMessage } from "element-plus";
-import { IconPlus, IconSettings, IconEdit, IconTrash, IconDownload, IconCode } from "@tabler/icons-vue";
+import { IconPlus, IconSettings, IconEdit, IconTrash, IconDownload, IconCode, IconKey } from "@tabler/icons-vue";
 import type { MediaProvider } from "@solodrama/provider-web/types";
-import { saveSettings } from "@/stores/settings";
+import type { ProviderApiKeyEntry } from "@solodrama/providers/providerKeys";
+import { saveSettings, settings } from "@/stores/settings";
 import { invalidateNodeModels } from "@solodrama/nodes-scaffold/nodeAi";
+import providerKeyManager from "../../providerKeyManager.vue";
 
 defineProps<{ visible?: boolean }>();
 const mediaProviderDialog = shallowRef<Component>();
 const editProviderDialog = shallowRef<Component>();
 const providers = ref<MediaProvider[]>([]);
-type ProviderFamily = "all" | "comfyui" | "closed";
-const providerFamily = ref<ProviderFamily>("comfyui");
-const workflowProviderIds = new Set(["solodramaComfyHub", "solodramaTela", "solodramaRunningHub"]);
-const legacyProviderIds = new Set(["solodramaComfy", "solodramaComfyCloud"]);
-const comfyProviderIds = new Set([...workflowProviderIds, ...legacyProviderIds]);
-const legacyExpanded = ref(false);
-function providerFamilyOf(provider: MediaProvider): Exclude<ProviderFamily, "all"> {
-  return comfyProviderIds.has(provider.id) || provider.label.toLowerCase().includes("comfyui") ? "comfyui" : "closed";
-}
-function providerFamilyLabel(provider: MediaProvider) {
-  if (provider.id === "solodramaTela") return "工作流视频";
-  if (workflowProviderIds.has(provider.id)) return "ComfyUI / 工作流";
-  if (legacyProviderIds.has(provider.id)) return "旧版 ComfyUI 直连";
-  return "闭源模型 API";
-}
-const comfyProviderCount = computed(() => providers.value.filter(provider => providerFamilyOf(provider) === "comfyui").length);
-const closedProviderCount = computed(() => providers.value.filter(provider => providerFamilyOf(provider) === "closed").length);
-const legacyProviderCount = computed(() => providers.value.filter(provider => legacyProviderIds.has(provider.id)).length);
-const visibleProviders = computed(() => {
-  const familyProviders = providerFamily.value === "all" ? providers.value : providers.value.filter(provider => providerFamilyOf(provider) === providerFamily.value);
-  return providerFamily.value === "comfyui" && !legacyExpanded.value ? familyProviders.filter(provider => !legacyProviderIds.has(provider.id)) : familyProviders;
-});
+const comfyProviderIds = new Set(["solodramaComfyHub", "solodramaComfy", "solodramaComfyCloud"]);
+const visibleProviders = computed(() => providers.value.filter(provider => !comfyProviderIds.has(provider.id) && !provider.label.toLowerCase().includes("comfyui")));
 const providerDialogVisible = ref(false);
 const editorVisible = ref(false);
+const keyManagerVisible = ref(false);
+const keyManagerProvider = ref<MediaProvider>();
+const keyManagerConfig = ref<Record<string, unknown>>({});
 const addMode = ref<"builtin" | "custom">("builtin");
 const editingProvider = ref<MediaProvider>();
 const editingSourceProvider = ref<MediaProvider>();
 const deletingFile = ref("");
 const fetchingFile = ref("");
 let loadRequest = 0;
+
+function supportsApiKey(provider: MediaProvider) {
+  return provider.rules?.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "apiKey") === true;
+}
+
+function providerConfig(providerId: string) {
+  const configs = settings.value.mediaProviderConfigs;
+  if (!configs || typeof configs !== "object" || Array.isArray(configs)) return {};
+  const value = (configs as Record<string, unknown>)[providerId];
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+const keyManagerModels = computed(() => (keyManagerProvider.value?.models ?? []).map(model => ({ id: model.id, label: model.label })));
+
+function openProviderKeys(provider: MediaProvider) {
+  keyManagerProvider.value = provider;
+  keyManagerConfig.value = structuredClone(providerConfig(provider.id));
+  keyManagerVisible.value = true;
+}
+
+async function saveProviderKeys(apiKeys: ProviderApiKeyEntry[]) {
+  const provider = keyManagerProvider.value;
+  if (!provider) return;
+  try {
+    await saveSettings(currentSettings => {
+      const configs = currentSettings.mediaProviderConfigs;
+      if (configs !== undefined && (!configs || typeof configs !== "object" || Array.isArray(configs))) throw new Error("媒体供应商配置格式无效");
+      const current = providerConfig(provider.id);
+      return {
+        mediaProviderConfigs: {
+          ...(configs as Record<string, unknown> | undefined),
+          [provider.id]: { ...current, apiKeys, apiKey: apiKeys[0]?.apiKey ?? "" },
+        },
+      };
+    });
+    keyManagerVisible.value = false;
+    ElMessage.success("API Key 已保存");
+  } catch (error) {
+    ElMessage.error(axios.isAxiosError(error) ? error.response?.data?.message || error.message : error instanceof Error ? error.message : "保存 API Key 失败，请重试");
+  }
+}
 
 function refreshInstalled(event: WindowEventMap["solodrama:plugin-installed"]) {
   if (event.detail.type === "provider") void loadProviders();

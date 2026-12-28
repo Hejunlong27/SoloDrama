@@ -20,7 +20,7 @@ export default Router().post("/", validateFields({
     name: z.string().min(1).max(240).optional(),
   })).max(16).optional(),
 }), async (req, res) => {
-  if (!u.workspace.isLocalWorkspaceRequest(req)) return res.status(403).json(error("请在桌面端或服务器本机调试 ComfyUI 工作流", null, 403));
+  if (!u.workspace.isComfyHubManagementRequest(req)) return res.status(403).json(error("请在桌面端或服务器本机调试 ComfyUI 工作流", null, 403));
   const totalBytes = (req.body.images ?? []).reduce((total: number, image: { data: string }) => total + image.data.length, 0);
   if (totalBytes > 40 * 1024 * 1024) return res.status(413).json(error("调试参考图总大小不能超过 40 MB", null, 413));
   res.set("Cache-Control", "no-store").json(success(await u.comfyHub.debugWorkflow(req.body)));

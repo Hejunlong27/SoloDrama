@@ -11,7 +11,7 @@ export default {
   app: {
     name: "SoloDrama",
     identifier: "studio.solodrama.desktop",
-    version: process.env.appVersion ?? "2.3.0",
+    version: process.env.appVersion ?? "2.3.1",
     urlSchemes: ["solodrama"],
   },
   build: {

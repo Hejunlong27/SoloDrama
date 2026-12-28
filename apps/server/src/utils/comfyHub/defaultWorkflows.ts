@@ -5,6 +5,8 @@ import minimaxBalancedSourceWorkflow from "./defaultMiniMaxBalancedWorkflow";
 import rtxVsrSourceWorkflow from "./defaultRtxVsrWorkflow";
 import seedvrSourceWorkflow from "./defaultSeedvrWorkflow";
 import upscaleWorkflows from "./defaultUpscaleWorkflows";
+import mossOptimizedSourceWorkflow from "./defaultMossOptimizedWorkflow";
+import mossMjOptimizedSourceWorkflow from "./defaultMossMjOptimizedWorkflow";
 
 const mossSourceWorkflow: Record<string, unknown> = {
   "id": "87ca06ba-464b-4ce1-9f8b-1c0344ca7cfa",
@@ -1143,6 +1145,8 @@ const minimaxParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSourceWorkf
 const minimaxBalancedParsed = parseComfyJsonWithReport(JSON.stringify(minimaxBalancedSourceWorkflow));
 
 const mossParsed = parseComfyJsonWithReport(JSON.stringify(mossSourceWorkflow));
+const mossOptimizedParsed = parseComfyJsonWithReport(JSON.stringify(mossOptimizedSourceWorkflow));
+const mossMjOptimizedParsed = parseComfyJsonWithReport(JSON.stringify(mossMjOptimizedSourceWorkflow));
 
 function configureMinimaxBalancedReferences(workflow: Record<string, unknown>) {
   const imageIds = ["6", "35", "36", "37", "38", "39", "40", "41", "42"];
@@ -1202,6 +1206,38 @@ const mossMapping = {
   seed: ["16", "seed"],
   steps: ["16", "steps"],
   prefix: ["287", "filename_prefix"],
+  configRules: [
+    { type: "inputNumber", field: "seed", title: "随机种子", value: 42, props: { min: 0, max: 4294967295, step: 1 } },
+  ],
+};
+
+const mossOptimizedMapping = {
+  prompt: ["76", "value"],
+  negativePrompt: ["26", "text"],
+  size: ["19", "megapixels"],
+  ratio: ["19", "aspect_ratio"],
+  sizeOptions: resolutionSizeOptions,
+  ratios: resolutionRatios,
+  ratioValues: resolutionRatioValues,
+  seed: ["16", "seed"],
+  steps: ["16", "steps"],
+  prefix: ["437", "filename_prefix"],
+  configRules: [
+    { type: "inputNumber", field: "seed", title: "随机种子", value: 42, props: { min: 0, max: 4294967295, step: 1 } },
+  ],
+};
+
+const mossMjOptimizedMapping = {
+  prompt: ["76", "value"],
+  negativePrompt: ["26", "text"],
+  size: ["19", "megapixels"],
+  ratio: ["19", "aspect_ratio"],
+  sizeOptions: resolutionSizeOptions,
+  ratios: resolutionRatios,
+  ratioValues: resolutionRatioValues,
+  seed: ["16", "seed"],
+  steps: ["16", "steps"],
+  prefix: ["466", "filename_prefix"],
   configRules: [
     { type: "inputNumber", field: "seed", title: "随机种子", value: 42, props: { min: 0, max: 4294967295, step: 1 } },
   ],
@@ -1297,6 +1333,64 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     sourceType: "local",
     sourceRef: "SoloDrama 默认工作流",
     version: 2,
+    versions: [],
+    createdAt: seededAt,
+    updatedAt: seededAt,
+  },
+  {
+    id: "a2f2cbc6-bd9d-4bfa-a973-c7f1bb62edc8",
+    name: "Moss 优化版文生图",
+    description: "Moss Image 优化版默认文生图工作流。在基础模型与 SFT 模型上叠加 LoRA 与 MOSSMergePreset Balanced 融合预设。支持提示词、负面提示词、分辨率、比例、Seed、步数和输出前缀。",
+    category: "默认工作流",
+    type: "image",
+    format: "ui",
+    apiWorkflow: JSON.stringify(mossOptimizedParsed.workflow, null, 2),
+    sourceWorkflow: JSON.stringify(mossOptimizedSourceWorkflow, null, 2),
+    mapping: JSON.stringify(mossOptimizedMapping, null, 2),
+    requiredNodes: nodeTypes(mossOptimizedParsed.workflow),
+    requiredModels: [
+      "moss_image_sft_int8_convrot.safetensors",
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_w4a8_gptq.safetensors",
+      "flux2-vae.safetensors",
+      "feverdream-epoch-07.safetensors",
+      "TJFilmMossV3.safetensors",
+    ],
+    sourceType: "local",
+    sourceRef: "用户提供：Moss优化版工作流.json",
+    version: 1,
+    versions: [],
+    createdAt: seededAt,
+    updatedAt: seededAt,
+  },
+  {
+    id: "7d014a6f-7489-4474-9f38-4693f56dc0b4",
+    name: "Moss MJ 优化版文生图",
+    description: "Moss Image 与 Krea2 两阶段 MJ 风格优化版文生图工作流。先使用 Moss 生成基础图，再使用 Krea2 与 MJ 风格 LoRA 精修。支持提示词、负面提示词、分辨率、比例、Seed、步数和输出前缀。",
+    category: "默认工作流",
+    type: "image",
+    format: "ui",
+    apiWorkflow: JSON.stringify(mossMjOptimizedParsed.workflow, null, 2),
+    sourceWorkflow: JSON.stringify(mossMjOptimizedSourceWorkflow, null, 2),
+    mapping: JSON.stringify(mossMjOptimizedMapping, null, 2),
+    requiredNodes: nodeTypes(mossMjOptimizedParsed.workflow),
+    requiredModels: [
+      "moss_image_sft_int8_convrot.safetensors",
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_w4a8_gptq.safetensors",
+      "flux2-vae.safetensors",
+      "feverdream-epoch-07.safetensors",
+      "TJFilmMossV3.safetensors",
+      "qwen_image_vae.safetensors",
+      "qwen3vl_4b_fp8_scaled.safetensors",
+      "krea2_turbo_int8_convrot.safetensors",
+      "电影胶片-TJFilmStyleKrea2_V2.safetensors",
+      "krea2-Cc-MJ-影视柔光.safetensors",
+      "krea2-Cc-MJ-风格滤镜.safetensors",
+    ],
+    sourceType: "local",
+    sourceRef: "用户提供：Moss-mj优化版工作流.json",
+    version: 1,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,

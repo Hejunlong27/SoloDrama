@@ -3,11 +3,12 @@ import { mkdir, readFile, realpath, stat, unlink } from "@solodrama/file";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { mediaProviders, type Provider, type ProviderSubmissionState, type ProviderTaskData } from "@solodrama/providers";
+import { normalizeProviderApiKeys } from "@solodrama/providers/providerKeys";
 import { modelRuleDefaults } from "@solodrama/production";
 import { mediaProviderConfig } from "@solodrama/tools-scaffold/mediaCompat";
 import type { GeneratedMedia, MediaGenerationRequest, MediaModel, MediaReference } from "@solodrama/tools-scaffold/runtime";
 import conf from "@/utils/conf";
-import { getMediaProvider, getMediaProviderRuntime, listMediaProviders, loadMediaProviderSource } from "@/utils/media/provider";
+import { getMediaProvider, getMediaProviderRuntime, listMediaProviders, loadMediaProviderSource, providerConfigForModel } from "@/utils/media/provider";
 import { lockWorkspaceFiles, resolveWorkspacePath, writeWorkspaceFile } from "@/utils/workspace/files";
 import { beginGeneration, getProviderPrice } from "@/utils/media/billing";
 import { detectMimeType, readPriceReference } from "@/utils/media/priceReference";
@@ -113,7 +114,7 @@ export async function listMediaModels(): Promise<MediaModel[]> {
     const apiKeyRule = Array.isArray(provider.rules) && provider.rules.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "apiKey");
     if (!apiKeyRule || provider.apiKeyOptional === true) return true;
     const config = mediaProviderConfig(providerConfigs, provider.id);
-    return typeof config.apiKey === "string" && !!config.apiKey.trim();
+    return normalizeProviderApiKeys(config.apiKeys, config.apiKey).length > 0;
   };
   installedProviders.sort((left, right) => Number(right.id === "solodrama") - Number(left.id === "solodrama"));
   const providerModels = installedProviders.filter(provider => provider.id !== "solodrama" && provider.id !== "solodramaComfyHub"
@@ -229,7 +230,7 @@ function resumableAssets(assets: MediaAsset[], mediaType: "image" | "video" | "a
 async function prepareRequest<T>(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest,
   read: (cwd: string, reference: MediaReference, type: string, signal?: AbortSignal) => Promise<T>, signal?: AbortSignal) {
   // ACT: 仅向已适配引用映射的内置供应商传递，其他第三方适配器仍接收原有公共参数。
-  const referenceOrder = mediaType === "video" && ["solodrama", "apiMart", "metaso", "compshare", "chenyu", "solodramaRunningHub", "solodramaRunningHubClosed", "solodramaTela"].includes(request.providerId) ? request.referenceOrder : undefined;
+  const referenceOrder = mediaType === "video" && ["solodrama", "apiMart", "metaso", "chenyu", "solodramaRunningHub", "solodramaRunningHubClosed", "solodramaTela"].includes(request.providerId) ? request.referenceOrder : undefined;
   if (referenceOrder) {
     const media = { image: request.images, video: request.videos, audio: request.audios };
     for (const [index, reference] of referenceOrder.entries()) {
@@ -302,7 +303,7 @@ async function configuredProvider(request: MediaGenerationRequest, mediaType: "i
   }
   if (modelGateway.enabled() || modelRouteCipher) {
     const { upstream } = await modelGateway.resolve(mediaType, request.providerId, request.modelId, modelRouteCipher, request);
-    const provider = await loadMediaProviderSource(upstream.source, upstream.config, signal, undefined, directory, saveTaskData, upstream.cloud);
+    const provider = await loadMediaProviderSource(upstream.source, providerConfigForModel(upstream.config, upstream.upstreamModelId), signal, undefined, directory, saveTaskData, upstream.cloud);
     const resolvedRequest = { ...request, providerId: provider.id, modelId: upstream.upstreamModelId };
     return { provider, request: withResolvedModelDefaults(provider, resolvedRequest, mediaType) };
   }
@@ -316,7 +317,7 @@ async function configuredProvider(request: MediaGenerationRequest, mediaType: "i
   }
   if (!resume && !model) invalid("所选媒体模型不存在或类型不匹配，请重新选择");
   const configurations = record(conf.get("settings", {}).mediaProviderConfigs);
-  const config = mediaProviderConfig(configurations, info.id);
+  const config = providerConfigForModel(mediaProviderConfig(configurations, info.id), model?.id ?? request.modelId);
   const provider = await loadMediaProviderSource(info.source, config, signal, undefined, directory, saveTaskData);
   const resolvedRequest = { ...request, providerId: provider.id };
   return { provider, request: withResolvedModelDefaults(provider, resolvedRequest, mediaType) };
@@ -431,7 +432,7 @@ async function executeMedia(
       if (typeof generate !== "function") invalid(t`此供应商不支持${translateMessage({ image: "图片", video: "视频", audio: "音频" }[mediaType])}生成`);
       const rules = Array.isArray(provider.rules) ? provider.rules : [];
       if (provider.id !== "solodrama" && provider.apiKeyOptional !== true && rules.some(rule => rule.field === "apiKey")
-        && (typeof provider.config.apiKey !== "string" || !provider.config.apiKey.trim())) invalid("请先在媒体模型设置中配置供应商 API Key");
+        && (typeof provider.config.apiKey !== "string" || !provider.config.apiKey.trim())) invalid("请先在闭源模型接口中配置供应商 API Key");
       const { type, ...parameters } = await prepareRequest(directory, mediaType, upstreamRequest, readReference, signal);
       signal?.throwIfAborted();
       requireGenerationMode(task);

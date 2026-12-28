@@ -57,14 +57,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import axios from "axios";
-import type { ProductionCharacter, ProductionDocument, ProductionLocation, ProductionProp, ProductionScene, ProductionShot, ShotTake } from "@solodrama/production";
+import { buildVideoGroupTakeByShot, type ProductionCharacter, type ProductionDocument, type ProductionLocation, type ProductionProp, type ProductionScene, type ProductionShot, type ShotTake } from "@solodrama/production";
 import { IconCopy, IconDownload, IconPhoto, IconVideo } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
 import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
 type AssetItem = (ProductionCharacter | ProductionLocation | ProductionProp) & { kind: "character" | "location" | "prop" };
 const props = defineProps<{ directory: string; document: ProductionDocument; section: "assets" | "storyboard" }>();
-const { assetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets, ["image", "video"]);
+const { assetUrls, resetUrls } = useProductionAssetUrls(() => props.directory, () => props.document.assets, ["image", "video"]);
 const selectedEpisodeId = ref(props.document.episodes[0]?.id ?? "");
 const downloading = ref(false);
 const assetItems = computed<AssetItem[]>(() => [
@@ -75,13 +75,15 @@ const assetItems = computed<AssetItem[]>(() => [
 const shotRows = computed(() => props.document.episodes
   .filter(episode => !selectedEpisodeId.value || episode.id === selectedEpisodeId.value)
   .flatMap(episode => episode.scenes.flatMap(scene => scene.shots.map(shot => ({ episode, scene, shot })))));
+const videoGroupTakeByShot = computed(() => buildVideoGroupTakeByShot(shotRows.value.map(row => row.shot)));
+watch(selectedEpisodeId, () => resetUrls());
 watch(() => props.document.episodes.map(episode => episode.id).join("|"), () => {
   if (!props.document.episodes.some(episode => episode.id === selectedEpisodeId.value)) selectedEpisodeId.value = props.document.episodes[0]?.id ?? "";
 });
 function assetKindLabel(kind: AssetItem["kind"]) { return ({ character: "角色", location: "场景", prop: "道具" })[kind]; }
 function mainReferenceUrl(item: AssetItem) { return assetUrls.value[item.masterImageAssetId ?? item.referenceImages[0]?.assetId ?? ""]; }
 function shotBoardUrl(shot: ProductionShot) { return shot.storyboardAssetId ? assetUrls.value[shot.storyboardAssetId] : undefined; }
-function selectedTake(shot: ProductionShot): ShotTake | undefined { return shot.takes.find(take => take.id === shot.selectedTakeId) ?? shot.takes.find(take => take.outputAssetId); }
+function selectedTake(shot: ProductionShot): ShotTake | undefined { return shot.takes.find(take => take.id === shot.selectedTakeId) ?? shot.takes.find(take => take.outputAssetId) ?? videoGroupTakeByShot.value.get(shot.id); }
 function shotVideoUrl(shot: ProductionShot) { const id = selectedTake(shot)?.outputAssetId; return id ? assetUrls.value[id] : undefined; }
 function shotReferences(row: { scene: ProductionScene; shot: ProductionShot }) {
   const references: Array<{ id: string; name: string; url?: string }> = [];

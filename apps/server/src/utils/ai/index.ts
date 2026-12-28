@@ -13,6 +13,7 @@ import { readDocument } from "@/utils/documents";
 import { getConfiguredProviders, getModelLimits, getModelReasoning, getProviderBaseUrl, providerSchema, withDefaultProviderHeaders } from "@/utils/ai/provider";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { createBillingUsageTracker } from "@/utils/ai/billingUsage";
+import { resolveProviderApiKey } from "@solodrama/providers/providerKeys";
 
 export { fetchProviderModels } from "@/utils/ai/models";
 export { accountProviderSchema, getAccountProvider, getAccountToken, getConfiguredProviders, getModelLimits, getModelReasoning, providerSchema, reasoningEffortsSchema } from "@/utils/ai/provider";
@@ -25,9 +26,13 @@ export async function getConfiguredModel(providerId: string, modelId: string) {
     const official = providerId.toLowerCase() === "solodrama";
     throw Object.assign(new Error(official ? "请先登录 SoloDrama 账号并刷新供应商" : "请先在设置中配置模型供应商"), { status: official ? 401 : 400 });
   }
-  const provider = { ...parsed.data, headers: withDefaultProviderHeaders(providerId, parsed.data.headers) };
-  const model = resolved?.model ?? provider.models.find(item => item.id === modelId);
+  const model = resolved?.model ?? parsed.data.models.find(item => item.id === modelId);
   if (!model) throw Object.assign(new Error("所选模型不存在，请重新选择"), { status: 400 });
+  const selectedKey = resolveProviderApiKey(parsed.data.apiKeys, model.id, parsed.data.apiKey);
+  if (selectedKey.configured && !selectedKey.apiKey) {
+    throw Object.assign(new Error("当前模型未配置可用 API Key，请在文本模型设置中为该模型分配 Key"), { status: 400 });
+  }
+  const provider = { ...parsed.data, apiKey: selectedKey.apiKey, headers: withDefaultProviderHeaders(providerId, parsed.data.headers) };
   const baseUrl = getProviderBaseUrl(provider.apiUrl, provider.protocol);
   const upstreamProviderId = execution?.route.providerId ?? providerId;
   const limits = getModelLimits(upstreamProviderId, model);

@@ -1,5 +1,5 @@
 import { loadSkillsFromDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
-import { lstat, readdir, readFile, realpath, rm } from "@solodrama/file";
+import { lstat, readdir, readFile, readFileSync, realpath, rm } from "@solodrama/file";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import conf from "@/utils/conf";
 import { isWithin, writeWorkspaceFile } from "@/utils/workspace/files";
@@ -9,6 +9,12 @@ export const maxBytes = 20 * 1024 * 1024;
 const orderFileName = ".solodramaOrder.json";
 const renamedSkillAliases = new Map([
   ["v118workflow", "longDramaWorkflow"],
+]);
+const retiredBuiltInSkillNames = new Set([
+  "assetProduction", "director", "ecommerceStudio", "imagePrompt", "localizationStudio", "magicComicGrid",
+  "shortDramaAssets", "shortDramaBreakdown", "shortDramaCore", "shortDramaDevelop", "shortDramaEdit",
+  "shortDramaImagePrompts", "shortDramaNovelAnalyze", "shortDramaProduce", "shortDramaReview",
+  "shortDramaStoryboard", "shortDramaStudio", "shortDramaVideoPrompts", "shortDramaWrite", "v118workflow", "workflow",
 ]);
 
 export function canonicalSkillName(name: string) {
@@ -21,7 +27,19 @@ export function visibleInstalledSkills<T extends { name: string }>(skills: reado
     for (const [legacy, current] of renamedSkillAliases) {
       if (skill.name === legacy && installed.has(current)) return false;
     }
-    return true;
+    if (!retiredBuiltInSkillNames.has(skill.name)) return true;
+    const filePath = (skill as T & { filePath?: unknown }).filePath;
+    if (typeof filePath !== "string" || !filePath) return true;
+    try {
+      const { frontmatter } = parseFrontmatter(readFileSync(filePath, "utf8"));
+      const metadata = frontmatter.metadata && typeof frontmatter.metadata === "object" && !Array.isArray(frontmatter.metadata)
+        ? frontmatter.metadata as Record<string, unknown> : {};
+      const author = typeof metadata.author === "string" ? metadata.author : "";
+      // ACT: 旧内置 Skill 只隐藏不删除；用户改名或改作者的自定义内容继续显示。
+      return !author.includes("SoloDrama");
+    } catch {
+      return true;
+    }
   });
 }
 

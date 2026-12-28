@@ -10,23 +10,19 @@ SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 
 
 你可以从一个创意开始做单集短片，也可以按剧集维护稳定资产和制作记录。项目文件、参考素材、生成结果、模型参数、任务状态和人工确认都会保留下来，不依赖某一次模型调用。当前版本同时提供生产治理、批量执行、项目预算、单用户远程控制和外部 Agent MCP 控制能力。
 
-> 当前版本 2.3.0：完成 Production Control、CanvasBridge、Batch Execution、Project Budget 与正式交付治理，恢复漫画工作室、互动影游、宣发素材和视频配音能力，并统一长篇短剧视频提示词规范。完整更新说明见 [SoloDrama 2.3.0 更新文章](./docs/updates/solodramaV230Update.md)。
+> 当前版本 2.3.1：统一“闭源模型接口”和 ComfyUI 连接中心，新增真真 AI LLM、多 API Key 管理、Seedance 2.6 Flash 特价版与 Moss 优化默认工作流；短剧工作台内嵌画布，并修复分镜成片组预览与标准成片路径。完整更新说明见 [SoloDrama 2.3.1 更新文章](./docs/updates/solodramaV231Update.md)。
 > 持续保留 Tela 工作流视频、长视频接缝、本机单用户创作、设备互联远程控制和 WorkBuddy、Codex 等外部 Agent 的 MCP 控制能力。
 
 ## 这一版重点
 
-- **Tela 工作流视频**：新增 `MiniMax H3 均衡加速（Tela）`，默认 768P，可切换 480P / 768P / 1088P；复用 ONEDRAMA 云端镜像验证过的 8 步加速配置和均衡版 Hybrid INT8 底模，避免镜像重复存放多套 H3 底模。
-- **完整短剧工作台**：按“故事剧本 → 角色 → 道具 → 场景 → 分镜 → 合成视频”组织制作阶段，左下“本集配置”可直接调整画幅、分段时长、分镜数量、生成方式和全局画风。
-- **画布工具恢复**：高清放大同时支持图片和视频，补齐图片裁剪、宫格图分割；节点工具条改为紧凑胶囊，不再出现横贯节点的空白白条。
-- **画风预览统一**：首页、短剧全局画风、漫画风格库与画布画风库共用 12 张预览图和配色。
-- **统一浅色主题**：短剧、漫画、首页、任务中心、技能面板、时间线和资产弹窗统一使用 Studio 浅色 token，保留漫画纸张与视频播放器自身区域。
-- **持续短剧流水线**：插件只负责监督生成与断点恢复，创作由 Agent 调用 `longDramaWorkflow` 完成；审核清单和节奏建议保留为控制提示，不作为阻断生产的门禁。
-- **统一视频提示词结构**：长篇短剧制作技能 `longDramaWorkflow` 以片段为单位输出一份视频提示词，片段内逐镜统一填写时段、景别、焦距、视角、机位、主体锁、运镜、光影、朝向、表演、台词、动作/音效、画外锚点、末帧衔接和场景尾帧状态，不再按视频模型拆分提示词格式。
-- **REST 占位模型默认隐藏**：`solodramaRest` 仅在显式启用并填写服务地址后出现在模型选择器中。
-- **正式生产治理**：ApprovalEvent、结构化 QcRun、Review Package 核验历史和 DeliveryRecord 绑定 Production revision、内容 Hash 与输出 Hash；生成完成不等于正式交付。
-- **批量执行与项目预算**：BatchJob / BatchItem / Attempt 持久化队列支持并发、取消、失败重试和恢复；Project Budget 与 Wallet 分离，提供原子预占、结算、释放和核对。
-- **本地与远程控制**：单用户项目由本机 owner 运行；通过设备互联配对的远程控制请求映射为同一 owner，并记录 `remoteControl` 来源。
-- **外部 Agent 控制 Skill**：设置 → MCP 可复制 HTTP/stdio 配置，并查看、复制或导出供 WorkBuddy、Codex 等 Agent 使用的外部控制 Skill。
+- **闭源模型接口整理**：媒体模型改为“闭源模型接口”，ComfyUI 实例不再混入模型列表，统一在“ComfyUI 连接中心”管理；闭源模型供应商和 ComfyUI 连接分别维护。
+- **多 API Key 管理**：文本和媒体供应商可保存多组 API Key，并为每组 Key 指定适用模型；未指定模型的 Key 作为该供应商其余模型的默认 Key，旧版单个 `apiKey` 继续兼容。
+- **真真 AI 能力扩展**：新增真真 AI LLM 文本供应商；真真 AI 媒体接口新增 `Seedance 2.6 Flash 特价版`，支持 4–30 秒、480p / 720p / 1080p 与多参考素材，并接入按条报价和单任务 CNY 上限校验。
+- **优云智算下线**：移除优云智算内置模型适配、预设入口与注册链接；旧供应商文件继续保留在磁盘但不展示，服务端对旧 ID 返回明确的 410 提示，不自动删除用户内容。
+- **ComfyUI 连接中心与云镜像兼容**：统一实例、工作流与运行管理，修复独立服务器和仙宫云镜像同源页面无法管理 ComfyUI 连接的问题；新增 Moss 优化版与 Moss MJ 优化版默认工作流，并隐藏已下线的内置 Skill 和模型入口。
+- **统一短剧工作台**：短剧项目在主工作台壳层内直接切换画布，不再跳转到旧工作区；补齐画布同步、节点定位、标准成片路径、工作区标准目录排序和窄屏布局修复。
+- **分镜成片组与文戏提示词**：视频 Take 通过 `videoGroupShotIds` 映射到分组内全部镜头，修复非锚点镜头预览；新增独立 `dialogueVideoPrompts` 文戏长剧情技能，与整部短剧制作技能 `longDramaWorkflow` 明确分开。
+- **使用协议与版权说明**：设置 → 关于新增使用协议，明确 AI 创作成果归实际创作者、AI 生成内容边界、第三方素材责任与合规标识义务。
 
 ## 产品入口
 
@@ -220,12 +216,11 @@ Tela 作为可选的“工作流视频”能力接入画布视频节点、短剧
 
 | 类型 | 当前支持 |
 | --- | --- |
-| 文本模型 | OpenCode Go、Command Code、DeepSeek、OpenAI Chat Completions 兼容服务、Ollama 和本地模型 |
+| 文本模型 | OpenCode Go、Command Code、DeepSeek、真真 AI LLM、OpenAI Chat Completions 兼容服务、Ollama 和本地模型 |
 | ComfyUI | 本地、局域网、云端实例；UI/API 工作流；多实例调度；图片、视频和音频任务 |
 | Tela | 本地 MiniMax H3 均衡加速工作流；480P / 768P / 1088P；图片、视频和音色参考 |
 | RunningHub | AI App、闭源模型、国内站、国际站、任务恢复和余额查询 |
 | 真真 AI | 图片、Muse Video、MiniMax H3 ComfyUI Max、费用探测与预算上限 |
-| 优云智算 | 图片、视频、多模态模型和多通道配置 |
 | TTS | OpenAI TTS 兼容接口、本地/自建 IndexTTS、第三方语音 API |
 | 后期 | FFmpeg、NVIDIA RTX VSR、剪映草稿、封面设计和流水线出片 |
 
@@ -234,7 +229,6 @@ Tela 作为可选的“工作流视频”能力接入画布视频节点、短剧
 Provider 注册入口：
 
 - [仙宫云](https://www.xiangongyun.com/register/PNLH4L)
-- [优云智算](https://passport.compshare.cn/register?referral_code=2UZNw7j4pcEExqFlumDrU)
 - [RunningHub 国内站](https://www.runninghub.cn?inviteCode=cn-v1122)
 - [RunningHub 国际站](https://www.runninghub.ai/zh-cn?inviteCode=rh-v1727)
 
@@ -344,6 +338,7 @@ bun run start:server
 
 ## 文档
 
+- [SoloDrama 2.3.1 更新文章](./docs/updates/solodramaV231Update.md)
 - [SoloDrama 2.3.0 更新文章](./docs/updates/solodramaV230Update.md)
 - [SoloDrama 2.2.0 更新文章](./docs/updates/solodramaV220Update.md)
 - [短剧制作指南](./docs/guides/SOLODRAMA-PRODUCTION-GUIDE.md)

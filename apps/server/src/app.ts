@@ -14,7 +14,7 @@ import { languageRequest, setLocaleFallback, translateError, translateMessage } 
 import { detectLocale, normalizeLocale } from "@solodrama/i18n";
 import { canonicalMediaProviderId, legacyMediaProviderAliases } from "@solodrama/tools-scaffold/mediaCompat";
 
-const autoInstallProviders = ["chenyu.ts", "solodramaComfy.ts", "solodramaComfyCloud.ts", "solodramaComfyHub.ts", "solodramaTela.ts", "solodramaRunningHub.ts", "solodramaRunningHubClosed.ts", "compshare.ts", "solodramaTts.ts", "solodramaQwen3Tts.ts", "solodramaZhenzhen.ts", "solodramaRest.ts"];
+const autoInstallProviders = ["chenyu.ts", "solodramaComfy.ts", "solodramaComfyCloud.ts", "solodramaComfyHub.ts", "solodramaTela.ts", "solodramaRunningHub.ts", "solodramaRunningHubClosed.ts", "solodramaTts.ts", "solodramaQwen3Tts.ts", "solodramaZhenzhen.ts", "solodramaRest.ts"];
 const removedDefaultProviders = ["apiMart.ts", "metaso.ts"];
 
 async function removeLegacyBuiltinTools(directory: string) {

@@ -243,6 +243,9 @@ export async function syncDramaToWorkbench(context: ToolContext, job: DramaJob, 
         const shotNumbers = parseGroupKey(groupKey);
         const firstShot = findDocumentShot(latest, episode.number, shotNumbers[0] ?? 0);
         if (!firstShot) continue;
+        const groupShotIds = shotNumbers
+          .map(number => findDocumentShot(latest, episode.number, number)?.id)
+          .filter((id): id is string => Boolean(id));
         const asset = ensureAsset(latest, videoPath, `第 ${episode.number} 集镜头 ${groupKey}`);
         const promptInfo = promptMaps.get(episode.number)?.get(firstShot.number);
         let take = firstShot.takes.find(item => item.outputAssetId === asset.id && item.parameters?.groupKey === groupKey);
@@ -252,10 +255,15 @@ export async function syncDramaToWorkbench(context: ToolContext, job: DramaJob, 
             status: "completed" as const, selected: true,
             providerId: canonicalMediaProviderId(config.videoModel.split("::")[0] || ""), modelId: config.videoModel.split("::")[1] || config.videoModel,
             prompt: promptInfo?.text || firstShot.h3VideoPrompt || firstShot.videoPrompt, negativePrompt: "", referenceAssetIds: [],
+            videoGroupShotIds: groupShotIds,
             parameters: { groupKey, shotNumbers, groupedVideo: true, ...(promptInfo?.group ? { groupPromptFile: promptInfo.group } : {}) },
             outputAssetId: asset.id, createdAt: now, updatedAt: now, completedAt: now,
           };
           firstShot.takes.push(take);
+        }
+        if (groupShotIds.length && take.videoGroupShotIds?.join("|") !== groupShotIds.join("|")) {
+          take.videoGroupShotIds = groupShotIds;
+          take.updatedAt = now;
         }
         for (const item of firstShot.takes) item.selected = item.id === take.id;
         firstShot.selectedTakeId = take.id;

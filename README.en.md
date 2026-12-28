@@ -10,23 +10,19 @@ SoloDrama is a desktop AI production platform for vertical short dramas, comic d
 
 You can create a single short episode or maintain stable assets and production records across a full series. Project files, references, generated outputs, model parameters, task state, and human confirmations all remain in the workspace instead of depending on any single model call. The current branch also adds production governance, batch execution, project budgets, single-user remote control, and external Agent MCP control.
 
-> Current version 2.3.0: completes Production Control, CanvasBridge, Batch Execution, Project Budget, and formal delivery governance; restores comic studio, interactive drama, promotion materials, and video dubbing; and unifies the long-form video prompt specification. Read the [SoloDrama 2.3.0 release article](./docs/updates/solodramaV230Update.md) for the full update notes.
+> Current version 2.3.1: unifies Closed Model APIs and the ComfyUI Connection Center, adds Zhenzhen AI LLM, multi-key API management, Seedance 2.6 Flash Lowprice, and optimized Moss default workflows; embeds the canvas in the short-drama workbench and fixes grouped Take previews and standard deliverable paths. Read the [SoloDrama 2.3.1 release article](./docs/updates/solodramaV231Update.md) for the full update notes.
 > The release also retains Tela workflow video, long-video stitching, single-user local creation, paired-device remote control, and external Agent MCP control for WorkBuddy, Codex, and other clients.
 
 ## Release Focus
 
-- **Tela workflow video**: adds `MiniMax H3 Balanced Accelerated (Tela)` with a default 768P profile and 480P / 768P / 1088P options. It reuses the 8-step configuration validated on ONEDRAMA cloud images and the balanced Hybrid INT8 base model, avoiding a second H3 base model in the image.
-- **Full short-drama workbench**: structures production as Script → Characters → Props → Locations → Storyboard → Compose Video, with an interactive episode settings panel for aspect ratio, segment duration, shot count, generation mode, and global visual style.
-- **Restored canvas tools**: a single upscale node handles both images and videos, plus new image crop and grid-split nodes. Node toolbars now use compact capsules instead of a full-width blank strip.
-- **Shared style previews**: the home page, short-drama global style dialog, comic style library, and canvas style picker share 12 preview images and palettes.
-- **Unified light theme**: short-drama, comic, home, task center, skill panel, timeline, and asset dialogs now share Studio light tokens while keeping the paper surface and video player areas distinct.
-- **Continuous short-drama pipeline**: plugins supervise production and recovery while the Agent performs creation through `longDramaWorkflow`. Review checklists and pacing guidance remain advisory instead of blocking gates.
-- **Unified video prompt structure**: the `longDramaWorkflow` skill writes one prompt per confirmed segment, with every shot using the same fields for timing, shot size, focal length, viewpoint, camera position, subject lock, movement, lighting, orientation, performance, dialogue, action/sound, off-screen anchors, last-frame handoff, and scene end-frame state. Prompt structure no longer branches by video model.
-- **REST placeholder hidden by default**: `solodramaRest` only appears in model selectors after it is explicitly enabled with a service URL.
-- **Production governance**: append-only ApprovalEvent, structured QcRun, review verification history, and DeliveryRecord bound to Production revision, content hash, and output hash. Generation success is not formal delivery.
-- **Batch execution and project budgets**: persistent BatchJob / BatchItem / Attempt queues with concurrency, cancellation, retry, and recovery; Project Budget stays separate from Wallet with atomic reserve, settle, release, and reconciliation.
-- **Local and remote control**: single-user local owner mode; paired device-remote requests map to the same owner and record `remoteControl` as actor source.
-- **External Agent control Skill**: Settings → MCP copies HTTP/stdio configuration and lets users view, copy, or export the Skill for WorkBuddy, Codex, and other Agents.
+- **Closed Model APIs**: media models are reorganized under Closed Model APIs, moving ComfyUI instances out of the model list and into the ComfyUI Connection Center; closed-model providers and ComfyUI connections are managed separately.
+- **Multi-key API management**: text and media providers can store multiple API keys and assign each key to specific models; an unrestricted key serves as the provider's fallback key, while legacy single `apiKey` configuration remains compatible.
+- **Expanded Zhenzhen AI support**: adds Zhenzhen AI LLM as a text provider and `Seedance 2.6 Flash Lowprice` as a video model with 4–30 second duration, 480p / 720p / 1080p output, multiple reference inputs, per-video pricing, and per-task CNY caps.
+- **CompShare retirement**: removes CompShare built-in model adapters, presets, and referral links; existing provider files remain on disk but stay hidden, and legacy IDs return an explicit HTTP 410 response without deleting user content.
+- **ComfyUI Connection Center and cloud-image compatibility**: unifies instances, workflows, and runs, and fixes management from same-origin standalone servers and the Xiangong Cloud image. Adds Moss Optimized and Moss MJ Optimized default workflows and hides retired built-in Skills and model entries.
+- **Unified short-drama workbench**: switches to the canvas inside the main Studio shell instead of navigating to the legacy workspace, with canvas sync, node focus, standard deliverable paths, standard-folder sorting, and narrow-width layout fixes.
+- **Grouped shot Takes and dialogue prompts**: maps a video Take across every shot in its group through `videoGroupShotIds` to fix previews on non-anchor shots. Adds the standalone `dialogueVideoPrompts` skill for 30-second dialogue scenes, separate from full-series `longDramaWorkflow`.
+- **Usage agreement and rights notice**: Settings → About now includes a usage agreement covering creator ownership of AI-assisted work, AI-generated content boundaries, third-party material responsibility, and compliance labeling duties.
 
 ## Workspace Areas
 
@@ -219,12 +215,11 @@ Tela is available as an optional Workflow Video engine in canvas video nodes, st
 
 | Type | Current support |
 | --- | --- |
-| Language models | OpenCode Go, Command Code, DeepSeek, OpenAI Chat Completions-compatible services, Ollama, and local models |
+| Language models | OpenCode Go, Command Code, DeepSeek, Zhenzhen AI LLM, OpenAI Chat Completions-compatible services, Ollama, and local models |
 | ComfyUI | Local, LAN, and cloud instances; UI/API workflows; multi-instance scheduling; image, video, and audio tasks |
 | Tela | Local MiniMax H3 balanced accelerated workflow; 480P / 768P / 1088P; image, video, and voice references |
 | RunningHub | AI Apps, closed-source models, China/international sites, task recovery, and balance queries |
 | Zhenzhen AI | Image, Muse Video, MiniMax H3 ComfyUI Max, capability probing, and cost limits |
-| CompShare | Image, video, multimodal models, and multiple provider channels |
 | TTS | OpenAI TTS-compatible endpoints, local/self-hosted IndexTTS, and third-party speech APIs |
 | Post-production | FFmpeg, NVIDIA RTX VSR, Jianying drafts, cover design, and pipeline rendering |
 
@@ -233,7 +228,6 @@ Tela is available as an optional Workflow Video engine in canvas video nodes, st
 Provider registration links:
 
 - [Xiangong Cloud](https://www.xiangongyun.com/register/PNLH4L)
-- [CompShare](https://passport.compshare.cn/register?referral_code=2UZNw7j4pcEExqFlumDrU)
 - [RunningHub China](https://www.runninghub.cn?inviteCode=cn-v1122)
 - [RunningHub International](https://www.runninghub.ai/zh-cn?inviteCode=rh-v1727)
 
@@ -343,6 +337,7 @@ Upgrades, repairs, and restarts do not remove projects, workflows, provider conf
 
 ## Documentation
 
+- [SoloDrama 2.3.1 Release Article (Chinese)](./docs/updates/solodramaV231Update.md)
 - [SoloDrama 2.3.0 Release Article (Chinese)](./docs/updates/solodramaV230Update.md)
 - [SoloDrama 2.2.0 Release Article (Chinese)](./docs/updates/solodramaV220Update.md)
 - [Short-Drama Production Guide](./docs/guides/SOLODRAMA-PRODUCTION-GUIDE.md)

@@ -40,7 +40,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconPlayerPause, IconPlayerPlay, IconVideo } from "@tabler/icons-vue";
-import { resolveGenerationExecutionStatus, type ProductionDocument, type ProductionTimelineItem, type TimelineRebuildPreview } from "@solodrama/production";
+import { episodeDeliverablePath, resolveGenerationExecutionStatus, type ProductionDocument, type ProductionTimelineItem, type TimelineRebuildPreview } from "@solodrama/production";
 import http from "@/lib/http";
 import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
@@ -49,6 +49,7 @@ type JianyingResult = { draftPath: string };
 const props = defineProps<{
   document: ProductionDocument;
   directory: string;
+  episodeNumber?: number;
   generating: boolean;
   exporting: boolean;
   exportingDraft: boolean;
@@ -70,7 +71,18 @@ const rebuilding = ref(false);
 type TimelineRebuildResponse = TimelineRebuildPreview & { revision: number; planHash: string };
 const soundKind = ref<"music" | "sfx">("music");
 const soundPrompt = ref("");
-const exportPath = ref(`outputs/SoloDrama-${new Date().toISOString().slice(0, 10)}.${props.document.output.format}`);
+function defaultExportPath() {
+  const episode = props.episodeNumber ?? [...props.document.episodes].sort((left, right) => left.number - right.number)[0]?.number ?? 1;
+  const extension = props.document.output.format === "mov" ? "mov" : "mp4";
+  return episodeDeliverablePath(episode, extension);
+}
+const exportPath = ref(defaultExportPath());
+const defaultOutputPath = computed(defaultExportPath);
+const lastDefaultOutputPath = ref("");
+watch(defaultOutputPath, value => {
+  if (!exportPath.value || exportPath.value === lastDefaultOutputPath.value) exportPath.value = value;
+  lastDefaultOutputPath.value = value;
+}, { immediate: true });
 const ticks = Array.from({ length: 11 }, (_, index) => index * 10);
 const sorted = computed(() => [...props.document.timeline].sort((left, right) => left.start - right.start));
 const videoItems = computed(() => sorted.value.filter(item => item.kind === "video" || item.kind === "remotion"));

@@ -1,8 +1,8 @@
 /**
  * SoloDrama 真真 AI Provider
  *
- * 真真 AI 图片、Muse Video、MiniMax H3 ComfyUI Max 与文戏共用异步任务协议。
- * 不依赖 SoloDrama 内部模块，可由「设置 → 媒体模型 → 添加自定义供应商」直接导入。
+ * 真真 AI 图片、Muse Video、Seedance 2.6 Flash 特价版、MiniMax H3 ComfyUI Max 与文戏共用异步任务协议。
+ * 不依赖 SoloDrama 内部模块，可由「设置 → 闭源模型接口 → 添加自定义供应商」直接导入。
  */
 
 type MediaType = "image" | "video" | "audio";
@@ -280,6 +280,7 @@ function inferredModelCapabilities(modelId: string): Record<string, unknown> | u
     if (id === "zhenzhen-image-nb-flash" || id === "zhenzhen-image-nb-2-lite") return { type: "image", mode: ["text", "singleImage", "multiReference"], imageSizes: ["1k"], imageRatios: probeImageRatios };
     return { type: "image", mode: ["text", "singleImage", "multiReference"], imageSizes: ["1k", "2k", "4k"], imageRatios: probeImageRatiosPro };
   }
+  if (id === "seedance-2.6-flash-lowprice") return { type: "video", mode: ["text", ["imageReference:10", "videoReference:5", "audioReference:5"]], audio: "optional", durationResolutionMap: [{ duration: probeVideoDurations(4, 30), resolution: ["480p", "720p", "1080p"] }], imageRatios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"] };
   if (id === "happywan-standard-r2v" || id === "happywan-prime-r2v") return { type: "video", mode: [["imageReference:50", "videoReference:10", "audioReference:10"]], audio: "optional", durationResolutionMap: [{ duration: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45], resolution: ["480p", "720p", "1080p"] }], imageRatios: ["16:9", "9:16"] };
   if (id === "minimax-h3-comfyui-max") return { type: "video", mode: ["text", "singleImage", ["imageReference:9", "audioReference:3"]], audio: true, durationResolutionMap: [{ duration: probeVideoDurations(3, 15), resolution: ["480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"] }], imageRatios: ["16:9", "9:16"] };
   if (id === "minimax-h3-comfyui-wenxi") return { type: "video", mode: ["text", "singleImage", ["imageReference:9", "videoReference:3", "audioReference:3"]], audio: true, durationResolutionMap: [{ duration: probeVideoDurations(5, 15), resolution: ["480P", "704P", "768P", "928P", "1088P", "1440P", "2160P"] }], imageRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"] };
@@ -317,7 +318,39 @@ function videoRatio(value: string | undefined): string | undefined {
   return Number(match[2]) >= Number(match[1]) ? "9:16" : "16:9";
 }
 
+function seedanceLowpricePayload(request: VideoRequest, images: string[], videos: string[], audios: string[]): Record<string, unknown> {
+  if (request.firstFrame || request.lastFrame) throw new Error("Seedance 2.6 Flash 特价版不支持首尾帧，请改用参考图或参考视频");
+  const rawDuration = request.duration ?? 5;
+  const duration = Number.isFinite(rawDuration) ? Math.max(4, Math.min(30, Math.round(rawDuration))) : 5;
+  // 上游按条计费，与视频时长无关；seconds 只决定生成时长。
+  const rawResolution = request.resolution?.trim().toLowerCase();
+  const resolution = rawResolution === "480" || rawResolution === "480p" ? "480p"
+    : rawResolution === "720" || rawResolution === "720p" ? "720p"
+    : rawResolution === "1080" || rawResolution === "1080p" ? "1080p"
+    : undefined;
+  const rawRatio = request.ratio?.trim().toLowerCase();
+  const ratio = rawRatio && ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"].includes(rawRatio) ? rawRatio : undefined;
+  const seed = Number(request.other?.seed);
+  // ACT: 该模型不是 -multi 后缀，真真网关按顶层 images + metadata.video_url/audio_urls 收参考素材。
+  const metadata: Record<string, unknown> = {
+    ...(resolution ? { resolution } : {}),
+    ...(ratio ? { ratio } : {}),
+    ...(Number.isSafeInteger(seed) && seed >= 0 && seed <= 2147483647 ? { seed } : {}),
+    ...(request.generateAudio !== undefined ? { generate_audio: request.generateAudio } : {}),
+    ...(videos.length ? { video_url: videos.length === 1 ? videos[0] : videos } : {}),
+    ...(audios.length ? { audio_urls: audios } : {}),
+  };
+  return {
+    model: request.model,
+    prompt: request.prompt,
+    ...(images.length ? { images } : {}),
+    seconds: String(duration),
+    ...(Object.keys(metadata).length ? { metadata } : {}),
+  };
+}
+
 function videoPayload(request: VideoRequest, images: string[], videos: string[] = [], audios: string[] = []): Record<string, unknown> {
+  if (request.model === "seedance-2.6-flash-lowprice") return seedanceLowpricePayload(request, images, videos, audios);
   const resolution = videoResolution(request.resolution, request.model);
   const ratio = videoRatio(request.ratio);
   const seed = Number(request.other?.seed);
@@ -537,6 +570,9 @@ function confirmedMaxCost(request: ImageRequest | VideoRequest | AudioRequest, m
 async function generate(context: Context, request: ImageRequest | VideoRequest, mediaType: "image" | "video"): Promise<MediaAsset[]> {
   let submissionAttempted = false;
   try {
+    if (mediaType === "video" && request.model === "seedance-2.6-flash-lowprice" && "firstFrame" in request && (request.firstFrame || request.lastFrame)) {
+      throw new Error("Seedance 2.6 Flash 特价版不支持首尾帧，请改用参考图或参考视频");
+    }
     const maxCost = confirmedMaxCost(request, mediaType);
     const images = await imageUrls(context, request);
     const videos = mediaType === "video" && "videos" in request ? await inputUrls(context, request.videos) : [];
@@ -577,9 +613,9 @@ async function generateAudio(context: Context, request: AudioRequest): Promise<M
 export default {
   id: "solodramaZhenzhen",
   label: "真真 AI",
-  version: "1.1.0",
+  version: "1.1.1",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3QgeD0iNCIgeT0iNCIgd2lkdGg9IjU2IiBoZWlnaHQ9IjU2IiByeD0iMTQiIGZpbGw9IiMxMDE3MjgiLz48cGF0aCBkPSJNMTggMjJoMjh2MjBIMTh6IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZjg2NjQiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjMyIiBjeT0iMzIiIHI9IjYiIGZpbGw9IiM1M2RjYzQiLz48L3N2Zz4=",
-  readme: "真真 AI 先调用 estimate，再核对本次请求的单任务 CNY 上限（未指定时按模型规则默认值）；报价缺失或超过上限都不会提交。视频参数会按上游要求归一化；MiniMax H3 ComfyUI Max 与文戏按图片、视频和音频参考顺序传入，文戏支持 5–15 秒、7 档分辨率和 5 种比例；HappyWan Standard / Prime 支持 2–45 秒多镜合生、最多 50 张参考图、10 段参考视频和 10 段参考音频，按 480p / 720p / 1080p 输出。任务接单后保存 taskId，取消只停止本地等待，重新打开节点可通过 taskId 继续查询。新增 qwen/qwen3-tts-1.7b 语音合成：9 个预置音色、10 种语言、只输出 24 kHz WAV，按字符计费，不支持复刻音色与 instructions。",
+  readme: "真真 AI 先调用 estimate，再核对本次请求的单任务 CNY 上限（未指定时按模型规则默认值）；报价缺失或超过上限都不会提交。视频参数会按上游要求归一化；Seedance 2.6 Flash 特价版按条计费且与时长无关（480p 3 元、720p 4.8 元、1080p 8.8 元，带参考视频时翻倍），最多 10 张参考图、5 段视频和 5 段音频，不支持首尾帧；MiniMax H3 ComfyUI Max 与文戏按图片、视频和音频参考顺序传入，文戏支持 5–15 秒、7 档分辨率和 5 种比例；HappyWan Standard / Prime 支持 2–45 秒多镜合生、最多 50 张参考图、10 段参考视频和 10 段参考音频，按 480p / 720p / 1080p 输出。任务接单后保存 taskId，取消只停止本地等待，重新打开节点可通过 taskId 继续查询。新增 qwen/qwen3-tts-1.7b 语音合成：9 个预置音色、10 种语言、只输出 24 kHz WAV，按字符计费，不支持复刻音色与 instructions。",
   rules,
   models: [
     {
@@ -600,6 +636,16 @@ export default {
       imageRatios: ["16:9", "9:16"],
       durationResolutionMap: [{ duration: [2, 3, 4, 5, 6, 7, 8, 9, 10], resolution: ["480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"] }],
       rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单镜头 CNY 上限（必须大于 0）", value: 5, props: { min: 0, max: 10000, step: 0.01 } }],
+    },
+    {
+      id: "seedance-2.6-flash-lowprice",
+      label: "Seedance 2.6 Flash 特价版",
+      type: "video",
+      mode: ["text", ["imageReference:10", "videoReference:5", "audioReference:5"]],
+      audio: "optional",
+      imageRatios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"],
+      durationResolutionMap: [{ duration: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], resolution: ["480p", "720p", "1080p"] }],
+      rules: [{ type: "inputNumber", field: "confirmedMaxCost", title: "本次单任务 CNY 上限（必须大于 0）", value: 20, props: { min: 0, max: 10000, step: 0.01 } }],
     },
     {
       id: "happywan-standard-r2v",
@@ -678,7 +724,16 @@ export default {
   async probeModel(this: Context, modelId: string) {
     return probeModelCapabilities(this, modelId);
   },
-  async getPrice(this: Context, request: { type: "image" | "video" | "audio"; model: string; prompt?: string; text?: string; voice?: string; images?: unknown[]; duration?: number; ratio?: string; resolution?: string; size?: string; quality?: string; n?: number; other?: Record<string, unknown> }) {
+  async getPrice(this: Context, request: { type: "image" | "video" | "audio"; model: string; prompt?: string; text?: string; voice?: string; images?: unknown[]; videos?: unknown[]; duration?: number; ratio?: string; resolution?: string; size?: string; quality?: string; n?: number; other?: Record<string, unknown> }) {
+    if (request.type === "video" && request.model === "seedance-2.6-flash-lowprice") {
+      const rawResolution = request.resolution?.trim().toLowerCase();
+      const resolution = rawResolution === "1080p" || rawResolution === "1080" ? "1080p"
+        : rawResolution === "720p" || rawResolution === "720" ? "720p"
+        : "480p";
+      const multiplier = Array.isArray(request.videos) && request.videos.length ? 2 : 1;
+      const amount = (resolution === "1080p" ? 8.8 : resolution === "720p" ? 4.8 : 3) * multiplier;
+      return { price: "CNY " + amount.toFixed(4), tips: "按条计费，与视频时长无关：480p 3 元、720p 4.8 元、1080p 8.8 元，带参考视频时翻倍；提交前仍会按平台预估价和 CNY 上限复核。" };
+    }
     let payload: Record<string, unknown>;
     try {
       payload = request.type === "audio"

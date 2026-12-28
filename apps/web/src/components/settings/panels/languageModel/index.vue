@@ -20,6 +20,7 @@
           </div>
           <el-space class="itemActions" wrap>
             <template v-if="item.configured">
+              <el-button text :icon="IconKey" :disabled="!!deletingId" @click="openProviderKeys(item)">API Key</el-button>
               <el-button text :icon="IconEdit" :disabled="!!deletingId" @click="openCustomProvider(item.provider!)">编辑</el-button>
               <el-popconfirm title="确定删除此供应商及其模型？" confirmButtonText="删除" cancelButtonText="取消" @confirm="deleteProvider(item.id)">
                 <template #reference><el-button text type="danger" :icon="IconTrash" :loading="deletingId === item.id" :disabled="!!deletingId">删除</el-button></template>
@@ -35,6 +36,12 @@
       <el-button class="addButton" :icon="IconServer" @click="openLocalProvider()">接入本地模型</el-button>
     </div>
     <component :is="addCustomProviderDialog" v-model="customProviderDialogVisible" :provider="editingProvider" :preset="customProviderPreset" />
+    <providerKeyManager
+      v-model="keyManagerVisible"
+      :providerName="keyManagerItem?.label ?? ''"
+      :models="keyManagerModels"
+      :config="keyManagerConfig"
+      @save="saveProviderKeys" />
   </div>
 </template>
 
@@ -42,8 +49,10 @@
 import { computed, defineAsyncComponent, ref, shallowRef, type Component } from "vue";
 import { ElMessage } from "element-plus";
 import { customProviders, saveSettings, type CustomProvider } from "@/stores/settings";
-import { IconPlus, IconEdit, IconTrash, IconServer } from "@tabler/icons-vue";
+import { IconPlus, IconEdit, IconTrash, IconServer, IconKey } from "@tabler/icons-vue";
 import { languageProviders } from "@solodrama/providers";
+import type { ProviderApiKeyEntry } from "@solodrama/providers/providerKeys";
+import providerKeyManager from "../../providerKeyManager.vue";
 
 defineProps<{ visible?: boolean }>();
 type ProviderCard = {
@@ -61,11 +70,23 @@ const customProviderDialogVisible = ref(false);
 const editingProvider = ref<CustomProvider>();
 const customProviderPreset = ref<{ id?: string; label?: string; website?: string; apiUrl?: string; icon?: string; version?: string }>();
 const deletingId = ref("");
+const keyManagerVisible = ref(false);
+const keyManagerItem = ref<ProviderCard>();
 const providerWebsites: Record<string, string> = {
   opencodeGo: "https://opencode.ai/go",
   commandCode: "https://commandcode.ai",
   deepSeek: "https://platform.deepseek.com",
+  zhenzhenLlm: "https://api.seedance.nz",
 };
+const keyManagerModels = computed(() => (keyManagerItem.value?.models ?? []).flatMap(model => {
+  const value = model as { id?: unknown; label?: unknown };
+  return typeof value?.id === "string" && value.id.trim()
+    ? [{ id: value.id, label: typeof value.label === "string" && value.label.trim() ? value.label : value.id }]
+    : [];
+}));
+const keyManagerConfig = computed<Record<string, unknown>>(() => keyManagerItem.value?.provider
+  ? keyManagerItem.value.provider as unknown as Record<string, unknown>
+  : {});
 const providerCards = computed<ProviderCard[]>(() => {
   const configured = customProviders.value;
   const builtins = languageProviders.map(template => {
@@ -108,6 +129,32 @@ function openLocalProvider() {
     apiUrl: "http://127.0.0.1:11434/v1",
   };
   customProviderDialogVisible.value = true;
+}
+
+function openProviderKeys(item: ProviderCard) {
+  if (!item.provider) return;
+  keyManagerItem.value = item;
+  keyManagerVisible.value = true;
+}
+
+async function saveProviderKeys(apiKeys: ProviderApiKeyEntry[]) {
+  const provider = keyManagerItem.value?.provider;
+  if (!provider) return;
+  try {
+    await saveSettings(settings => {
+      const current = settings.customProviders;
+      if (!Array.isArray(current)) throw new Error("配置格式错误");
+      return {
+        customProviders: current.map(item => item?.id === provider.id
+          ? { ...item, apiKeys, apiKey: apiKeys[0]?.apiKey ?? "" }
+          : item),
+      };
+    });
+    keyManagerVisible.value = false;
+    ElMessage.success("API Key 已保存");
+  } catch {
+    ElMessage.error("保存 API Key 失败，请重试");
+  }
 }
 
 async function deleteProvider(id: string) {

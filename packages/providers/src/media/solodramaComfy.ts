@@ -2,7 +2,7 @@
  * SoloDrama ComfyUI Provider
  *
  * 本地 / 局域网 ComfyUI Provider。云端实例请使用 solodramaComfyCloud.ts。
- * 不依赖 SoloDrama 内部模块，可由「设置 → 媒体模型 → 添加自定义供应商」直接导入。
+ * 不依赖 SoloDrama 内部模块，可由「设置 → 闭源模型接口 → 添加自定义供应商」直接导入。
  */
 
 type MediaType = "image" | "video" | "audio";

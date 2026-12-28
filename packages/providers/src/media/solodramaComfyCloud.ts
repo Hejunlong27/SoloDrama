@@ -1,8 +1,8 @@
 /**
  * SoloDrama ComfyUI Provider
  *
- * 云端 ComfyUI Provider：支持仙宫云、优云智算镜像及任意自建云端实例。
- * 不依赖 SoloDrama 内部模块，可由「设置 → 媒体模型 → 添加自定义供应商」直接导入。
+ * 云端 ComfyUI Provider：支持仙宫云镜像及任意自建云端实例。
+ * 不依赖 SoloDrama 内部模块，可由「设置 → 闭源模型接口 → 添加自定义供应商」直接导入。
  */
 
 type MediaType = "image" | "video" | "audio";
@@ -174,9 +174,8 @@ const rules = [
     type: "select",
     field: "deploymentPreset",
     title: "云镜像来源",
-    value: "compshare",
+    value: "xiangongyun",
     options: [
-      { label: "优云智算 ComfyUI 镜像", value: "compshare" },
       { label: "仙宫云 ComfyUI 镜像", value: "xiangongyun" },
       { label: "其他 / 自建实例", value: "custom" },
     ],
@@ -552,7 +551,7 @@ async function prepareImages(workflow: Record<string, unknown>, mapping: Workflo
 
 export default {
   id: "solodramaComfyCloud",
-  label: "云端 ComfyUI（仙宫云 / 优云智算）",
+  label: "云端 ComfyUI（仙宫云）",
   version: "3.0.0",
   icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAACXBIWXMAABYlAAAWJQFJUiTwAAADXElEQVR42u3b20sUYRgGcP+NoiTNdA+6edjVXXXJ3eywq1m7rnvw1F1mICoilSX9AR0USYqM8qZuvMkiMzvRTeGNRZFGEZkVpWFmdMKieiGIoBJnfHdw3nngud5lf8zO+33PzJeQtCwNmScJIAAQgAAEIAABCEAAQgAEIAABCEAAAhCAEAABCEAAAtDfqQjm9J7ZMHxv2+h4UEUePA1evOIPl+cIBMpIs5y75Hv/I7b4zH6P1VQ5RAFZVpuH729l0fmV23fKRAH1nC5m1KFMfYrKAcrNTJ/5GuMFuvsoIAdob1shrw7lWM96OUADV/3sQJVRuxAg0yoz3S94dSY/RuhjhQBVxRzsl8+FIb+cdRDdLNiBdu8pFAKUvDyN1r7sQIV5Nv0BZadbY2FH3Q7n79TXOc/2bWLXYRzwGgH5irMGb5TQ8p/d4p/pPOrRE1Bjo+vtXFQbGgp917p8m26A6D818007HUpHl1c3dUfKClM8bsDzhO5o9KW6AaqudGhG83CivKkpn2aingqzk72KN+gvZysOHilqbS1YeBoaXKW+rHhcOHEHGnum+P9FP9golavXvVZFDUi9h1GA2g+4lQJRD22g0n7oZqlSoMOdHqMAUcH85ktEKVCgLMcoQNtrc5XqvHgXTllpmOdiKhr4vv7NBnpwOKp8AU3LPKMAFRXYVAz4vCU54OMCtL9dzoCPCxBVP2IGPD+QOck89VnOgOcHqqkWNeD5gU6cEjXg+YFUNGTNzflGAaIyWEXXtWunyyhAbfvUvIPw+FWItv4Lb8haWgpCAXtqokl/QAPXSjTrWEfGAm6nTWdANI+0rOiv39qiM6Anr0NaAtEGJdNs0ROQipZ+kbHbrHoCSk+1qCgSVYc6A/2tg+jJlH9jJnUXf86d/kFfPIBoUSrkRXLaSUxMV7AD1dbkCgGiNcvkhwivDnXe5mSTEKBIyM5++VCpIuesRle3lx2Iajk5QLTqZQeiYlcIkDM7g3/AjwflHIeiNoMd6FCHRw4Q/Rhenecz4SyrVQ5Qfb2TUWd6Lsp4EGxJAK1JNHEdBKPmiF56FHgkk/Zo3ce9xKTulCUNwfOX/bRloXcicGYVh3oBBCAAIQACEIAABCAAAQhACIAABCAAAQhAAAIQgJD/Av0EpG2086d7EQoAAAAASUVORK5CYII=",
   readme: `云端 ComfyUI 实例费用未知，不会显示为 0；提交前必须显式开启“云端费用未知时仍允许提交”。
@@ -561,13 +560,9 @@ export default {
 - [仙宫云获取 API Key / 注册](https://www.xiangongyun.com/register/PNLH4L)
 - [仙宫云公网端口官方说明](https://www.xiangongyun.com/a/ymb72dfxtogn)
   暴露 ComfyUI 端口后，地址格式为 \`https://容器ID-端口号.container.x-gpu.com\`；第三方软件连接失败时可尝试去掉 \`https://\`。
-- [优云智算获取 API Key / 注册](https://passport.compshare.cn/register?referral_code=2UZNw7j4pcEExqFlumDrU)
-- [优云智算 ComfyUI 镜像](https://www.compshare.cn/image-community?keyword=ComfyUI)
-- [优云智算软件访问地址 API](https://www.compshare.cn/docs/gpus/instance/getsoftwareurl)
-- [优云智算 SSH 登录说明](https://www.compshare.cn/docs/operation/gpu/logininstance)
 
 **关于 SSH**
-SSH 是登录和管理 GPU 实例的方式，不是 ComfyUI API 的鉴权 Header。可以使用 SSH 本地端口转发：ssh -L 8188:127.0.0.1:8188 <用户>@<实例地址> -p <端口>，然后在 ComfyUI 地址中填写 \`http://127.0.0.1:8188\`。优云智算容器实例通常使用 root 和 23 端口，虚机实例通常使用 ubuntu 和 22 端口，以控制台实际登录指令为准。
+SSH 是登录和管理 GPU 实例的方式，不是 ComfyUI API 的鉴权 Header。可以使用 SSH 本地端口转发：ssh -L 8188:127.0.0.1:8188 <用户>@<实例地址> -p <端口>，然后在 ComfyUI 地址中填写 \`http://127.0.0.1:8188\`。实例登录用户和端口以控制台实际登录指令为准。
 
 一个通道可配置多个命名工作流，每条通道可直接导入 ComfyUI 界面工作流 JSON（自动转换为 API prompt），也兼容 API JSON，并可独立设置输入映射、实例地址和鉴权 Header；支持 Krea2、Moss、Pika 加速 H3、H3 图片及 H3 视频等多套工作流同时接入。`,
   rules,

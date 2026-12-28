@@ -204,6 +204,7 @@ export type ProductionGenerationRequest = {
   prompt?: string;
   negativePrompt?: string;
   referenceAssetIds?: string[];
+  videoGroupShotIds?: string[];
   firstFrameAssetId?: string;
   lastFrameAssetId?: string;
   workflowId?: string;

@@ -9,7 +9,7 @@ export default Router().post("/", validateFields({
   request: z.record(z.string(), z.json()),
   models: u.mediaProvider.mediaModelsSchema.optional(),
 }), async (req, res) => {
-  if (!u.workspace.isLocalWorkspaceRequest(req)) return res.status(403).json(error("请在桌面端或服务器本机调试供应商", null, 403));
+  if (!u.workspace.isModelProviderManagementRequest(req)) return res.status(403).json(error("请在桌面端或服务器本机调试供应商", null, 403));
   u.multiTenant.requireDirectModelAccess();
   res.set({ "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" });
   res.flushHeaders();
@@ -23,7 +23,9 @@ export default Router().post("/", validateFields({
   req.socket.once("close", close);
   const send = (event: Record<string, unknown>) => { if (!res.destroyed) res.write(`${JSON.stringify(event)}\n`); };
   try {
-    await u.providerDebug.runProviderSource(req.body.source, req.body.config ?? {}, req.body.request, AbortSignal.any([controller.signal, AbortSignal.timeout(30 * 60_000)]), send, req.body.models);
+    const modelId = typeof req.body.request.model === "string" ? req.body.request.model : "";
+    const config = modelId ? u.mediaProvider.providerConfigForModel(req.body.config ?? {}, modelId) : req.body.config ?? {};
+    await u.providerDebug.runProviderSource(req.body.source, config, req.body.request, AbortSignal.any([controller.signal, AbortSignal.timeout(30 * 60_000)]), send, req.body.models);
     send({ type: "done" });
   } finally {
     clearInterval(heartbeat);

@@ -16,7 +16,7 @@ const inputSchema = z.strictObject({
 
 export default Router().post("/", validateFields(inputSchema.shape), async (req, res) => {
   const input = inputSchema.parse(req.body);
-  if (!u.workspace.isLocalWorkspaceRequest(req)) return res.status(403).json(error("请在桌面端或服务器本机诊断供应商", null, 403));
+  if (!u.workspace.isModelProviderManagementRequest(req)) return res.status(403).json(error("请在桌面端或服务器本机诊断供应商", null, 403));
   u.multiTenant.requireDirectModelAccess();
   const result = input.kind === "media"
     ? await u.providerDiagnostics.diagnoseMediaProvider({ source: input.source!, config: input.config, providerId: input.providerId!, providerType: input.providerType })
