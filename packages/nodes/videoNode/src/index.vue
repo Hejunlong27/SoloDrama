@@ -137,9 +137,9 @@ nodeTools.register({
 
 nodeTools.register({
   name: "upscaleVideo",
-  description: "创建下游视频放大节点并启动任务；mode 可选 rtx、seedvr、topaz，resolution 填写 1080/1440/2160 目标短边；Topaz 可设置 interpolation 和 interpolationFps（30/45）；原视频节点保持不变",
+  description: "创建下游视频放大节点并启动任务；mode 可选 rtx、seedvr、relay（兼容值 topaz），RTX/SeedVR 的 resolution 填 1080/1440/2160 目标短边，RelayVSR 固定输出 2x 源分辨率并可用 interpolation 开关 RIFE 补帧；原视频节点保持不变",
   parameters: z.strictObject({
-    mode: z.enum(["rtx", "seedvr", "topaz"]),
+    mode: z.enum(["rtx", "seedvr", "topaz", "relay"]),
     resolution: z.union([z.string().min(1), z.number().finite().positive()]),
     label: z.string().trim().min(1).max(120).optional(),
     aspectRatio: z.number().finite().positive().max(16).optional(),
@@ -151,6 +151,7 @@ nodeTools.register({
   execute(args, { signal }) {
     return upscale.create({
       ...args,
+      mode: args.mode === "relay" ? "topaz" : args.mode,
       aspectRatio: args.aspectRatio ?? videoAspectRatio.value,
       sourceWidth: args.sourceWidth ?? (videoPixelWidth.value || undefined),
       sourceHeight: args.sourceHeight ?? (videoPixelHeight.value || undefined),

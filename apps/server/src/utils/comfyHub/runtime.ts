@@ -112,18 +112,67 @@ function nodeIsReferenced(workflow: Record<string, unknown>, nodeId: string) {
       && Object.values(inputs).some(value => Array.isArray(value) && value[0] === nodeId);
   });
 }
-function closeUnusedImageSlots(workflow: Record<string, unknown>, slots: Target[], usedCount: number) {
-  const unused = slots.slice(usedCount);
-  for (const target of unused) detachNodeReferences(workflow, targetNodeId(target));
-  const closed: string[] = [];
-  for (const target of unused) {
-    const nodeId = targetNodeId(target);
+function slotChainConsumers(workflow: Record<string, unknown>, chain: Set<string>) {
+  const consumers: { nodeId: string; fields: string[] }[] = [];
+  for (const [nodeId, rawNode] of Object.entries(workflow)) {
+    if (chain.has(nodeId) || !rawNode || typeof rawNode !== "object" || Array.isArray(rawNode)) continue;
+    const inputs = (rawNode as Record<string, unknown>).inputs;
+    if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) continue;
+    const fields = Object.entries(inputs as Record<string, unknown>)
+      .filter(([, value]) => Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && chain.has(value[0]))
+      .map(([field]) => field);
+    if (fields.length) consumers.push({ nodeId, fields });
+  }
+  return consumers;
+}
+function linkedInputs(workflow: Record<string, unknown>, nodeId: string) {
+  const node = workflow[nodeId];
+  if (!node || typeof node !== "object" || Array.isArray(node)) return [];
+  const inputs = (node as Record<string, unknown>).inputs;
+  if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) return [];
+  return Object.entries(inputs as Record<string, unknown>)
+    .filter(([, value]) => Array.isArray(value) && value.length === 2 && typeof value[0] === "string") as [string, [string, unknown]][];
+}
+function closeImageSlotChain(workflow: Record<string, unknown>, startNodeId: string) {
+  const chain = new Set<string>([startNodeId]);
+  let frontier = new Set<string>([startNodeId]);
+  const terminalFields = new Map<string, string[]>();
+  while (frontier.size) {
+    const next = new Set<string>();
+    for (const consumer of slotChainConsumers(workflow, frontier)) {
+      const linked = linkedInputs(workflow, consumer.nodeId);
+      const chainLinked = linked.filter(([, value]) => chain.has(value[0]));
+      // ACT: 仅合并“只有一个链路输入且仍被下游引用”的预处理节点（如 ImageScale）；遇到主节点或多输入节点即停止，避免误删分支。
+      if (linked.length > 0 && chainLinked.length === linked.length && nodeIsReferenced(workflow, consumer.nodeId)) {
+        chain.add(consumer.nodeId);
+        next.add(consumer.nodeId);
+        continue;
+      }
+      terminalFields.set(consumer.nodeId, [...new Set([...(terminalFields.get(consumer.nodeId) ?? []), ...consumer.fields])]);
+    }
+    frontier = next;
+  }
+  for (const [nodeId, fields] of terminalFields) {
     const node = workflow[nodeId];
-    if (!node || typeof node !== "object" || Array.isArray(node) || nodeIsReferenced(workflow, nodeId)) continue;
-    const classType = (node as Record<string, unknown>).class_type;
-    if (typeof classType !== "string" || !/(?:LoadImage|ImageLoader|Load.*Image)/i.test(classType)) continue;
+    if (!node || typeof node !== "object" || Array.isArray(node)) continue;
+    const inputs = (node as Record<string, unknown>).inputs;
+    if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) continue;
+    for (const field of fields) delete (inputs as Record<string, unknown>)[field];
+  }
+  const closed: string[] = [];
+  for (const nodeId of [...chain].reverse()) {
+    if (nodeIsReferenced(workflow, nodeId)) continue;
     delete workflow[nodeId];
-    if (!closed.includes(nodeId)) closed.push(nodeId);
+    closed.push(nodeId);
+  }
+  return closed;
+}
+function closeUnusedImageSlots(workflow: Record<string, unknown>, slots: Target[], usedCount: number) {
+  const closed: string[] = [];
+  for (const target of slots.slice(usedCount)) {
+    const nodeId = targetNodeId(target);
+    if (!workflow[nodeId]) continue;
+    for (const closedNodeId of closeImageSlotChain(workflow, nodeId)) if (!closed.includes(closedNodeId)) closed.push(closedNodeId);
   }
   // ACT: 用户工作流可能保留未映射的旧图片节点；删除所有已经没有任何下游引用的 LoadImage。
   for (const [nodeId, node] of Object.entries(workflow)) {
@@ -135,8 +184,7 @@ function closeUnusedImageSlots(workflow: Record<string, unknown>, slots: Target[
     closed.push(nodeId);
   }
   return closed;
-}
-function closeUnusedAudioSlots(workflow: Record<string, unknown>, slots: Target[], usedCount: number) {
+}function closeUnusedAudioSlots(workflow: Record<string, unknown>, slots: Target[], usedCount: number) {
   const closed: string[] = [];
   for (const target of slots.slice(usedCount)) {
     const nodeId = targetNodeId(target);

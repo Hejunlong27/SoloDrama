@@ -69,7 +69,6 @@
 | --- | --- | --- |
 | Production 图片/视频/音频 | `routes/production/generation/start.ts` -> `pipeline.ts::startProductionGeneration()` -> `mediaTasks.start()` | revision 检查、模型能力校验；钱包扣费由 `modelGateway` 在启用时处理；无项目预算门禁 |
 | 整集逐镜生成 | `routes/production/episode/start.ts` -> `episode.ts::startEpisodeVideoGeneration()` -> `startProductionGeneration()` | 复用媒体任务；每个镜头完成后自动 `selectProductionTake()` |
-| 整集长视频（Tela） | `episode.ts` -> `longVideo/executor.ts::startLongVideoEpisode()` -> `runLongVideoJob()` -> Tela Serve Session | 有 revision、计划、分段和取消；未接入 `mediaTasks`、钱包扣费或项目预算 |
 | AI 媒体路由 / Canvas 节点 | `routes/ai/media/generate.ts` -> `mediaTasks.start()` 或 `mediaGeneration.generateMedia()` | 多租户开启时可走钱包/Gateway；无项目预算 |
 | Agent 媒体工具 | `agent/tools/index.ts` -> `mediaTasks.start()` / `generateMedia()` | 与 Canvas 路径相同，无项目预算 |
 | 文本模型通用路由 | `routes/ai/generate.ts` -> `modelGateway.run()` 或 `streamAi()` | 启用 Gateway 时有钱包预留/结算；无项目预算 |
@@ -157,7 +156,6 @@
 | 风险 | 当前证据 |
 | --- | --- |
 | 项目预算不是后端门禁 | 预算逻辑仅在 Agent 工具和成本页；`mediaTasks.start()` 不读取 `.solodrama/budget.json` |
-| 长视频完全绕过媒体任务账务 | `runLongVideoJob()` 直接调用 Tela，无 `mediaTasks` / `modelGateway` / 项目预算记录 |
 | 预算写入无并发控制 | UI 和 Agent 工具直接覆盖 JSON；无 revision/CAS/锁队列 |
 | 无幂等预占/结算/释放模型 | 只有普通 `entries`，无法区分 reserved/settled/released/unknown/adjustment |
 | 货币与未知金额不完整 | 台账 UI 对多币种直接聚合，`amount === null` 未参与剩余额/风险计算，缺少按币种隔离 |
@@ -211,7 +209,7 @@
 
 - 新增服务端 Project Budget Guard 与账本服务，统一读取/写入/并发控制。
 - 账本按币种区分 `reserved/settled/released/unknown/adjustment`，用 taskId/requestId 幂等，实际成本与报价不重复计入。
-- 所有可收费入口接入：Production 生成、Episode（含 Tela 长视频）、Canvas 媒体、Agent 媒体/文本、通用模型路由与 Production AI route。
+- 所有可收费入口接入：Production 生成、Episode、Canvas 媒体、Agent 媒体/文本、通用模型路由与 Production AI route。
 - 与多租户 Wallet 保持独立：钱包管账户余额，项目预算管项目上限。
 - 旧 `budget.json` 先兼容读取，再根据确认结果设计显式迁移；禁止自动按 0 清零未知金额。
 - 成本页只展示服务端账本结果，Agent `projectBudget` 改为调用服务端语义，不再旁路覆盖文件。

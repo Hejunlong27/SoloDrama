@@ -11,7 +11,7 @@ SoloDrama AI 短剧生产镜像是面向短剧团队、内容工作室和 AI 创
 
 - NVIDIA RTX 4090 D 优化环境
 - ComfyUI 0.45.3
-- MiniMax H3 Image、H3 多参考图视频、Moss、Qwen Image 2.1 等生成能力
+- Moss 文生图、Qwen Image 2.1、MiniMax H3 Pika 加速稳定版视频等生成能力
 - SoloDrama AI 短剧工作台
 - TikTok Drama Center 持续生产插件
 - NVIDIA RTX Video Super Resolution 视频放大节点
@@ -25,7 +25,7 @@ SoloDrama AI 短剧生产镜像是面向短剧团队、内容工作室和 AI 创
 ### 镜像亮点速览
 
 - 一个镜像同时包含 ComfyUI、短剧工作台、生成工作流和后期流程
-- 默认使用 MiniMax H3 Image 与 H3 多参考图视频
+- 默认使用 Moss 文生图、Qwen 图生图与 MiniMax H3 Pika 加速稳定版视频工作流
 - 支持英语、拉美西语、中文单语言生产
 - 按部连续生产，不要求逐部人工验收
 - 每集自动执行拼接、RTX VSR 放大和字幕烧录
@@ -106,19 +106,23 @@ SoloDrama 以浏览器工作台的形式运行，可以作为镜像自定义服�
 - 多参考图视频提示词
 - 封面、文案和发行资料
 
-### 3. 六套默认 ComfyUI 工作流
+### 3. 默认 ComfyUI 工作流
 
 镜像内置以下默认工作流：
 
-1. MiniMax H3 Image 文生图（高质量 16MP）
-2. Moss 文生图
-3. Qwen Image 2.1 Turbo 图生图（4 图）
-4. MiniMax H3 短剧视频（稳定版）
-5. MiniMax H3 短剧视频 Pika 2 采（种子锁定版）
+1. Moss 文生图
+2. Moss 优化版文生图
+3. Moss MJ 优化版文生图
+4. Qwen Image 2.1 Turbo 图生图（4 图）
+5. MiniMax H3 短剧视频（Pika 加速稳定版）
 6. SoloDrama RTX VSR 视频放大 1080p
+7. SeedVR2 参考图 2K 前置放大
+8. SoloDrama RTX 图像高清放大
+9. SoloDrama RTX VSR 视频高清放大
+10. SoloDrama SeedVR2 视频高清放大
+11. SoloDrama RelayVSR 视频高清放大
 
-默认文生图使用 MiniMax H3 Image，默认视频使用 MiniMax H3 多参考图工作流。RTX VSR 工作流由流水线内部调用，不作为普通视频生成模型选择。
-
+默认文生图使用 Moss 文生图，图像编辑使用 Qwen Image 2.1 Turbo，视频使用 MiniMax H3 短剧视频（Pika 加速稳定版）。RTX VSR 工作流由流水线内部调用，不作为普通视频生成模型选择。
 ![闭源模型接口与 ComfyUI 连接中心配置入口](./xiangongYunImageAssets/03-workflowCenter.png)
 
 ### 4. 多参考图视频生成
@@ -503,7 +507,7 @@ pending
 - [ ] SoloDrama 8788 端口正常
 - [ ] ComfyUI 版本为 0.45.3
 - [ ] 云端算力实例状态为在线
-- [ ] 六套默认工作流均已加载
+- [ ] 默认工作流均已加载
 - [ ] RTX VSR 工作流无缺失节点或模型
 - [ ] 当前批次语言、题材和画风正确
 - [ ] 文生图、图像编辑、视频三条工作流已确认
@@ -589,7 +593,7 @@ RTX VSR 工作流需要：
 - 安装相同自定义节点
 - 安装 H3 相关模型
 - 安装 `nvidia-vfx`
-- 能加载六套默认工作流
+- 能加载默认工作流
 
 新增完成后，在流水线配置中设置实例列表即可轮转调度。
 

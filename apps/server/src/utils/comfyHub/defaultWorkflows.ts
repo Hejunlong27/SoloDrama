@@ -1,7 +1,6 @@
 import { parseComfyJsonWithReport } from "@solodrama/providers/comfyWorkflow";
 import type { RuntimeComfyWorkflow } from "./store";
-import minimaxSourceWorkflow from "./defaultMiniMaxVideoWorkflow";
-import minimaxBalancedSourceWorkflow from "./defaultMiniMaxBalancedWorkflow";
+import pikaSourceWorkflow from "./defaultPikaWorkflow";
 import rtxVsrSourceWorkflow from "./defaultRtxVsrWorkflow";
 import seedvrSourceWorkflow from "./defaultSeedvrWorkflow";
 import upscaleWorkflows from "./defaultUpscaleWorkflows";
@@ -484,11 +483,11 @@ const mossSourceWorkflow: Record<string, unknown> = {
         "ver": "0.41.0"
       },
       "widgets_values": [
-        "Moss-dirtyMoss_int8_convrot.safetensors",
+        "moss_image_base_int8_convrot.safetensors",
         "default"
       ],
       "widgets_values_named": {
-        "unet_name": "Moss-dirtyMoss_int8_convrot.safetensors",
+        "unet_name": "moss_image_base_int8_convrot.safetensors",
         "weight_dtype": "default"
       },
       "color": "#323",
@@ -1141,36 +1140,27 @@ const qwenApiWorkflow: Record<string, unknown> = {
     }
   }
 };
-const minimaxParsed = parseComfyJsonWithReport(JSON.stringify(minimaxSourceWorkflow));
-const minimaxBalancedParsed = parseComfyJsonWithReport(JSON.stringify(minimaxBalancedSourceWorkflow));
+const pikaParsed = parseComfyJsonWithReport(JSON.stringify(pikaSourceWorkflow));
 
+function bypassMossSpeedNode(source: Record<string, unknown>) {
+  const nodes = Array.isArray(source.nodes) ? source.nodes as Record<string, unknown>[] : [];
+  const links = Array.isArray(source.links) ? source.links as unknown[][] : [];
+  const node = nodes.find(item => item.type === "TESpeedMoss");
+  if (!node || typeof node.id !== "number") return;
+  const inputs = Array.isArray(node.inputs) ? node.inputs as Record<string, unknown>[] : [];
+  const modelInput = inputs.find(item => item.name === "model");
+  const sourceLink = typeof modelInput?.link === "number" ? links.find(link => link[0] === modelInput.link) : undefined;
+  if (!sourceLink) return;
+  for (const link of links) {
+    if (link[1] === node.id && link[2] === 0) { link[1] = sourceLink[1]; link[2] = sourceLink[2]; }
+  }
+  source.nodes = nodes.filter(item => item !== node);
+  source.links = links.filter(link => link[0] !== sourceLink[0]);
+}
+bypassMossSpeedNode(mossSourceWorkflow);
 const mossParsed = parseComfyJsonWithReport(JSON.stringify(mossSourceWorkflow));
 const mossOptimizedParsed = parseComfyJsonWithReport(JSON.stringify(mossOptimizedSourceWorkflow));
 const mossMjOptimizedParsed = parseComfyJsonWithReport(JSON.stringify(mossMjOptimizedSourceWorkflow));
-
-function configureMinimaxBalancedReferences(workflow: Record<string, unknown>) {
-  const imageIds = ["6", "35", "36", "37", "38", "39", "40", "41", "42"];
-  for (const [index, imageId] of imageIds.entries()) {
-    if (!workflow[imageId]) {
-      workflow[imageId] = {
-        class_type: "LoadImage",
-        inputs: { image: "" },
-        _meta: { title: `参考图 ${index + 1}` },
-      };
-    }
-  }
-  for (const conditioningId of ["7", "14"]) {
-    const node = workflow[conditioningId];
-    if (!node || typeof node !== "object" || Array.isArray(node)) continue;
-    const inputs = (node as Record<string, unknown>).inputs;
-    if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) continue;
-    for (const [index, imageId] of imageIds.entries()) {
-      (inputs as Record<string, unknown>)[`ref_images.ref_image_${index}`] = [imageId, 0];
-    }
-  }
-}
-
-configureMinimaxBalancedReferences(minimaxBalancedParsed.workflow);
 
 function nodeTypes(workflow: Record<string, unknown>) {
   const types = new Set<string>();
@@ -1258,47 +1248,27 @@ const qwenMapping = {
   ],
 };
 
-const minimaxMapping = {
-  prompt: ["138", "value"],
-  images: [["282", "image"], ["285", "image"], ["284", "image"], ["287", "image"], ["283", "image"], ["286", "image"]],
-  audios: [["293", "audio"], ["294", "audio"], ["295", "audio"]],
-  width: ["136", "width"],
-  height: ["136", "height"],
+const pikaMapping = {
+  prompt: ["216", "value"],
+  images: [["227", "image"], ["228", "image"], ["231", "image"], ["232", "image"], ["229", "image"], ["230", "image"]],
+  audios: [["271", "audio"], ["272", "audio"], ["273", "audio"]],
+  size: ["115", "megapixels"],
+  ratio: ["115", "aspect_ratio"],
   duration: ["132", "value"],
-  seed: ["129", "noise_seed"],
-  prefix: ["156", "filename_prefix"],
-  durationOptions: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-  resolutionOptions: ["0.8MP", "480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"],
-  ratios: ["16:9", "9:16"],
-  configRules: [
-    { type: "inputNumber", field: "seed", title: "固定 Seed", value: 430302128465101, props: { min: 0, max: 1125899906842624, step: 1 } },
-    { type: "inputNumber", field: "steps", title: "采样步数", value: 15, props: { min: 1, max: 100, step: 1 } },
-    { type: "select", field: "resolution", title: "默认分辨率", value: "0.8MP", options: ["0.8MP", "480P", "608P", "768P", "896P", "1088P", "1280P", "1440P"].map(value => ({ label: value, value })) },
-  ],
-};
-
-const minimaxBalancedMapping = {
-  prompt: ["28", "prompt"],
-  images: [["6", "image"], ["35", "image"], ["36", "image"], ["37", "image"], ["38", "image"], ["39", "image"], ["40", "image"], ["41", "image"], ["42", "image"]],
-  audios: [["79", "audio"], ["78", "audio"], ["77", "audio"]],
-  // ACT: 一采固定 0.5MP；不暴露 size/resolutionOptions，避免外部请求覆盖工作流内固定值。
-  ratio: ["29", "aspect_ratio"],
-  duration: ["27", "value"],
-
-  seed: ["11", "noise_seed"],
-  prefix: ["74", "filename_prefix"],
-  durationOptions: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-  ratios: ["16:9", "9:16"],
+  steps: ["223", "steps"],
+  seed: ["171", "seed"],
+  prefix: ["248", "filename_prefix"],
+  durationOptions: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  resolutionOptions: ["1MP", "0.8MP", "0.5MP"],
+  ratios: ["9:16", "16:9"],
   ratioValues: {
-    "16:9": "16:9 (Widescreen)",
     "9:16": "9:16 (Portrait Widescreen)",
+    "16:9": "16:9 (Widescreen)",
   },
   configRules: [
-    { type: "inputNumber", field: "seed", title: "固定 Seed", value: 19960422, props: { min: 0, max: 1125899906842624, step: 1 } },
-
+    { type: "inputNumber", field: "seed", title: "固定 Seed", value: 416796761428559, props: { min: 0, max: 1125899906842624, step: 1 } },
   ],
 };
-
 const { rtxVsrApiWorkflow, rtxVsrMapping } = rtxVsrSourceWorkflow;
 const { seedvrApiWorkflow, seedvrMapping: seedvrSourceMapping } = seedvrSourceWorkflow;
 const seedvrMapping = {
@@ -1329,10 +1299,10 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     sourceWorkflow: JSON.stringify(mossSourceWorkflow, null, 2),
     mapping: JSON.stringify(mossMapping, null, 2),
     requiredNodes: nodeTypes(mossParsed.workflow),
-    requiredModels: [],
+    requiredModels: ["moss_image_base_int8_convrot.safetensors", "qwen3.5_9b_w4a8_gptq.safetensors", "flux2-vae.safetensors"],
     sourceType: "local",
     sourceRef: "SoloDrama 默认工作流",
-    version: 2,
+    version: 5,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
@@ -1415,59 +1385,33 @@ const defaultComfyWorkflows: RuntimeComfyWorkflow[] = [
     updatedAt: seededAt,
   },
   {
-    id: "48a45365-af1d-46d8-b0fd-98d35fdc3de0",
-    name: "MiniMax H3 短剧视频（均衡版）",
-    description: "MiniMax H3 双采均衡版视频工作流，使用 Int8 视频 VAE 加速；一采固定 0.5MP，二采自动继承尺寸并经 H3 Learned Latent Upscale 与 Astra 放大至 1080p，横屏输出 1920×1080、竖屏输出 1080×1920，仅保留最终视频。支持提示词、最多 9 张参考图、最多 3 路参考音频、16:9/9:16、3–15 秒和 Seed。",
+    id: "e09f2611-0dcc-4633-a3e1-1392a9e9df59",
+    name: "MiniMax H3 短剧视频（Pika 加速稳定版）",
+    description: "MiniMax H3 短剧视频 Pika 加速稳定版工作流。使用 Pika H3 flex ref2va、SelfLift H3 采样与 VBVR attention LoRA；支持提示词、最多 6 张参考图、最多 3 路参考音频、9:16/16:9、1MP/0.8MP/0.5MP、5–15 秒时长、Seed、采样步数和输出前缀。",
     category: "默认工作流",
     type: "video",
     format: "ui",
-    apiWorkflow: JSON.stringify(minimaxBalancedParsed.workflow, null, 2),
-    sourceWorkflow: JSON.stringify(minimaxBalancedSourceWorkflow, null, 2),
-    mapping: JSON.stringify(minimaxBalancedMapping, null, 2),
-    requiredNodes: nodeTypes(minimaxBalancedParsed.workflow),
+    apiWorkflow: JSON.stringify(pikaParsed.workflow, null, 2),
+    sourceWorkflow: JSON.stringify(pikaSourceWorkflow, null, 2),
+    mapping: JSON.stringify(pikaMapping, null, 2),
+    requiredNodes: nodeTypes(pikaParsed.workflow),
     requiredModels: [
-      "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+      "minimax_h3_fl2va_int8_convrot.safetensors",
       "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "minimax_h3_sol_vae_int8_convrot.safetensors",
+      "minimax_h3_video_vae_int8_convrot.safetensors",
       "minimax_h3_audio_vae_fp32.safetensors",
-      "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
-      "minimax_h3_turbo_4step_10ErosMax_test4_pruned_curveproj1025_exp_v001-T8.safetensors",
-      "minimax_h3_turbo_v4_step600_ema_DasiwaREF2VAHybridV1_0_curveproj1025_compat_v001.safetensors",
-      "H3_Combat_V2.safetensors",
-      "Motion_Repair_V2.safetensors",
-      "motion_speed_slider_mmh3_v1.1.safetensors",
-      "h3_upscaler_lms_v0.1.safetensors",
-      "minimax_h3_lms_v1.0_r64_r.safetensors",
-      "t8_compat/MiniMaxH3_SemanticBridge_v1_T8_Compat.safetensors",
+      "pika_h3_flex_ref2va_comfy_bf16.safetensors",
       "VBVR_H3_attn_only.safetensors",
+      "h3_upscaler_lms_v0.1.safetensors",
+      "taeh3.safetensors",
     ],
     sourceType: "local",
-    sourceRef: "用户提供：MiniMax H3双采生视频(均衡版) (2)",
-    version: 9,
+    sourceRef: "用户提供：【MiniMax H3】Pika加速稳定版.json",
+    version: 1,
     versions: [],
     createdAt: seededAt,
     updatedAt: seededAt,
-  },
-  {
-    id: "f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081",
-    name: "MiniMax H3 短剧视频（稳定版）",
-    description: "MiniMax H3 参考图生视频稳定版，使用 Hybrid FL2VA/REF2VA 底模与 H3 FL2V Turbo 4-step v1.2 LoRA，包含 Qwen3VL CLIP、视频 VAE 和音频 VAE。支持提示词、最多 6 张参考图、最多 3 路音频参考、比例、分辨率、3–15 秒时长、Seed、采样步数和输出前缀。",
-    category: "默认工作流",
-    type: "video",
-    format: "ui",
-    apiWorkflow: JSON.stringify(minimaxParsed.workflow, null, 2),
-    sourceWorkflow: JSON.stringify(minimaxSourceWorkflow, null, 2),
-    mapping: JSON.stringify(minimaxMapping, null, 2),
-    requiredNodes: nodeTypes(minimaxParsed.workflow),
-    requiredModels: ["minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors", "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors"],
-    sourceType: "local",
-    sourceRef: "用户提供：MiniMax_H3_drama (2)",
-    version: 10,
-    versions: [],
-    createdAt: seededAt,
-    updatedAt: seededAt,
-  },
-  {
+  },  {
     id: "c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42",
     name: "SoloDrama RTX VSR 视频放大 1080p",
     description: "流水线后期补充工作流。流式读取无字幕拼接母版，使用 NVIDIA RTX Video Super Resolution ULTRA 放大到 1080p，保留原音轨并以 HEVC 输出；字幕在放大完成后烧录。",

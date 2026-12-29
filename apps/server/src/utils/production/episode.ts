@@ -8,13 +8,12 @@ import { wait as waitMediaTask } from "@/utils/media/tasks";
 import { resolveWorkspacePath } from "@/utils/workspace/files";
 import { loadProduction, mutateProduction } from "./store";
 import { selectProductionTake, startProductionGeneration, syncProductionGeneration } from "./pipeline";
-import { resumeLongVideoJobIfNeeded, startLongVideoEpisode } from "./longVideo";
 import { resolveProductionVideoCapability } from "./modelCapabilities";
 
 type EpisodeVideoInput = {
   episodeId: string;
   sheetId?: string;
-  mode: "firstFrame" | "continuity" | "longVideo";
+  mode: "firstFrame" | "continuity";
   providerId: string;
   modelId: string;
   resolution?: string;
@@ -325,24 +324,10 @@ async function runEpisodeJob(cwd: string, jobId: string, owner?: AuthIdentity | 
 export async function startEpisodeVideoGeneration(cwd: string, expectedRevision: number, input: EpisodeVideoInput, owner?: AuthIdentity | null) {
   const document = await loadProduction(cwd);
   if (document.revision !== expectedRevision) invalid("制作数据已更新，请重新加载后生成", 409);
-  if (input.mode === "longVideo") {
-    return startLongVideoEpisode(cwd, expectedRevision, {
-      episodeId: input.episodeId,
-      ...(input.sheetId ? { sheetId: input.sheetId } : {}),
-      mode: "longVideo",
-      providerId: input.providerId,
-      modelId: input.modelId,
-      ...(input.resolution ? { resolution: input.resolution } : {}),
-      ...(input.quality ? { quality: input.quality } : {}),
-      contextFrames: input.contextFrames,
-      ...(input.targetDurationSeconds ? { targetDurationSeconds: input.targetDurationSeconds } : {}),
-      ...(input.segmentLimit ? { segmentLimit: input.segmentLimit } : {}),
-    }, owner);
-  }
   const videoCapability = await resolveProductionVideoCapability({ providerId: input.providerId, modelId: input.modelId });
   if (videoCapability.family === "happywan") invalid("HappyWan 45 秒多镜合生请在分镜工作台按视频任务组生成，不进入逐镜首帧接缝流程", 409);
-  if (videoCapability.family !== "h3") invalid("整集逐镜生成只支持 H3 模型（ComfyUI、Tela 或闭源 H3 API）", 409);
-  if (input.mode === "continuity" && !["solodramaComfyHub", "solodramaTela"].includes(input.providerId)) invalid("连续接缝模式仅支持 ComfyUI H3 或 Tela 工作流；闭源 H3 模型请使用逐镜首帧模式", 409);
+  if (videoCapability.family !== "h3") invalid("整集逐镜生成只支持 H3 模型（ComfyUI 或闭源 H3 API）", 409);
+  if (input.mode === "continuity" && input.providerId !== "solodramaComfyHub") invalid("连续接缝模式仅支持 ComfyUI H3 工作流；闭源 H3 模型请使用逐镜首帧模式", 409);
   const allShots = orderedShots(document, input.episodeId);
   const shots = input.segmentLimit ? allShots.slice(0, input.segmentLimit) : allShots;
   if (!shots.length) invalid("当前分集没有可生成的镜头", 409);
@@ -366,14 +351,12 @@ export async function startEpisodeVideoGeneration(cwd: string, expectedRevision:
   return { document: saved, job: saved.episodeVideoJobs.find(item => item.id === job.id) ?? job };
 }
 
-export async function getEpisodeVideoStatus(cwd: string, jobId?: string, owner?: AuthIdentity | null) {
+export async function getEpisodeVideoStatus(cwd: string, jobId?: string, _owner?: AuthIdentity | null) {
   const document = await loadProduction(cwd);
   const job = jobId ? document.episodeVideoJobs.find(item => item.id === jobId) : document.episodeVideoJobs.slice().sort((left, right) => right.createdAt - left.createdAt)[0];
   if (!job) invalid("整集生成任务不存在", 404);
-  if (job.mode === "longVideo") {
-    await resumeLongVideoJobIfNeeded(cwd, job.id, owner);
-  } else if (["queued", "running"].includes(job.status) && !activeJobs.has(job.id)) {
-    void runEpisodeJob(cwd, job.id, owner);
+  if (["queued", "running"].includes(job.status) && !activeJobs.has(job.id)) {
+    void runEpisodeJob(cwd, job.id, _owner);
   }
   return { document, job };
 }

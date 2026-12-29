@@ -23,7 +23,10 @@ type ObjectExpression = Extract<Expression, { type: "ObjectExpression" }>;
 
 const providerTranspiler = new Bun.Transpiler({ loader: "ts", target: "bun", define: { require: "undefined" } });
 const accountSourcePrefix = "// SoloDrama account provider\n";
-const retiredMediaProviderIds = new Set(["compshare"]);
+const retiredMediaProviders = new Map([
+  ["compshare", "优云智算模型能力已移除"],
+  ["solodramaRest", "自定义 REST 模型能力已移除"],
+]);
 
 const providerIdSchema = z.string().max(96).regex(/^[a-z][a-zA-Z0-9]*$/)
   .refine(value => !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(value), "供应商 ID 不能是系统保留文件名");
@@ -361,7 +364,8 @@ async function readProvider(path: string, fileName: string) {
 
 export async function getMediaProvider(id: string) {
   if (!providerIdSchema.safeParse(id).success) invalid("供应商 ID 无效");
-  if (retiredMediaProviderIds.has(id.toLowerCase())) invalid("优云智算模型能力已移除", 410);
+  const retiredMessage = retiredMediaProviders.get(id.toLowerCase());
+  if (retiredMessage) invalid(retiredMessage, 410);
   const path = await directory();
   if (!path) invalid("请先在闭源模型接口中添加供应商", 404);
   const current = await readProvider(path, `${id}.ts`).catch((error: NodeJS.ErrnoException) => {
@@ -383,7 +387,8 @@ export async function getMediaProviderRuntime(id: string) {
 
 export async function getMediaProviderSource(fileName: string) {
   if (!mediaProviderFileSchema.safeParse(fileName).success) invalid("供应商文件名无效");
-  if (retiredMediaProviderIds.has(fileName.slice(0, -3).toLowerCase())) invalid("优云智算模型能力已移除", 410);
+  const retiredMessage = retiredMediaProviders.get(fileName.slice(0, -3).toLowerCase());
+  if (retiredMessage) invalid(retiredMessage, 410);
   if (fileName.toLowerCase() === "solodrama.ts") invalid("SoloDrama 供应商由账号与余额管理，请在账号页刷新");
   const path = await directory();
   if (!path) invalid("供应商文件不存在", 404);
@@ -412,7 +417,7 @@ export async function listMediaProviders() {
   // ACT: 旧版自定义供应商 ID 已被同名内置供应商替代时，目录只保留内置目标；底层仍可解析旧 ID。
   const availableIds = new Set(providers.map(provider => provider.id));
   return providers.filter(provider => {
-    if (retiredMediaProviderIds.has(provider.id.toLowerCase())) return false;
+    if (retiredMediaProviders.has(provider.id.toLowerCase())) return false;
     const canonicalId = canonicalMediaProviderId(provider.id);
     return canonicalId === provider.id || !availableIds.has(canonicalId);
   });
@@ -421,7 +426,8 @@ export async function listMediaProviders() {
 export async function addMediaProvider(source: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const result = validateMediaProviderSource(source);
-  if (retiredMediaProviderIds.has(result.id.toLowerCase())) invalid("优云智算模型能力已移除", 410);
+  const retiredMessage = retiredMediaProviders.get(result.id.toLowerCase());
+  if (retiredMessage) invalid(retiredMessage, 410);
   if (result.id.toLowerCase() === "solodrama") invalid("SoloDrama 供应商由账号与余额管理，请登录后刷新");
   const canonicalId = canonicalMediaProviderId(result.id);
   if (canonicalId !== result.id) invalid(`旧供应商 ID「${result.id}」已由内置供应商「${canonicalId}」替代，请直接使用内置供应商，不要重复安装旧文件。`, 409);

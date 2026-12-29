@@ -52,8 +52,8 @@
         </div>
         <div class="settingsRow">
           <label>
-            <span>目标分辨率</span>
-            <el-select v-model="data.resolution" :disabled="generating || !sourceMediaType" aria-label="放大分辨率">
+            <span>放大规格</span>
+            <el-select v-model="data.resolution" :disabled="generating || !sourceMediaType" aria-label="放大规格">
               <el-option v-for="item in resolutionOptions" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </label>
@@ -62,20 +62,13 @@
             <strong>{{ selectedResolutionLabel }}</strong>
           </div>
         </div>
-        <div v-if="sourceMediaType === 'video' && data.mode === 'topaz'" class="topazOptions">
+        <div v-if="sourceMediaType === 'video' && data.mode === 'topaz'" class="relayOptions">
           <label class="switchRow">
-            <span>Topaz 补帧</span>
-            <el-switch v-model="data.interpolation" :disabled="generating" aria-label="Topaz 补帧" />
-          </label>
-          <label v-if="data.interpolation">
-            <span>目标帧率</span>
-            <el-select v-model="data.interpolationFps" :disabled="generating" aria-label="目标帧率">
-              <el-option label="30 fps" :value="30" />
-              <el-option label="45 fps" :value="45" />
-            </el-select>
+            <span>RIFE 补帧（帧率×2）</span>
+            <el-switch v-model="data.interpolation" :disabled="generating" aria-label="RIFE 补帧" />
           </label>
         </div>
-        <p v-if="sourceMediaType === 'video' && data.mode === 'topaz'" class="modeHint">Topaz 需要目标 ComfyUI 安装社区 TopazVideoAI 节点，并使用已授权的 Topaz Video；补帧会按源视频帧率自动计算，并输出到目标帧率。</p>
+        <p v-if="sourceMediaType === 'video' && data.mode === 'topaz'" class="modeHint">RelayVSR 按源分辨率放大 2 倍；开启 RIFE 补帧后输出帧率翻倍（如 24fps → 48fps），并保留原音轨。</p>
         <p v-if="!sourceMediaType" class="modeHint">当前节点还没有可放大的输入素材。</p>
       </el-card>
     </template>
@@ -126,7 +119,7 @@ const { id, node, nodeProps, outputs, nodeEvent, files, ai, updateNodeInternals 
 const data = computed(() => node.data as UpscaleData);
 data.value.mode ??= "rtx";
 data.value.resolution ??= "1080";
-data.value.interpolation ??= false;
+data.value.interpolation ??= data.value.mode === "topaz";
 data.value.interpolationFps ??= 30;
 const { refList } = useNodeReferences("in");
 const models = shallowRef<NodeMediaModel[]>([]);
@@ -201,7 +194,7 @@ async function loadModels() {
 function chooseMode(mode: MediaUpscaleMode) {
   if (generating.value || !sourceMediaType.value) return;
   data.value.mode = mode;
-  if (mode !== "topaz") data.value.interpolation = false;
+  data.value.interpolation = mode === "topaz";
   const resolutions = getUpscaleResolutionOptions(sourceMediaType.value, mode);
   if (!resolutions.some(item => item.value === data.value.resolution)) data.value.resolution = resolutions[0]?.value ?? "";
 }
@@ -357,16 +350,16 @@ nodeTools.register({
 });
 nodeTools.register({
   name: "setConfig",
-  description: "修改高清放大模式、目标分辨率及 Topaz 补帧；mode 为 rtx、seedvr 或 topaz，resolution 使用 getConfig 返回的可选值；不启动任务",
+  description: "修改高清放大模式、放大规格及 RIFE 补帧；mode 为 rtx、seedvr 或 relay（兼容值 topaz），RelayVSR 固定输出 2x 源分辨率；不启动任务",
   parameters: z.strictObject({
-    mode: z.enum(["rtx", "seedvr", "topaz"]).optional(),
+    mode: z.enum(["rtx", "seedvr", "topaz", "relay"]).optional(),
     resolution: z.string().min(1).optional(),
     interpolation: z.boolean().optional(),
     interpolationFps: z.union([z.literal(30), z.literal(45)]).optional(),
   }),
   execute(args) {
     if (!sourceMediaType.value) throw new Error("当前节点没有可放大的输入");
-    const mode = args.mode ?? data.value.mode;
+    const mode = args.mode === "relay" ? "topaz" : args.mode ?? data.value.mode;
     const resolution = args.resolution ?? data.value.resolution;
     if (!getUpscaleModeOptions(sourceMediaType.value).some(item => item.value === mode)) throw new Error(`当前输入类型不支持 ${mode}`);
     if (!getUpscaleResolutionOptions(sourceMediaType.value, mode).some(item => item.value === resolution)) throw new Error(`当前模式不支持 ${resolution}`);
@@ -375,6 +368,7 @@ nodeTools.register({
     if (args.interpolation !== undefined) data.value.interpolation = args.interpolation;
     if (args.interpolationFps !== undefined) data.value.interpolationFps = args.interpolationFps;
     if (mode !== "topaz") data.value.interpolation = false;
+    else if (args.interpolation === undefined && data.value.interpolation === undefined) data.value.interpolation = true;
     return { mode, resolution, interpolation: data.value.interpolation === true, interpolationFps: data.value.interpolationFps === 45 ? 45 : 30 };
   },
 });
@@ -421,9 +415,9 @@ nodeTools.register({
   }
   .settingsRow { display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: end; gap: 14px; margin-top: 14px; }
   .settingsRow label { display: grid; gap: 7px; color: var(--el-text-color-regular); font-size: 12px; }
-  .topazOptions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 14px; margin-top: 14px; }
-  .topazOptions label { display: grid; gap: 7px; color: var(--el-text-color-regular); font-size: 12px; }
-  .topazOptions .switchRow { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+  .relayOptions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 14px; margin-top: 14px; }
+  .relayOptions label { display: grid; gap: 7px; color: var(--el-text-color-regular); font-size: 12px; }
+  .relayOptions .switchRow { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
   .summary { display: grid; gap: 5px; padding: 9px 10px; border-radius: 8px; background: var(--el-fill-color-lighter); }
   .summary span { color: var(--el-text-color-secondary); font-size: 10px; }
   .summary strong { font-size: 13px; }

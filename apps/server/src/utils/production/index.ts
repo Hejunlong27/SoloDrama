@@ -8,7 +8,6 @@ export { importCanvasSource, previewCanvasSources } from "./canvasImport";
 export { diffCanvasSync, importCanvasBatch, previewCanvasBatchImport, previewCanvasSync, publishProductionChanges, resolveCanvasConflict } from "./canvasBridge";
 export { createStoryboardSheet, sliceStoryboardSheet } from "./storyboard";
 export { getEpisodeVideoStatus, startEpisodeVideoGeneration } from "./episode";
-export { cancelLongVideoEpisode, retryLongVideoEpisode, startLongVideoEpisode } from "./longVideo";
 export { importPackProduction, syncPackProduction } from "./packImport";
 export { syncProjectFiles } from "./projectSync";
 export { exportCreationRecord } from "./creationRecord";

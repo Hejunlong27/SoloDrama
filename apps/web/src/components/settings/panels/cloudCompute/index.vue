@@ -326,7 +326,7 @@ const onlineCount = computed(() => instances.value.filter(item => item.health?.s
 const runnableInstances = computed(() => instances.value.filter(item => item.enabled));
 const typeLabel = { image: "图片", video: "视频", audio: "音频" } as const;
 const workflowPurpose = ref<"generation" | "upscale">("generation");
-const isUpscaleWorkflow = (item: Workflow) => item.category === "高清放大" || /(?:高清放大|超分|RTX.*放大|SeedVR2?.*放大|Topaz.*放大)/i.test(item.name);
+const isUpscaleWorkflow = (item: Workflow) => item.category === "高清放大" || /(?:高清放大|超分|RTX.*放大|SeedVR2?.*放大|RelayVSR.*放大)/i.test(item.name);
 const visibleWorkflows = computed(() => workflows.value.filter(item => workflowPurpose.value === "upscale" ? isUpscaleWorkflow(item) : !isUpscaleWorkflow(item)));
 const workflowPurposeOptions = computed(() => [
   { label: `生成工作流 ${workflows.value.filter(item => !isUpscaleWorkflow(item)).length}`, value: "generation" },

@@ -65,13 +65,13 @@ import type { ProviderApiKeyEntry } from "@solodrama/providers/providerKeys";
 import { saveSettings, settings } from "@/stores/settings";
 import { invalidateNodeModels } from "@solodrama/nodes-scaffold/nodeAi";
 import providerKeyManager from "../../providerKeyManager.vue";
+import { isClosedModelProvider } from "./providerVisibility";
 
 defineProps<{ visible?: boolean }>();
 const mediaProviderDialog = shallowRef<Component>();
 const editProviderDialog = shallowRef<Component>();
 const providers = ref<MediaProvider[]>([]);
-const comfyProviderIds = new Set(["solodramaComfyHub", "solodramaComfy", "solodramaComfyCloud"]);
-const visibleProviders = computed(() => providers.value.filter(provider => !comfyProviderIds.has(provider.id) && !provider.label.toLowerCase().includes("comfyui")));
+const visibleProviders = computed(() => providers.value.filter(isClosedModelProvider));
 const providerDialogVisible = ref(false);
 const editorVisible = ref(false);
 const keyManagerVisible = ref(false);

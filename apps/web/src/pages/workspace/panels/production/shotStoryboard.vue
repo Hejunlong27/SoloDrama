@@ -136,7 +136,6 @@
         <div class="generationBar">
           <label v-if="!isHappyWanVideoModel" class="continuationToggle"><el-switch v-model="continueFromPreviousShot" @change="updateContinuation" /><span>长视频接缝</span></label>
           <span v-else class="continuationHint">HappyWan 使用多镜时间分段衔接，不启用 H3 尾帧续接</span>
-          <el-button @click="continuityDialogVisible = true">整集接缝</el-button>
           <el-button v-if="selectedVideoModel?.rules?.length" @click="videoParametersVisible = true">模型参数</el-button>
           <el-button type="primary" :loading="generating" @click="generateVideo">生成当前镜头</el-button>
         </div>
@@ -152,9 +151,6 @@
 
     <el-dialog v-model="sheetDialogVisible" class="storyboardDialog" width="min(1680px, 97vw)" top="1vh" alignCenter appendToBody destroyOnClose>
       <episodeVideoLab v-if="sheetDialogVisible" :key="episode.id" :directory="directory" :document="document" :imageModels="imageModels" :videoModels="videoModels" :initialEpisodeId="episode.id" @changed="onChildDocumentChanged" @refresh="emit('refresh')" @dirty="emit('dirty')" />
-    </el-dialog>
-    <el-dialog v-model="continuityDialogVisible" class="storyboardDialog" width="min(1680px, 97vw)" top="1vh" alignCenter appendToBody destroyOnClose>
-      <continuityStudio v-if="continuityDialogVisible" :key="episode.id" :directory="directory" :document="document" :videoModels="videoModels" :initialEpisodeId="episode.id" @changed="onChildDocumentChanged" @dirty="emit('dirty')" />
     </el-dialog>
     <el-dialog v-model="videoParametersVisible" :title="`${selectedVideoModel?.label || '视频模型'} · 模型参数`" width="min(560px, 94vw)" alignCenter appendToBody destroyOnClose>
       <el-alert type="info" :closable="false" showIcon title="参数只作用于当前视频任务组，例如单任务 CNY 上限、是否允许费用未知提交或种子；不会改动供应商全局配置。" />
@@ -172,7 +168,6 @@ import { filterGenerationModels } from "@solodrama/node-shared/mediaModelFilter"
 import modelForm from "@solodrama/node-shared/modelForm";
 import type { NodeMediaModel } from "@solodrama/nodes-scaffold/runtime";
 import http from "@/lib/http";
-import continuityStudio from "./continuityStudio.vue";
 import episodeVideoLab from "./episodeVideoLab.vue";
 import { useProductionAssetUrls } from "./useProductionAssetUrls";
 
@@ -202,7 +197,6 @@ const videoModelKey = ref("");
 const imageModelKey = ref("");
 const optimizing = ref<VideoPromptMode | "">("");
 const sheetDialogVisible = ref(false);
-const continuityDialogVisible = ref(false);
 const generationSettingsExpanded = ref(false);
 const videoParametersVisible = ref(false);
 const imageModels = computed(() => filterGenerationModels(props.mediaModels.filter(model => model.type === "image")));
@@ -251,10 +245,8 @@ const imageSizeOptions = computed(() => uniqueValues(selectedImageModel.value?.i
 const imageRatioOptions = computed(() => uniqueValues(selectedImageModel.value?.imageRatios ?? []));
 const preferredVideoResolution = computed(() => {
   const capability = selectedVideoCapability.value;
-  const label = selectedVideoModel.value?.label || "";
-  if (selectedVideoModel.value?.providerId === "solodramaTela" && videoResolutionOptions.value.includes("768P")) return "768P";
   if (capability.family === "happywan" && videoResolutionOptions.value.includes("480p")) return "480p";
-  if (capability.family === "h3" && /均衡版/.test(label) && videoResolutionOptions.value.includes("0.5MP")) return "0.5MP";
+  if (capability.family === "h3" && videoResolutionOptions.value.includes("1MP")) return "1MP";
   if (capability.family === "h3" && videoResolutionOptions.value.includes("0.8MP")) return "0.8MP";
   if (videoResolutionOptions.value.includes("1080p")) return "1080p";
   return videoResolutionOptions.value[0] || "";
@@ -407,8 +399,6 @@ const generationSettingsSummary = computed(() => {
 });
 const generationSettingsButtonLabel = computed(() => {
   const resolution = videoResolution.value || "默认";
-  const model = selectedVideoModel.value;
-  if (model?.providerId === "solodramaTela") return `${resolution} · Tela H3`;
   const label = selectedVideoCapability.value.label;
   return `${resolution} · ${label.length > 14 ? `${label.slice(0, 14)}…` : label}`;
 });

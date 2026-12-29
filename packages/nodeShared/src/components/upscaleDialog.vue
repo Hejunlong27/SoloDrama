@@ -9,7 +9,7 @@
     :showClose="!processing"
     :style="{ maxWidth: 'calc(100vw - 24px)' }">
     <div class="upscalePanel nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
-      <p class="upscaleHint">选择放大方式和目标分辨率，完成后会新建下游节点，原素材节点不会被覆盖。</p>
+      <p class="upscaleHint">选择放大方式和参数，完成后会新建下游节点，原素材节点不会被覆盖。</p>
       <div class="modeGrid" role="group" aria-label="放大方式">
         <button
           v-for="item in modeOptions"
@@ -24,22 +24,15 @@
         </button>
       </div>
       <label class="field">
-        <span>目标分辨率</span>
-        <el-select v-model="selectedResolution" :disabled="processing" aria-label="目标分辨率">
+        <span>放大规格</span>
+        <el-select v-model="selectedResolution" :disabled="processing" aria-label="放大规格">
           <el-option v-for="item in resolutionOptions" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
       </label>
       <div v-if="selectedMode === 'topaz'" class="interpolationOptions">
         <label class="switchField">
-          <span>Topaz 补帧</span>
-          <el-switch v-model="selectedInterpolation" :disabled="processing" aria-label="Topaz 补帧" />
-        </label>
-        <label v-if="selectedInterpolation" class="field">
-          <span>目标帧率</span>
-          <el-select v-model="selectedInterpolationFps" :disabled="processing" aria-label="目标帧率">
-            <el-option label="30 fps" :value="30" />
-            <el-option label="45 fps" :value="45" />
-          </el-select>
+          <span>RIFE 补帧（帧率×2）</span>
+          <el-switch v-model="selectedInterpolation" :disabled="processing" aria-label="RIFE 补帧" />
         </label>
       </div>
       <label class="field">
@@ -90,7 +83,7 @@ let controller: AbortController | undefined;
 
 watch(selectedMode, () => {
   selectedResolution.value = resolutionOptions.value[0]?.value ?? "";
-  selectedInterpolation.value = false;
+  selectedInterpolation.value = selectedMode.value === "topaz";
 }, { flush: "sync" });
 watch(modeOptions, () => {
   if (!modeOptions.value.some(item => item.value === selectedMode.value)) selectedMode.value = modeOptions.value[0]?.value ?? "rtx";

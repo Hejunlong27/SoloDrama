@@ -21,7 +21,6 @@ type DialogueOptions = {
   voiceDesignModel?: MediaModel;
   progress: DramaProgress;
   saveProgress: () => Promise<void>;
-  segmentDurations?: number[];
   signal?: AbortSignal;
 };
 
@@ -129,26 +128,18 @@ async function ensureVoiceReference(
   return path;
 }
 
-function cumulativeOffsets(orderedShots: DialogueOptions["orderedShots"], segmentDurations?: number[]) {
+function cumulativeOffsets(orderedShots: DialogueOptions["orderedShots"]) {
   const starts = new Map<number, number>();
   let cursor = 0;
-  orderedShots.forEach((shot, index) => {
+  for (const shot of orderedShots) {
     starts.set(shot.number, cursor);
-    cursor += segmentDurations?.[index] && segmentDurations[index]! > 0 ? segmentDurations[index]! : shot.duration;
-  });
+    cursor += shot.duration;
+  }
   return starts;
 }
-
-export function longVideoSegmentDurations(job: { plan?: { fps?: number; segments?: Array<{ plannedFrames?: number }> } } | undefined) {
-  const fps = Number(job?.plan?.fps) || 24;
-  const segments = job?.plan?.segments;
-  if (!Array.isArray(segments) || !segments.length) return undefined;
-  return segments.map(segment => (Number(segment.plannedFrames) || 0) / fps);
-}
-
 export async function generateEpisodeDialogueAudio(context: ToolContext, plan: DramaPlan, options: DialogueOptions) {
   if (!context.media) throw new Error("当前宿主不支持音频模型调用");
-  const starts = cumulativeOffsets(options.orderedShots, options.segmentDurations);
+  const starts = cumulativeOffsets(options.orderedShots);
   const clips: DialogueAudioClip[] = [];
   for (const [index, shot] of options.orderedShots.entries()) {
     options.signal?.throwIfAborted();
@@ -176,7 +167,7 @@ export async function generateEpisodeDialogueAudio(context: ToolContext, plan: D
       shotNumber: shot.number,
       path,
       startSeconds: starts.get(shot.number) ?? 0,
-      durationSeconds: options.segmentDurations?.[index] && options.segmentDurations[index]! > 0 ? options.segmentDurations[index]! : shot.duration,
+      durationSeconds: shot.duration,
     });
   }
   return clips;

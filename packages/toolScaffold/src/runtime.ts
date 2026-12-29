@@ -308,52 +308,6 @@ export interface ToolFiles {
   importImage(url: string): Promise<{ path: string; mimeType: string }>;
 }
 
-export type LongVideoReferenceInput = {
-  path: string;
-  label?: string;
-  role?: "character" | "location" | "prop" | "style" | "keyframe" | "pose" | "audio";
-};
-
-export type LongVideoSegmentInput = {
-  prompt: string;
-  durationSeconds: number;
-  transition?: "cut" | "continue";
-  referencePaths?: string[];
-  masterReferencePaths?: string[];
-  firstFramePath?: string;
-  contextFrames?: 5 | 22 | 39 | 56;
-};
-
-export type LongVideoStartInput = {
-  title?: string;
-  quality?: "quality8" | "turbo4";
-  resolution?: string;
-  aspectRatio?: "9:16" | "16:9" | "1:1";
-  targetDurationSeconds?: number;
-  contextFrames?: 5 | 22 | 39 | 56;
-  seed?: number;
-  audioMode?: "generate" | "none";
-  masterPrompt?: string;
-  masterReferences: LongVideoReferenceInput[];
-  segments: LongVideoSegmentInput[];
-};
-
-export type LongVideoJob = {
-  id: string;
-  status: string;
-  segments: Array<{ index: number; status: string; error?: string; outputPath?: string }>;
-  outputPath?: string;
-  duration?: number;
-  error?: string;
-  plan?: { fps?: number; audioMode?: "generate" | "none"; segments?: Array<{ index: number; plannedFrames?: number }> };
-};
-
-export type LongVideoContext = {
-  start(input: LongVideoStartInput): Promise<LongVideoJob>;
-  status(jobId: string): Promise<LongVideoJob>;
-  cancel(jobId: string): Promise<LongVideoJob>;
-};
-
 export type ProjectBudgetContext = {
   summary(input?: { currency?: string }): Promise<unknown>;
   update(input: { currency?: string; limits: Array<{ currency: string; amount: string | null }>; reason?: string }): Promise<unknown>;
@@ -377,7 +331,6 @@ export interface ToolContext {
   question?: QuestionContext;
   skills?: SkillContext;
   production?: ProductionContext;
-  longVideo?: LongVideoContext;
   projectBudget?: ProjectBudgetContext;
   cwd: string;
   config: Record<string, unknown>;

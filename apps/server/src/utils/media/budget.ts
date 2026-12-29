@@ -11,6 +11,7 @@ import {
   getProjectBudget,
   reconcileProjectBudget,
   reserveProjectBudget,
+  reserveUnknownProjectBudget,
   settleProjectBudget,
   type ProjectBudgetOperationResult,
 } from "@/utils/projectBudget";
@@ -47,7 +48,7 @@ export const mediaTaskProjectBudgetSchema = z.strictObject({
   operationType: projectBudgetOperationTypeSchema,
   currency: projectBudgetCurrencySchema,
   estimatedAmount: projectBudgetDecimalAmountSchema.optional(),
-  reservedAmount: projectBudgetDecimalAmountSchema,
+  reservedAmount: projectBudgetDecimalAmountSchema.optional(),
   settledAmount: projectBudgetDecimalAmountSchema.optional(),
   releasedAmount: projectBudgetDecimalAmountSchema.optional(),
   ...budgetLinkShape,
@@ -123,33 +124,21 @@ export function parseMediaPriceQuote(
   return { currency, amount };
 }
 
-export async function resolveMediaPriceQuote(
+export async function createMediaTaskProjectBudget(
   cwd: string,
-  raw: { price?: string; amount?: unknown; currency?: unknown } | null | undefined,
-  owner?: AuthIdentity | null,
-) {
-  const view = await getProjectBudget(cwd, actorOf(owner));
-  const quote = parseMediaPriceQuote(raw, view.primaryCurrency);
-  if (!quote) invalid("无法确定本次生成费用，项目预算门禁已阻止派发", 409, "PROJECT_BUDGET_QUOTE_UNAVAILABLE");
-  return quote;
-}
-
-export function createMediaTaskProjectBudget(
   taskId: string,
   rawAttachment: MediaBudgetAttachment,
-  quote: MediaTaskBudgetQuote,
+  rawPrice: { price?: string; amount?: unknown; currency?: unknown } | null | undefined,
   owner?: AuthIdentity | null,
   provider?: string,
   model?: string,
+  allowUnknown = false,
 ) {
   const attachment = mediaBudgetAttachmentSchema.parse(rawAttachment);
   const actor = actorOf(owner);
-  return mediaTaskProjectBudgetSchema.parse({
-    operationId: attachment.operationId ?? taskId,
-    operationType: attachment.operationType,
-    currency: normalizeProjectBudgetCurrency(quote.currency),
-    estimatedAmount: quote.amount,
-    reservedAmount: quote.amount,
+  const view = await getProjectBudget(cwd, actor);
+  const operationId = attachment.operationId ?? taskId;
+  const links = {
     ...(attachment.batchId ? { batchId: attachment.batchId } : {}),
     ...(attachment.batchItemId ? { batchItemId: attachment.batchItemId } : {}),
     ...(attachment.episodeId ? { episodeId: attachment.episodeId } : {}),
@@ -159,10 +148,49 @@ export function createMediaTaskProjectBudget(
     ...(attachment.attemptId ? { attemptId: attachment.attemptId } : {}),
     ...(provider ? { provider } : {}),
     ...(model ? { model } : {}),
-    status: "pending",
+  };
+  const quote = parseMediaPriceQuote(rawPrice, view.primaryCurrency);
+  if (quote) {
+    return {
+      budget: mediaTaskProjectBudgetSchema.parse({
+        operationId,
+        operationType: attachment.operationType,
+        currency: normalizeProjectBudgetCurrency(quote.currency),
+        estimatedAmount: quote.amount,
+        reservedAmount: quote.amount,
+        ...links,
+        status: "pending",
+        actorId: actor.id,
+        actorRole: actor.role,
+      }),
+      amount: quote.amount,
+      currency: normalizeProjectBudgetCurrency(quote.currency),
+    };
+  }
+  if (!allowUnknown) invalid("无法确定本次生成费用，项目预算门禁已阻止派发", 409, "PROJECT_BUDGET_QUOTE_UNAVAILABLE");
+  const currency = normalizeProjectBudgetCurrency(view.primaryCurrency);
+  const summary = view.summary.currencies.find(item => item.currency === currency);
+  if (summary && summary.limit !== null) {
+    invalid("项目已设置预算上限，当前媒体模型缺少可核验报价，项目预算门禁已阻止派发", 409, "PROJECT_BUDGET_QUOTE_UNAVAILABLE");
+  }
+  const result = await reserveUnknownProjectBudget(cwd, {
+    operationId,
+    operationType: attachment.operationType,
+    currency,
+    ...links,
+    mediaTaskId: taskId,
+    requestId: taskId,
+  }, actor);
+  const budget = mediaTaskProjectBudgetSchema.parse({
+    operationId,
+    operationType: attachment.operationType,
+    currency,
+    ...links,
+    status: "unknown",
     actorId: actor.id,
     actorRole: actor.role,
   });
+  return { budget: applyOperationResult(budget, result) };
 }
 
 export function mediaBudgetAttachmentFromTaskBudget(budget: MediaTaskProjectBudget): MediaBudgetAttachment {
@@ -236,7 +264,8 @@ export async function settleMediaTaskProjectBudget(
   settlement: { kind: "wallet"; receipt?: MediaTaskChargeReceipt } | { kind: "localSuccess" },
 ) {
   const budget = mediaTaskProjectBudgetSchema.parse(rawBudget);
-  if (budget.status === "settled" || budget.status === "released") return budget;
+  // ACT: 未知报价预算沿用现有账本的 unknown 终态，等待人工核对，不自动改写为 0 或已结算。
+  if (budget.status === "settled" || budget.status === "released" || budget.status === "unknown") return budget;
   const actor = actorFromBudget(budget);
   try {
     if (settlement.kind === "wallet") {
@@ -319,7 +348,7 @@ export async function releaseMediaTaskProjectBudget(
   },
 ) {
   const budget = mediaTaskProjectBudgetSchema.parse(rawBudget);
-  if (budget.status === "settled" || budget.status === "released") return budget;
+  if (budget.status === "settled" || budget.status === "released" || budget.status === "unknown") return budget;
   if (options.receipt?.status === "settled") {
     return settleMediaTaskProjectBudget(cwd, taskId, budget, { kind: "wallet", receipt: options.receipt });
   }

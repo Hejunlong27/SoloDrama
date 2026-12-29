@@ -9,7 +9,7 @@ export default Router().post("/", validateFields({
   expectedRevision: z.number().int().min(0),
   episodeId: z.uuid(),
   sheetId: z.uuid().optional(),
-  mode: z.enum(["firstFrame", "continuity", "longVideo"]),
+  mode: z.enum(["firstFrame", "continuity"]),
   providerId: z.string().min(1).max(96),
   modelId: z.string().min(1).max(256),
   resolution: z.string().min(1).max(64).optional(),

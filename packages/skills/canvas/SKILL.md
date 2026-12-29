@@ -27,7 +27,7 @@ metadata:
 2. 通过画布创建或替换角色资产、九宫格/25 宫格分镜、视频节点后，调用 `syncProductionProjectFiles`，再读取 `getProduction` 核对资产、分镜和镜头索引。画布与工作台不是两套业务数据；不要用画布 JSON 另建平行索引。
 3. 同步只登记真实存在的文件，不删除、不移动用户素材，也不因一次画布整理重写整个 Production。
 
-用户明确要求批量制作连续短剧、或给出剧本正文/剧本文件/剧本文件夹要求“启动短剧流水线”时，调用短剧流水线的 `startShortDramaPipeline`，把 `scriptText`、`scriptPath` 或 `sourceDirectory` 原样传入；随后调用 `getShortDramaCreationSkill` 读取默认 `longDramaWorkflow`（v1.1.1.8）创作技能。流水线只负责批次和媒体编排，剧本、资产、分镜和视频提示词必须按该技能阶段产出并同步工作台。
+用户明确要求批量制作连续短剧、或给出剧本正文/剧本文件/剧本文件夹要求“启动短剧流水线”时，调用短剧流水线的 `startShortDramaPipeline`，把 `scriptText`、`scriptPath` 或 `sourceDirectory` 原样传入；随后调用 `getShortDramaCreationSkill` 读取默认 `longDramaWorkflow`（v1.1）创作技能。流水线只负责批次和媒体编排，剧本、资产、分镜和视频提示词必须按该技能阶段产出并同步工作台。
 
 故事或视频制作先读取 [制作阶段与确认](references/videoProduction.md#0-逐阶段协作)。默认只落实当前已确认阶段；先逐步收集信息，再展示阶段成果并询问调整，等用户明确继续。不因用户说“做一个短片”就一次创建全部分镜与生成节点，也不把提问失败、跳过或沉默当作确认。
 
@@ -150,9 +150,9 @@ metadata:
 当用户要求放大图片或视频时，不要新建一个空白普通节点再手工拼接。对图片节点或图片生成节点，先用 `getNodeTools` 查询并调用 `node:upscaleImage`；对视频节点或视频生成节点，查询并调用 `node:upscaleVideo`。这两个函数会创建带原素材连线的下游生成节点并立即启动任务，原节点不会被覆盖。
 
 - `node:upscaleImage`：`mode` 为 `rtx` 或 `seedvr`，`resolution` 为目标短边：`1080`、`1440`、`2160` 或 `3840`。
-- `node:upscaleVideo`：`mode` 为 `rtx`、`seedvr` 或 `topaz`；`resolution` 统一使用 `1080`、`1440` 或 `2160` 目标短边。Topaz 可额外传 `interpolation: true` 开启补帧，并通过 `interpolationFps` 选择 `30` 或 `45` 目标帧率。
+- `node:upscaleVideo`：`mode` 为 `rtx`、`seedvr` 或 `relay`（兼容旧值 `topaz`）；RTX/SeedVR 的 `resolution` 使用 `1080`、`1440` 或 `2160` 目标短边，RelayVSR 固定按源分辨率放大 2 倍。RelayVSR 可传 `interpolation: true/false` 开关 RIFE 补帧（默认开启，帧率随补帧倍率提升）。
 - 新建后回读目标节点与入边，并用目标节点的 `getGenerationStatus` 查询任务；不要把创建成功误报为放大完成。
-- RTX 图像依赖 ComfyUI 的 `SolodramaRtxImageUpscale` 与 `nvidia-vfx`；Topaz 使用社区 `TopazVideoAI` 节点，要求本机已安装并登录授权的 Topaz Video。工作流兼容性不足时明确报告缺失节点，不要用普通缩放冒充硬件放大。
+- RTX 图像依赖 ComfyUI 的 `SolodramaRtxImageUpscale` 与 `nvidia-vfx`；RelayVSR 依赖 ComfyUI 的 `RelayVSRConditioning`、`VSRDecode`、`FrameInterpolationModelLoader`、`FrameInterpolate` 等节点及 RelayVSR/RIFE 模型。工作流兼容性不足时明确报告缺失节点，不要用普通缩放冒充放大。
 
 ### 视频去字幕与拼接
 

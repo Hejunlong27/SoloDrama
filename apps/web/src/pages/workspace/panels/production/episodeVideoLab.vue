@@ -109,7 +109,6 @@ const selectedVideoModel = computed(() => pickModel(h3VideoModels.value, videoMo
 const videoResolutionOptions = computed(() => [...new Set((selectedVideoModel.value?.durationResolutionMap ?? []).flatMap(item => item.resolution))]);
 function preferredVideoResolution(model?: MediaModel) {
   const options = [...new Set((model?.durationResolutionMap ?? []).flatMap(item => item.resolution))];
-  if (model?.providerId === "solodramaTela" && options.includes("768P")) return "768P";
   return options[0] || "";
 }
 const selectedEpisode = computed(() => props.document.episodes.find(episode => episode.id === selectedEpisodeId.value));
@@ -200,7 +199,7 @@ watch(imageModelOptions, (models) => {
 }, { immediate: true });
 watch(h3VideoModels, (models) => {
   if (videoModelKey.value) return;
-  const preferred = models.find(model => model.modelId === "f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081") ?? models.find(model => /h3/i.test(model.label)) ?? models[0];
+  const preferred = models.find(model => model.modelId === "e09f2611-0dcc-4633-a3e1-1392a9e9df59") ?? models.find(model => /h3/i.test(model.label)) ?? models[0];
   if (preferred) videoModelKey.value = modelKey(preferred);
 }, { immediate: true });
 watch(selectedVideoModel, model => {

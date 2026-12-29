@@ -39,8 +39,6 @@ export const batchConfigSchema = z.strictObject({
   videoDuration: z.number().positive().max(120).default(10),
   videoRatio: z.string().trim().min(1).max(32).default("9:16"),
   videoResolution: z.string().trim().max(32).optional(),
-  videoExecution: z.enum(["standard", "longVideo"]).default("standard"),
-  longVideoQuality: z.enum(["quality8", "turbo4"]).default("quality8"),
   audioMode: z.enum(["generate", "tts", "none"]).default("generate"),
   ttsModel: modelKey.optional(),
   voiceDesignModel: modelKey.optional(),

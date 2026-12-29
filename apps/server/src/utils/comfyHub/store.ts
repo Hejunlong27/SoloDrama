@@ -8,6 +8,8 @@ import { createComfyHubSecret } from "./secret";
 import defaultComfyWorkflows from "./defaultWorkflows";
 const retiredDefaultWorkflowIds = new Set([
   "7a2f5d31-9c6e-4b8a-8d24-6f1e3c9b0a57",
+  "48a45365-af1d-46d8-b0fd-98d35fdc3de0",
+  "f3f7c7d7-6f6f-4a6d-9b1a-2c4d5e6f7081",
   "8f2b4d61-7c3a-4e9b-9a10-5f6d21b8c4e2",
   "f2a8c1d4-7e6b-4a09-9c35-1d8f2b7e6a40",
   "f10b79e7-2b9a-482f-8928-fa98d0a83baa",

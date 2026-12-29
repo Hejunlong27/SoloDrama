@@ -53,9 +53,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (data.code !== 200 || !Array.isArray(data.data)) throw new Error(data.message || "读取服务器项目失败");
     const existing = new Map(projectList.value.map(project => [project.directory, project]));
     const discovered = new Map<string, Project>();
+    const discoveredById = new Map<string, Project | null>();
     for (const project of data.data) {
       const previous = existing.get(project.directory);
-      discovered.set(project.directory, {
+      const item: Project = {
         id: project.id,
         directory: project.directory,
         name: project.name || previous?.name || project.directory.split(/[\\/]/).filter(Boolean).at(-1) || project.directory,
@@ -63,11 +64,27 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         studioModule: project.studioModule,
         lastOpenedAt: Math.max(previous?.lastOpenedAt ?? 0, project.lastOpenedAt ?? 0),
         revision: project.revision,
-      });
+      };
+      discovered.set(project.directory, item);
+      if (item.id) discoveredById.set(item.id, discoveredById.has(item.id) ? null : item);
     }
-    for (const project of projectList.value) if (!discovered.has(project.directory)) discovered.set(project.directory, project);
+    for (const project of projectList.value) {
+      if (discovered.has(project.directory)) continue;
+      // ACT: 项目目录改名后，持久化列表可能仍保留同 ID 的旧路径；以服务端实际发现的目录为准，并保留最近打开时间。
+      const moved = project.id ? discoveredById.get(project.id) : undefined;
+      if (moved) {
+        moved.lastOpenedAt = Math.max(moved.lastOpenedAt, project.lastOpenedAt ?? 0);
+        continue;
+      }
+      discovered.set(project.directory, project);
+    }
     projectList.value = [...discovered.values()].sort((left, right) => right.lastOpenedAt - left.lastOpenedAt);
-    if (project.value) project.value = projectList.value.find(item => item.directory === project.value!.directory) ?? project.value;
+    if (project.value) {
+      const current = project.value;
+      project.value = projectList.value.find(item => item.directory === current.directory)
+        ?? projectList.value.find(item => current.id && item.id === current.id)
+        ?? current;
+    }
     return projectList.value.length;
   }
 

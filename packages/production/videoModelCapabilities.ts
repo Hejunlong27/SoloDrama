@@ -39,7 +39,7 @@ export function resolveVideoModelCapability(model?: VideoModelLike): VideoModelC
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .toLowerCase();
   const happyWan = /happy\s*wan/.test(identity);
-  const h3 = model?.providerId === "solodramaTela" || /minimax[-\s_]*h3|\bh3\b/.test(identity);
+  const h3 = /minimax[-\s_]*h3|\bh3\b/.test(identity);
   const family: VideoPromptMode = happyWan ? "happywan" : h3 ? "h3" : "general";
   const durations = (model?.durationResolutionMap ?? [])
     .flatMap(item => item.duration)

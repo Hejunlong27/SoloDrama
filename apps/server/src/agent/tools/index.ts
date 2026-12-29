@@ -28,7 +28,6 @@ import { canonicalMediaProviderId } from "@solodrama/tools-scaffold/mediaCompat"
 import * as mediaTasks from "@/utils/media/tasks";
 import * as production from "@/utils/production";
 import * as projectBudget from "@/utils/projectBudget";
-import * as longVideo from "@/utils/longVideo";
 import { applyProjectStyle, readProductionProjectContext } from "@/utils/production/projectContext";
 
 export function createAgentToolContext(cwd: string, config: Record<string, unknown> = {}, canvas?: CanvasContext, question?: QuestionContext, workspaceAvailable = true, studioScope?: StudioSkillAccessScope): ToolContext {
@@ -222,10 +221,6 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
           ...(input.reason ? { reason: input.reason } : {}),
         }, budgetActor);
       },
-    } : undefined,    longVideo: workspaceAvailable ? {
-      start: input => longVideo.startCanvasLongVideo(cwd, input, actor),
-      status: jobId => longVideo.getCanvasLongVideoStatus(cwd, jobId, actor),
-      cancel: jobId => longVideo.cancelCanvasLongVideo(cwd, jobId),
     } : undefined,
     sdk: {
       defineTool, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition,

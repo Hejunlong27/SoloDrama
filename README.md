@@ -2,7 +2,7 @@
   <img src="./packages/assets/logo.svg" width="116" height="116" alt="SoloDrama" />
   <h1>SoloDrama</h1>
   <p><strong>本地优先的 AI 短剧创作与制作工作台</strong></p>
-  <p>剧本 · 资产 · 分镜 · Tela 工作流视频 · 首帧 · 长视频接缝 · Take · 声音 · 时间轴 · 成片</p>
+  <p>剧本 · 资产 · 分镜 · ComfyUI 工作流视频 · 首帧 · 长视频接缝 · Take · 声音 · 时间轴 · 成片</p>
   <p><a href="./README.en.md">English</a> | <strong>简体中文</strong></p>
 </div>
 
@@ -11,7 +11,7 @@ SoloDrama 是一套面向竖屏短剧、漫剧和连续内容生产的桌面 AI 
 你可以从一个创意开始做单集短片，也可以按剧集维护稳定资产和制作记录。项目文件、参考素材、生成结果、模型参数、任务状态和人工确认都会保留下来，不依赖某一次模型调用。当前版本同时提供生产治理、批量执行、项目预算、单用户远程控制和外部 Agent MCP 控制能力。
 
 > 当前版本 2.3.1：统一“闭源模型接口”和 ComfyUI 连接中心，新增真真 AI LLM、多 API Key 管理、Seedance 2.6 Flash 特价版与 Moss 优化默认工作流；短剧工作台内嵌画布，并修复分镜成片组预览与标准成片路径。完整更新说明见 [SoloDrama 2.3.1 更新文章](./docs/updates/solodramaV231Update.md)。
-> 持续保留 Tela 工作流视频、长视频接缝、本机单用户创作、设备互联远程控制和 WorkBuddy、Codex 等外部 Agent 的 MCP 控制能力。
+> 持续保留长视频接缝、本机单用户创作、设备互联远程控制和 WorkBuddy、Codex 等外部 Agent 的 MCP 控制能力。
 
 ## 这一版重点
 
@@ -180,7 +180,7 @@ SoloDrama 内置两套主要制作技能，减少重复技能对模型注意力�
 ## 持续短剧生产流水线
 
 - 流水线入口先接收用户提供的剧本正文、剧本文件或目录，再调用 `longDramaWorkflow` 完成创作；插件不替代 Agent 创作，也不会在计划未落盘时直接开工。
-- Agent 按长篇短剧制作技能完成剧本、分集、资产、分镜和视频提示词后，由流水线负责任务调度、Tela / ComfyUI 媒体执行、失败重试、断点恢复、工作台同步和交付。
+- Agent 按长篇短剧制作技能完成剧本、分集、资产、分镜和视频提示词后，由流水线负责任务调度、ComfyUI 媒体执行、失败重试、断点恢复、工作台同步和交付。
 - 审核清单与节奏建议只作为审核和修改提示，不构成否定项门禁：每集一般 65 秒左右、单镜建议不超过 6 秒、单集平均 2–3 秒、视频任务一般按 8–12 秒相邻镜头分组。
 - 流水线持续返回下一步动作，单个任务失败后继续执行其他可执行任务，只有配置、权限或用户停止等阻塞条件才停止。
 
@@ -194,23 +194,11 @@ SoloDrama 的 ComfyUI 中心统一管理实例、工作流、节点能力、模�
 - 支持参考图、首帧、尾帧、视频和音频输入映射。
 - 视频工作流在节点中提供时长、分辨率和采样步数编辑。
 - 分辨率会按画幅换算为模型可用的宽高，并对齐到 64 像素倍数。
-- 内置工作流包含 MiniMax H3 图片、Moss、Qwen Image、SeedVR2、RTX VSR 和 MiniMax H3 短剧视频等。
-- `MiniMax H3 短剧视频 Pika 6步加速（种子锁定版）`使用 9 个参考图槽、可编辑分辨率与采样步数，并保留固定 Seed 和输出前缀。
+- 内置工作流包含 Moss 文生图、Moss 优化版文生图、Moss MJ 优化版文生图、Qwen Image 图生图、MiniMax H3 短剧视频（Pika 加速稳定版）、SeedVR2 前置放大、RTX VSR、SeedVR2 和 RelayVSR 高清放大等。
+- `MiniMax H3 短剧视频（Pika 加速稳定版）`最多支持 6 张参考图、3 路参考音频，提供 9:16/16:9、1MP/0.8MP/0.5MP、5–15 秒时长、Seed、采样步数和输出前缀。
 
 实例健康检查会读取节点与模型能力。排队任务可以精确取消；运行中任务没有可靠定向取消能力时，只停止本地等待，不发送无目标 ID 的全局中断。
 
-
-## Tela 工作流视频
-
-Tela 作为可选的“工作流视频”能力接入画布视频节点、短剧工作台逐镜分镜、整集首帧和连续视频流程，默认使用 768P。
-
-- 模型显示：`MiniMax H3 均衡加速（Tela）`，分类为“工作流视频”。
-- 分辨率：默认 `768P`，支持 `480P / 768P / 1088P`。
-- 配套设置：复用 ONEDRAMA 云端镜像验证过的 8 步 turbo、Spark、24fps、`sampler=euler`、`cfg=1.0`、`shift=6/3`、`dit=int8`、`vae-video-dec=int8`。
-- 底模策略：优先使用均衡版 `minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors`，避免仙宫云镜像额外保存一套 H3 底模。
-- 输入能力：支持文本、首帧、多参考图（模型声明上限 9 张）、视频参考（3 个）和音色参考（3 个）；当前主流程重点使用分镜图、角色、场景、道具和音色参考。
-- 部署配置：支持通过 `TELA_HOME`、`TELA_MODELS`、`TELA_CACHE`、`TELA_QUANT_TEXT` 指定安装、模型、缓存和文本编码器量化路径。
-- 后续扩展：视频参考输入已保留，视频编辑、二创和复刻将在此基础上继续开发独立工作流。
 
 ## Provider 与模型
 
@@ -218,13 +206,10 @@ Tela 作为可选的“工作流视频”能力接入画布视频节点、短剧
 | --- | --- |
 | 文本模型 | OpenCode Go、Command Code、DeepSeek、真真 AI LLM、OpenAI Chat Completions 兼容服务、Ollama 和本地模型 |
 | ComfyUI | 本地、局域网、云端实例；UI/API 工作流；多实例调度；图片、视频和音频任务 |
-| Tela | 本地 MiniMax H3 均衡加速工作流；480P / 768P / 1088P；图片、视频和音色参考 |
 | RunningHub | AI App、闭源模型、国内站、国际站、任务恢复和余额查询 |
 | 真真 AI | 图片、Muse Video、MiniMax H3 ComfyUI Max、费用探测与预算上限 |
 | TTS | OpenAI TTS 兼容接口、本地/自建 IndexTTS、第三方语音 API |
 | 后期 | FFmpeg、NVIDIA RTX VSR、剪映草稿、封面设计和流水线出片 |
-
-`REST 视频模型 / REST 图片模型` 是内置的 `solodramaRest` 声明式 REST 适配器占位，不是具体模型。默认关闭，未显式启用并填写 `baseUrl` 时不会出现在模型选择器中。
 
 Provider 注册入口：
 
@@ -245,10 +230,6 @@ Provider 注册入口：
 ### 分镜与视频提示词
 
 ![SoloDrama 分镜与视频提示词](./docs/images/solodrama/workbench.png)
-
-### Tela 工作流视频与分辨率选择
-
-![SoloDrama Tela 工作流视频](./docs/images/solodrama/shotStudio.png)
 
 ### 角色与资产设计
 

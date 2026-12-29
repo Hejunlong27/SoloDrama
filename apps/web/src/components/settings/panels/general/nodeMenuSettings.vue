@@ -140,7 +140,6 @@ const nodeIcons: Record<string, Component> = {
   "remote-director3dNode": IconCube3dSphere,
   "remote-imageGenerationNode": IconPhotoAi,
   "remote-videoGenerationNode": IconCameraAi,
-  "remote-longVideoGenerationNode": IconMovie,
   "remote-upscaleNode": IconZoomIn,
   "remote-cropNode": IconCrop,
   "remote-gridSplitNode": IconLayoutGrid,

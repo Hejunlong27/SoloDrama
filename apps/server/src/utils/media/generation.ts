@@ -15,7 +15,6 @@ import { detectMimeType, readPriceReference } from "@/utils/media/priceReference
 import { modelGateway } from "@/utils/multiTenant/gateway";
 import { assertProviderUrl } from "@/utils/media/providerUrl";
 import { createComfyHubProviderTools } from "@/utils/comfyHub/runtime";
-import { createTelaProviderTools, getTelaReadiness } from "@/utils/tela";
 import { comfyHubStore } from "@/utils/comfyHub/store";
 import { verifyWorkflow } from "@/utils/comfyHub/connector";
 
@@ -104,13 +103,7 @@ export async function listMediaModels(): Promise<MediaModel[]> {
   const installedProviders = await listMediaProviders();
   const hiddenProviderIds = new Set(["solodramaComfy", "solodramaComfyCloud"]);
   const providerConfigs = record(conf.get("settings", {}).mediaProviderConfigs);
-  const restConfig = record(providerConfigs.solodramaRest);
-  const restConfigured = restConfig.enabled === true && typeof restConfig.baseUrl === "string" && !!restConfig.baseUrl.trim();
-  const telaReady = installedProviders.some(provider => provider.id === "solodramaTela")
-    && (await getTelaReadiness(record(providerConfigs.solodramaTela))).ready;
   const isConfigured = (provider: typeof installedProviders[number]) => {
-    // ACT: 内置 REST 适配器只是通用占位，必须显式启用并填写服务地址后才进入普通模型选择器。
-    if (provider.id === "solodramaRest") return restConfigured;
     const apiKeyRule = Array.isArray(provider.rules) && provider.rules.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "apiKey");
     if (!apiKeyRule || provider.apiKeyOptional === true) return true;
     const config = mediaProviderConfig(providerConfigs, provider.id);
@@ -118,11 +111,11 @@ export async function listMediaModels(): Promise<MediaModel[]> {
   };
   installedProviders.sort((left, right) => Number(right.id === "solodrama") - Number(left.id === "solodrama"));
   const providerModels = installedProviders.filter(provider => provider.id !== "solodrama" && provider.id !== "solodramaComfyHub"
-    && !hiddenProviderIds.has(provider.id) && !provider.loadError && isConfigured(provider) && (provider.id !== "solodramaTela" || telaReady)).flatMap(provider => provider.models.flatMap(model => {
+    && !hiddenProviderIds.has(provider.id) && !provider.loadError && isConfigured(provider)).flatMap(provider => provider.models.flatMap(model => {
     if (model.type !== "image" && model.type !== "video" && model.type !== "audio") return [];
     const builtIn = (mediaProviders as readonly Provider[]).find(item => item.id === provider.id)?.models.find(item => item.id === model.id);
     const rules = Array.isArray(model.rules) ? [...model.rules] : [];
-    if (provider.id !== "solodramaTela" && !rules.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "confirmedMaxCost")) {
+    if (!rules.some(rule => rule && typeof rule === "object" && (rule as Record<string, unknown>).field === "confirmedMaxCost")) {
       rules.push({
         type: "inputNumber",
         field: "confirmedMaxCost",
@@ -230,7 +223,7 @@ function resumableAssets(assets: MediaAsset[], mediaType: "image" | "video" | "a
 async function prepareRequest<T>(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest,
   read: (cwd: string, reference: MediaReference, type: string, signal?: AbortSignal) => Promise<T>, signal?: AbortSignal) {
   // ACT: 仅向已适配引用映射的内置供应商传递，其他第三方适配器仍接收原有公共参数。
-  const referenceOrder = mediaType === "video" && ["solodrama", "apiMart", "metaso", "chenyu", "solodramaRunningHub", "solodramaRunningHubClosed", "solodramaTela"].includes(request.providerId) ? request.referenceOrder : undefined;
+  const referenceOrder = mediaType === "video" && ["solodrama", "apiMart", "metaso", "chenyu", "solodramaRunningHub", "solodramaRunningHubClosed"].includes(request.providerId) ? request.referenceOrder : undefined;
   if (referenceOrder) {
     const media = { image: request.images, video: request.videos, audio: request.audios };
     for (const [index, reference] of referenceOrder.entries()) {
@@ -291,14 +284,6 @@ async function configuredProvider(request: MediaGenerationRequest, mediaType: "i
       }
     }
     const provider = await loadMediaProviderSource(info.source, {}, signal, undefined, directory, saveTaskData, false, { comfyHub: createComfyHubProviderTools(saveTaskData) });
-    return { provider, request: withResolvedModelDefaults(provider, request, mediaType) };
-  }
-  if (request.providerId === "solodramaTela" && !modelGateway.enabled() && !modelRouteCipher) {
-    const info = await getMediaProvider("solodramaTela");
-    if (!resume && !info.models.some(model => model.id === request.modelId && model.type === mediaType)) invalid("所选 Tela 视频工作流不存在或类型不匹配，请刷新后重试");
-    const configurations = record(conf.get("settings", {}).mediaProviderConfigs);
-    const config = record(configurations.solodramaTela);
-    const provider = await loadMediaProviderSource(info.source, config, signal, undefined, directory, saveTaskData, false, { tela: createTelaProviderTools(config) });
     return { provider, request: withResolvedModelDefaults(provider, request, mediaType) };
   }
   if (modelGateway.enabled() || modelRouteCipher) {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { dirname, join, relative } from "node:path";
 import { lstat, mkdir, readFile, readdir, realpath, writeAtomic } from "@solodrama/file";
 import type { ProviderTaskData } from "@solodrama/providers";
+import { classifyProviderError } from "@solodrama/providers/errors";
 import type { GeneratedMedia, MediaGenerationRequest } from "@solodrama/tools-scaffold/runtime";
 import type { AuthIdentity } from "@solodrama/multi-tenant-auth";
 import type { ModelOutcome } from "@solodrama/multi-tenant-gateway/types";
@@ -22,7 +23,6 @@ import {
   mediaTaskChargeReceiptSchema,
   mediaTaskProjectBudgetSchema,
   releaseMediaTaskProjectBudget,
-  resolveMediaPriceQuote,
   settleMediaTaskProjectBudget,
   type MediaBudgetAttachment,
   type MediaTaskChargeReceipt,
@@ -476,6 +476,35 @@ async function releaseCharge(task: MediaTask, notSubmitted = false) {
     reason: notSubmitted ? "确认未提交供应商" : record.chargeStatus === "pendingReview" ? "钱包结算结果待核对" : "钱包预占已释放",
   });
 }
+
+function unwrapUnknownSubmissionMessage(message: string) {
+  const prefix = "供应商提交结果未知，任务可能已接单或扣费。请先核对供应商任务；不要直接重复提交。（原始错误：";
+  return message.startsWith(prefix) && message.endsWith("）")
+    ? message.slice(prefix.length, -1).trim()
+    : message;
+}
+
+async function normalizeLegacyQuotaRejection(task: MediaTask) {
+  const { record } = task;
+  if (!["interrupted", "failed"].includes(record.state) || record.checkpoint.submissionState !== "unknown"
+    || record.checkpoint.providerData || record.checkpoint.assetCount !== undefined || record.checkpoint.files?.length
+    || !record.result) return false;
+  const message = unwrapUnknownSubmissionMessage(record.result.message);
+  const details = classifyProviderError({ status: record.result.code, message }, message);
+  if (details.providerCode !== "QUOTA_EXCEEDED") return false;
+  record.state = "failed";
+  record.checkpoint.submissionState = "submitting";
+  record.result = {
+    ...record.result,
+    code: details.status,
+    message: message || record.result.message,
+    providerCode: details.providerCode,
+    retryable: false,
+  };
+  await persist(task);
+  await releaseCharge(task, true);
+  return true;
+}
 async function reconcileCharge(task: MediaTask) {
   const previous = task.record.chargeStatus;
   if (task.record.state === "succeeded") await settleCharge(task, task.record.result?.data ?? []);
@@ -667,14 +696,16 @@ export async function start(cwd: string, taskId: string, mediaType: "image" | "v
     }
     let projectBudget: MediaTaskProjectBudget | undefined;
     if (projectBudgetAttachment) {
-      if (!rawPrice) invalid("无法确定本次生成费用，项目预算门禁已阻止派发" + (quoteError ? `：${quoteError}` : ""), 409, "PROJECT_BUDGET_QUOTE_UNAVAILABLE");
-      const money = await resolveMediaPriceQuote(cwd, rawPrice, owner);
-      projectBudget = createMediaTaskProjectBudget(taskId, projectBudgetAttachment, money, owner, parsed.providerId, parsed.modelId);
-      quote = {
-        ...(quote ?? { price: `${money.amount} ${money.currency}`, tips: "", capturedAt: Date.now() }),
-        amount: money.amount,
-        currency: money.currency,
-      };
+      const allowUnknown = parsed.providerId === "solodramaComfyHub" || parsed.other?.allowUnknownCostSubmit === true;
+      const resolved = await createMediaTaskProjectBudget(cwd, taskId, projectBudgetAttachment, rawPrice, owner, parsed.providerId, parsed.modelId, allowUnknown);
+      projectBudget = resolved.budget;
+      if (resolved.amount && resolved.currency) {
+        quote = {
+          ...(quote ?? { price: `${resolved.amount} ${resolved.currency}`, tips: "", capturedAt: Date.now() }),
+          amount: resolved.amount,
+          currency: resolved.currency,
+        };
+      }
     }
     const now = Date.now();
     const task: MediaTask = { key, blobs: [], active: false, record: {
@@ -714,6 +745,7 @@ export async function status(cwd: string, taskIds: string[], resume = false, own
       const task = await load(cwd, taskId, key, owner);
       if (!task) return { taskId, state: "interrupted" as const, resumable: false, result: error<GeneratedMedia[]>("生成任务不存在", null, 404) };
       if (task.persistenceError) await persist(task);
+      await normalizeLegacyQuotaRejection(task);
       await reconcileCharge(task);
       if (!task.active && task.record.state === "running" && await prepareCharge(task, true)) await launch(task, false);
       if (!task.active && task.record.state === "running" && task.record.checkpoint.submissionState === "submitting"
@@ -776,7 +808,11 @@ export async function retry(cwd: string, taskId: string, owner?: AuthIdentity | 
   requireOwner(owner);
   cwd = await realpath(cwd);
   const key = taskPath(cwd, taskId);
-  const source = await locked(key, () => load(cwd, taskId, key, owner));
+  const source = await locked(key, async () => {
+    const current = await load(cwd, taskId, key, owner);
+    if (current) await normalizeLegacyQuotaRejection(current);
+    return current;
+  });
   if (!source) invalid("生成任务不存在", 404);
   if (source.record.state === "running") invalid("生成任务仍在运行，请先取消后再重试", 409);
   if (source.record.state === "interrupted") invalid("上次供应商提交状态未知，请先核对供应商任务后再决定是否重新提交", 409);

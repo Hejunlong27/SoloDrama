@@ -127,7 +127,6 @@ import aiAppsEditor from "./aiAppsEditor.vue";
 import type { MediaProviderModel } from "@solodrama/provider-web/types";
 import { invalidateNodeModels } from "@solodrama/nodes-scaffold/nodeAi";
 import chenyuSource from "@solodrama/providers/media/chenyu?raw";
-import solodramaTelaSource from "@solodrama/providers/media/solodramaTela?raw";
 import solodramaRunningHubSource from "@solodrama/providers/media/solodramaRunningHub?raw";
 import solodramaRunningHubClosedSource from "@solodrama/providers/media/solodramaRunningHubClosed?raw";
 import solodramaZhenzhenSource from "@solodrama/providers/media/solodramaZhenzhen?raw";
@@ -137,14 +136,14 @@ import { providerPrompt } from "./providerPrompt";
 import { modelChoices, saveSettings } from "@/stores/settings";
 import { writeClipboardText } from "@/lib/clipboard";
 import { actualPlatform } from "@/lib/platform";
+import { isClosedModelProvider } from "./providerVisibility";
 
 const { mode = "custom", provider } = defineProps<{ mode?: "builtin" | "custom"; provider?: MediaProvider }>();
 const visible = defineModel<boolean>({ default: false });
 const emit = defineEmits<{ added: [provider: MediaProvider]; saved: [provider: MediaProvider] }>();
-const providerSources: Record<string, string> = { chenyu: chenyuSource, solodramaTela: solodramaTelaSource, solodramaRunningHub: solodramaRunningHubSource, solodramaRunningHubClosed: solodramaRunningHubClosedSource, solodramaZhenzhen: solodramaZhenzhenSource };
-const comfyProviderIds = new Set(["solodramaComfyHub", "solodramaComfy", "solodramaComfyCloud"]);
+const providerSources: Record<string, string> = { chenyu: chenyuSource, solodramaRunningHub: solodramaRunningHubSource, solodramaRunningHubClosed: solodramaRunningHubClosedSource, solodramaZhenzhen: solodramaZhenzhenSource };
 const selectableProviders = mediaProviders
-  .filter(provider => !comfyProviderIds.has(provider.id))
+  .filter(isClosedModelProvider)
   .map(provider => ({ ...provider, icon: "icon" in provider ? provider.icon : undefined }));
 const selectedProvider = ref<string>(selectableProviders[0]?.id ?? "");
 const activeProvider = computed(() => selectableProviders.find(provider => provider.id === selectedProvider.value));

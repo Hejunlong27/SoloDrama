@@ -56,6 +56,7 @@ type FailureShape = {
   code?: unknown;
   status?: unknown;
   retryable?: unknown;
+  notSubmitted?: unknown;
   providerCode?: unknown;
   upstreamCode?: unknown;
   cause?: unknown;
@@ -106,11 +107,11 @@ export function classifyProviderError(cause: unknown, safeMessage = ""): Provide
     || matches(/network unreachable|connection refused|fetch failed|无法连接|连接失败/i)) {
     return { providerCode: "NETWORK_UNREACHABLE", status: 502, retryable: true };
   }
-  if (status === 401 || status === 403 || matches(/\b(?:unauthori[sz]ed|forbidden|invalid api key|authentication)\b|鉴权失败|密钥无效|缺少.*api key/i)) {
-    return { providerCode: "AUTH_INVALID", status: status === 403 ? 403 : 401, retryable: false };
-  }
   if (status === 402 || matches(/quota|insufficient (?:balance|quota|credits)|余额不足|额度不足|额度已用尽/i)) {
     return { providerCode: "QUOTA_EXCEEDED", status: 402, retryable: false };
+  }
+  if (status === 401 || status === 403 || matches(/\b(?:unauthori[sz]ed|forbidden|invalid api key|authentication)\b|鉴权失败|密钥无效|缺少.*api key/i)) {
+    return { providerCode: "AUTH_INVALID", status: status === 403 ? 403 : 401, retryable: false };
   }
   if (status === 429 || matches(/rate limit|too many requests|请求过于频繁|限流/i)) {
     return { providerCode: "RATE_LIMITED", status: 429, retryable: true };
@@ -157,12 +158,14 @@ export function annotateProviderError(cause: unknown, safeMessage = ""): Error {
     providerCode?: ProviderErrorCode;
     status?: number;
     retryable?: boolean;
+    notSubmitted?: boolean;
     upstreamCode?: string;
   };
   if (typeof source.code === "string") target.code ??= source.code;
   target.providerCode ??= details.providerCode;
   target.status ??= details.status;
   target.retryable ??= typeof source.retryable === "boolean" ? source.retryable : details.retryable;
+  if (source.notSubmitted === true) target.notSubmitted = true;
   const upstreamCode = text(source.upstreamCode) || text(source.code);
   if (upstreamCode && !isProviderErrorCode(upstreamCode)) target.upstreamCode ??= upstreamCode;
   return target;

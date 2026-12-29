@@ -139,9 +139,6 @@ export function createProjectBudgetBatchBudgetPort(): BatchBudgetPort {
         try {
           raw = await getMediaPrice(request.directory, request.mediaType, request.request);
         } catch (cause) {
-          if (request.request.providerId === "solodramaTela") {
-            return { index: request.index, targetId, quote: { currency: "CNY", amount: "0" } };
-          }
           return { index: request.index, targetId, error: cause instanceof Error ? cause.message : "报价不可用" };
         }
         let defaultCurrency = "CNY";
@@ -153,7 +150,7 @@ export function createProjectBudgetBatchBudgetPort(): BatchBudgetPort {
             defaults.set(request.directory, defaultCurrency);
           }
         }
-        const quote = parseBatchQuote(raw, defaultCurrency) ?? (request.request.providerId === "solodramaTela" ? { currency: "CNY" as const, amount: "0" } : undefined);
+        const quote = parseBatchQuote(raw, defaultCurrency);
         if (!quote) return { index: request.index, targetId, error: "报价不可用或币种不受支持" };
         return { index: request.index, targetId, quote };
       }));
@@ -190,15 +187,8 @@ export function createProjectBudgetBatchBudgetPort(): BatchBudgetPort {
       try {
         quote = parseBatchQuote(await getMediaPrice(input.directory, input.mediaType, input.request), defaultCurrency);
       } catch (cause) {
-        if (input.request.providerId !== "solodramaTela") {
-          invalid(`批次 Attempt 无法获取报价，项目预算门禁已阻止派发：${cause instanceof Error ? cause.message : "报价不可用"}`, 409, "PROJECT_BUDGET_QUOTE_UNAVAILABLE");
-        }
-        quote = { currency: "CNY", amount: "0" };
-      }
-      if (!quote) {
-        quote = input.request.providerId === "solodramaTela" ? { currency: "CNY", amount: "0" } : undefined;
-      }
-      if (!quote) invalid("批次 Attempt 没有可核验报价，项目预算门禁已阻止派发", 409, "PROJECT_BUDGET_QUOTE_UNAVAILABLE");
+        invalid(`批次 Attempt 无法获取报价，项目预算门禁已阻止派发：${cause instanceof Error ? cause.message : "报价不可用"}`, 409, "PROJECT_BUDGET_QUOTE_UNAVAILABLE");
+      }      if (!quote) invalid("批次 Attempt 没有可核验报价，项目预算门禁已阻止派发", 409, "PROJECT_BUDGET_QUOTE_UNAVAILABLE");
       const result = await reserveProjectBudget(input.directory, {
         operationId: input.attemptId,
         operationType: "mediaTask",

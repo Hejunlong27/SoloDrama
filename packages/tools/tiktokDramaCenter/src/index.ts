@@ -26,8 +26,6 @@ const configSchema = z.strictObject({
   defaultHeight: z.number().int().min(240).max(7680).default(1920),
   defaultFps: z.number().int().min(1).max(120).default(30),
   defaultVideoDuration: z.number().positive().max(120).default(10),
-  defaultVideoExecution: z.enum(["standard", "longVideo"]).default("standard"),
-  defaultLongVideoQuality: z.enum(["quality8", "turbo4"]).default("quality8"),
   defaultAudioMode: z.enum(["generate", "tts", "none"]).default("generate"),
   defaultTtsModel: z.string().trim().max(512).optional(),
   defaultVoiceDesignModel: z.string().trim().max(512).optional(),
@@ -42,7 +40,7 @@ const startSchema = z.strictObject({
   scriptText: z.string().trim().min(1).max(2000000).optional(),
   scriptPath: z.string().trim().min(1).max(4096).optional(),
   sourceDirectory: z.string().trim().min(1).max(4096).optional(),
-  creativeSkillVersion: z.string().trim().min(1).max(64).default("1.1.1.8"),
+  creativeSkillVersion: z.string().trim().min(1).max(64).default("1.1"),
   language: languageSchema.optional(),
   styleKey: z.string().trim().max(128).optional(),
   stylePrompt: z.string().max(10000).optional(),
@@ -57,8 +55,6 @@ const startSchema = z.strictObject({
   videoModel: z.string().trim().min(1).max(512).optional(),
   videoMode: videoModeSchema.optional(),
   videoResolution: z.string().trim().max(32).optional(),
-  videoExecution: z.enum(["standard", "longVideo"]).optional(),
-  longVideoQuality: z.enum(["quality8", "turbo4"]).optional(),
   audioMode: z.enum(["generate", "tts", "none"]).optional(),
   ttsModel: z.string().trim().min(1).max(512).optional(),
   voiceDesignModel: z.string().trim().min(1).max(512).optional(),
@@ -105,7 +101,7 @@ const controllers = new Map<string, AbortController>();
 const defaultWorkflowKeys = {
   textToImageModel: "solodramaComfyHub::91966584-48b2-4f01-9d9c-d94329ae8001",
   imageEditModel: "solodramaComfyHub::a1f8b493-8656-4f11-bf2b-7f4e9ab43002",
-  videoModel: "solodramaComfyHub::48a45365-af1d-46d8-b0fd-98d35fdc3de0",
+  videoModel: "solodramaComfyHub::e09f2611-0dcc-4633-a3e1-1392a9e9df59",
   rtxVsrModel: "solodramaComfyHub::c4d6e9a1-7b2f-4c83-9a51-8e3d5f7b1c42",
 } as const;
 
@@ -158,7 +154,7 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
     if (!context.question) throw new Error("当前宿主不支持启动提问，请直接传入 scriptText/scriptPath/sourceDirectory（或 themeId）、language 和三个工作流模型");
     const answer = await context.question.ask(toolCallId, {
       title: "启动短剧流水线",
-      question: `本流程先接收并使用用户提供的剧本，再调用 v1.1.1.8 长篇短剧制作技能（longDramaWorkflow）完成结构化改编与制作。可以直接填写剧本路径、剧本文件夹或粘贴剧本正文；没有剧本时才选择题材或由技能创作。未单独指定时，文生图使用 Moss 文生图，图像编辑使用 Qwen Image 2.1 Turbo，视频使用 MiniMax H3 工作流（可选 ComfyUI 或 Tela）。\n\n题材编号（仅在无剧本时使用）：\n${themeListText()}\n\n当前可用模型：\n${models || "无"}\n\n默认每部 ${defaults.defaultEpisodesPerDrama} 集 × ${defaults.defaultEpisodeSeconds} 秒；集数和时长只是起始配置，保存计划与生产时可随时调整，不因集数或镜头时长不足阻断后续工作。`,
+      question: `本流程先接收并使用用户提供的剧本，再调用 v1.1 长篇短剧制作技能（longDramaWorkflow）完成结构化改编与制作。可以直接填写剧本路径、剧本文件夹或粘贴剧本正文；没有剧本时才选择题材或由技能创作。未单独指定时，文生图使用 Moss 文生图，图像编辑使用 Qwen Image 2.1 Turbo，视频使用 MiniMax H3 短剧视频（Pika 加速稳定版）工作流。\n\n题材编号（仅在无剧本时使用）：\n${themeListText()}\n\n当前可用模型：\n${models || "无"}\n\n默认每部 ${defaults.defaultEpisodesPerDrama} 集 × ${defaults.defaultEpisodeSeconds} 秒；集数和时长只是起始配置，保存计划与生产时可随时调整，不因集数或镜头时长不足阻断后续工作。`,
       fields: [
         { field: "scriptPath", title: "剧本文件路径（有剧本可填）", type: "input" },
         { field: "sourceDirectory", title: "剧本所在文件夹（可选）", type: "input" },
@@ -170,9 +166,7 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
         { field: "episodesPerDrama", title: "每部集数", type: "inputNumber", placeholder: String(defaults.defaultEpisodesPerDrama) },
         { field: "outputDirectory", title: "输出目录（工作区相对路径）", type: "input", placeholder: defaults.defaultOutputDirectory },
         { field: "videoDuration", title: "单段视频秒数", type: "inputNumber", placeholder: String(defaults.defaultVideoDuration) },
-        { field: "videoResolution", title: "视频分辨率（留空按模型默认，Tela 默认 768P）", type: "input" },
-        { field: "videoExecution", title: "视频生产模式", type: "radio", options: ["standard", "longVideo"] },
-        { field: "longVideoQuality", title: "长视频生成档位", type: "radio", options: ["quality8", "turbo4"] },
+        { field: "videoResolution", title: "视频分辨率（留空按模型默认）", type: "input" },
         { field: "audioMode", title: "音频生产方式", type: "radio", options: ["generate", "tts", "none"] },
         { field: "shotsPerVideoTask", title: "每个视频任务目标镜头数（可随模型时长能力自动分组）", type: "inputNumber", placeholder: String(defaults.defaultShotsPerVideoTask) },
         { field: "concurrency", title: "并行任务数", type: "inputNumber", placeholder: String(defaults.defaultConcurrency) },
@@ -218,8 +212,6 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
   };
   const outputDirectory = String(request.outputDirectory ?? values.outputDirectory ?? defaults.defaultOutputDirectory).trim();
   const videoResolution = String(request.videoResolution ?? (typeof values.videoResolution === "string" ? values.videoResolution : "")).trim();
-  const videoExecution = request.videoExecution ?? (values.videoExecution === "longVideo" ? "longVideo" : defaults.defaultVideoExecution);
-  const longVideoQuality = request.longVideoQuality ?? (values.longVideoQuality === "turbo4" ? "turbo4" : defaults.defaultLongVideoQuality);
   const audioMode = request.audioMode ?? (values.audioMode === "tts" || values.audioMode === "none" ? values.audioMode : defaults.defaultAudioMode);
   const ttsModel = request.ttsModel ?? (typeof values.ttsModel === "string" && values.ttsModel.trim() ? values.ttsModel.trim() : defaults.defaultTtsModel);
   const voiceDesignModel = request.voiceDesignModel ?? (typeof values.voiceDesignModel === "string" && values.voiceDesignModel.trim() ? values.voiceDesignModel.trim() : defaults.defaultVoiceDesignModel);
@@ -245,8 +237,6 @@ async function resolveStartConfig(context: ToolContext, request: z.infer<typeof 
     videoModel,
     videoMode,
     ...(videoResolution ? { videoResolution } : {}),
-    videoExecution,
-    longVideoQuality,
     audioMode,
     ...(ttsModel ? { ttsModel } : {}),
     ...(voiceDesignModel ? { voiceDesignModel } : {}),
@@ -506,7 +496,7 @@ function isBlockedProductionError(error: unknown) {
     const status = Number((item as { status?: unknown }).status);
     if (status === 400 || status === 401 || status === 402 || status === 403 || status === 404) return true;
     const message = item instanceof Error ? item.message : String(item);
-    if (/未配置\s*SOLODRAMA_BAIDU_REMOTE_ROOT|当前宿主不支持|当前宿主未连接|当前工作区无法使用 Production|找不到可用的(?:图片|视频|音频)?工作流|找不到 Tela|Tela (?:模型目录|底模|Turbo LoRA)不存在|请先.*API Key|不兼容当前工作流|尚未初始化|ENOENT|未登录|无权限|权限不足|授权.*(?:失效|失败|过期)/i.test(message)) return true;
+    if (/未配置\s*SOLODRAMA_BAIDU_REMOTE_ROOT|当前宿主不支持|当前宿主未连接|当前工作区无法使用 Production|找不到可用的(?:图片|视频|音频)?工作流|请先.*API Key|不兼容当前工作流|尚未初始化|ENOENT|未登录|无权限|权限不足|授权.*(?:失效|失败|过期)/i.test(message)) return true;
   }
   return false;
 }
@@ -567,7 +557,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "startShortDramaPipeline",
       label: "启动短剧流水线",
-      description: "启动短剧生产监督批次。优先传入用户提供的剧本正文、剧本文件路径或剧本文件夹；有剧本时不要求选题材。本工具只登记批次，不代替 Agent 创作；返回 nextAction=continue 后必须立即调用 getShortDramaCreationSkill 读取 v1.1.1.8 longDramaWorkflow，由 Agent 完成创作计划，插件负责后续调度、断点、同步和发行。旧名称 startTikTokDramaBatch 继续兼容。",
+      description: "启动短剧生产监督批次。优先传入用户提供的剧本正文、剧本文件路径或剧本文件夹；有剧本时不要求选题材。本工具只登记批次，不代替 Agent 创作；返回 nextAction=continue 后必须立即调用 getShortDramaCreationSkill 读取 v1.1 longDramaWorkflow，由 Agent 完成创作计划，插件负责后续调度、断点、同步和发行。旧名称 startTikTokDramaBatch 继续兼容。",
       promptSnippet: "用户给出剧本、剧本路径或剧本文件夹时先用本工具登记来源；随后按返回的 nextTool 立即读取 longDramaWorkflow。不要跳过创作直接调用生产。",
       parameters: z.toJSONSchema(startSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
@@ -587,7 +577,7 @@ const plugin: ToolPlugin = {
     }, {
       name: "getShortDramaCreationSkill",
       label: "读取长篇短剧创作技能",
-      description: "读取默认 v1.1.1.8 长篇短剧制作技能 longDramaWorkflow 的 SKILL.md 或指定资料。剧本理解、分集、资产、导演、分镜、运镜和视频提示词必须由 Agent 按该技能完成；插件只承担批次、调度、断点、同步和发行。",
+      description: "读取默认 v1.1 长篇短剧制作技能 longDramaWorkflow 的 SKILL.md 或指定资料。剧本理解、分集、资产、导演、分镜、运镜和视频提示词必须由 Agent 按该技能完成；插件只承担批次、调度、断点、同步和发行。",
       promptSnippet: "创作前先读取 SKILL.md，再按技能要求读取 references，并把创作结果写入 saveTikTokDramaPlan / saveTikTokDramaEpisodes。不要把插件题材摘要当成完整创作技能。",
       parameters: z.toJSONSchema(creativeSkillSchema, { io: "input", target: "draft-07" }),
       executionMode: "sequential",
@@ -595,7 +585,7 @@ const plugin: ToolPlugin = {
         if (!context.skills) throw new Error("当前宿主未提供技能读取能力，请启用 skillOperator 或恢复工作区技能");
         const request = creativeSkillSchema.parse(params);
         const result = await context.skills.read({ name: "longDramaWorkflow", path: request.path }, signal);
-        const version = result.path.endsWith("SKILL.md") ? result.content.match(/^\s*version:\s*["']?([^"'\r\n]+)/m)?.[1]?.trim() ?? "unknown" : "1.1.1.8";
+        const version = result.path.endsWith("SKILL.md") ? result.content.match(/^\s*version:\s*["']?([^"'\r\n]+)/m)?.[1]?.trim() ?? "unknown" : "1.1";
         const value = { defaultSkill: "长篇短剧制作技能", version, skill: result };
         return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }], details: value };
       },
@@ -812,7 +802,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
   }, {
     name: "runTikTokDramaProduction",
     label: "监督并执行短剧生产",
-    description: "只执行 Agent/longDramaWorkflow 已保存的制作计划：同步工作台，调用所选媒体工作流（ComfyUI 或 Tela）生成资产、分组视频、字幕、逐集母版和封面，每集完成后回写工作台 Take 和画布索引。插件不创作剧本、分镜、运镜或视频提示词；审核提示只记录控制点，不阻断执行；返回 nextAction 供持续监督循环。",
+    description: "只执行 Agent/longDramaWorkflow 已保存的制作计划：同步工作台，调用所选媒体工作流（ComfyUI）生成资产、分组视频、字幕、逐集母版和封面，每集完成后回写工作台 Take 和画布索引。插件不创作剧本、分镜、运镜或视频提示词；审核提示只记录控制点，不阻断执行；返回 nextAction 供持续监督循环。",
     promptSnippet: "仅执行已由 Agent/longDramaWorkflow 保存的计划。nextAction=recover 时立即用返回的 dramaIndex 再次调用本工具，不等待用户确认；nextAction 为 blocked 或 done 时才停止。",
     parameters: z.toJSONSchema(runSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
@@ -952,7 +942,7 @@ function createProductionTools(context: ToolContext, defaults: z.infer<typeof co
   }, {
     name: "setTikTokDramaModels",
     label: "切换当前批次工作流",
-    description: "切换当前批次后续任务使用的文生图、图像编辑、视频工作流或视频分辨率（例如 Tela 的 480P/768P/1088P），不改动已生成资产和计划。传入 providerId::modelId，工具会校验工作流类型。",
+    description: "切换当前批次后续任务使用的文生图、图像编辑、视频工作流或视频分辨率（例如 480P/768P/1088P），不改动已生成资产和计划。传入 providerId::modelId，工具会校验工作流类型。",
     parameters: z.toJSONSchema(modelsSchema, { io: "input", target: "draft-07" }),
     executionMode: "sequential",
     async execute(_id, params) {

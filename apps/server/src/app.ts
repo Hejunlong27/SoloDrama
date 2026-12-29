@@ -14,8 +14,9 @@ import { languageRequest, setLocaleFallback, translateError, translateMessage } 
 import { detectLocale, normalizeLocale } from "@solodrama/i18n";
 import { canonicalMediaProviderId, legacyMediaProviderAliases } from "@solodrama/tools-scaffold/mediaCompat";
 
-const autoInstallProviders = ["chenyu.ts", "solodramaComfy.ts", "solodramaComfyCloud.ts", "solodramaComfyHub.ts", "solodramaTela.ts", "solodramaRunningHub.ts", "solodramaRunningHubClosed.ts", "solodramaTts.ts", "solodramaQwen3Tts.ts", "solodramaZhenzhen.ts", "solodramaRest.ts"];
-const removedDefaultProviders = ["apiMart.ts", "metaso.ts"];
+const autoInstallProviders = ["chenyu.ts", "solodramaComfy.ts", "solodramaComfyCloud.ts", "solodramaComfyHub.ts", "solodramaRunningHub.ts", "solodramaRunningHubClosed.ts", "solodramaTts.ts", "solodramaQwen3Tts.ts", "solodramaZhenzhen.ts"];
+const removedDefaultProviders = ["apiMart.ts", "metaso.ts", "solodramaTela.ts"];
+const removedDefaultProviderHashes = new Map([["solodramaTela.ts", "682b26e504fd222820ff2652ce74047377b34e3e1c63163d3ca057aa2588c7b8"]]);
 
 async function removeLegacyBuiltinTools(directory: string) {
   const file = resolve(directory, "localTts.tool.js");
@@ -32,6 +33,22 @@ async function removeLegacyBuiltinTools(directory: string) {
   } catch { /* 非法旧工具元数据交给插件列表显示错误，不在这里删除。 */ }
 }
 
+async function removeRemovedBuiltinNodes(directory: string) {
+  for (const name of ["longVideoGenerationNode.umd.js"]) {
+    const file = resolve(directory, name);
+    const source = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    });
+    if (!source) continue;
+    try {
+      const header = source.match(/^\/\*! solodramaNode:([^\r\n]*) \*\//)?.[1];
+      const metadata = JSON.parse(header ?? "") as { author?: unknown };
+      // 仅移除仍由当前发行版安装的旧内置节点；用户自建或改写的同名节点保留。
+      if (metadata.author === "SoloDrama") await unlink(file);
+    } catch { /* 非法旧节点元数据交给插件列表显示错误，不在这里删除。 */ }
+  }
+}
 async function pluginTreeRevision(roots: (string | undefined)[]) {
   const hash = createHash("sha256");
   async function walk(root: string, directory: string) {
@@ -135,7 +152,10 @@ export async function createApp({
         const bundled = resolve(providersRoot, "media", name);
         const [installedSource, bundledSource] = await Promise.all([readFile(installed).catch(() => undefined), readFile(bundled).catch(() => undefined)]);
         // ACT: 只删除仍与发行包完全一致的内置副本；用户修改过的 Provider 继续保留。
-        if (installedSource && bundledSource && installedSource.equals(bundledSource)) {
+        const removedHash = removedDefaultProviderHashes.get(name);
+        const matchesBundled = !!installedSource && !!bundledSource && installedSource.equals(bundledSource);
+        const matchesRemoved = !!installedSource && !!removedHash && createHash("sha256").update(installedSource).digest("hex") === removedHash;
+        if (installedSource && (matchesBundled || matchesRemoved)) {
           await unlink(installed).catch((error: NodeJS.ErrnoException) => {
             if (error.code !== "ENOENT") throw error;
           });
@@ -151,7 +171,10 @@ export async function createApp({
   if (dataDirectory && toolsRoot)
     await initializePlugins(resolve(dataDirectory, "tools"), toolsRoot, /^[a-z][a-zA-Z0-9]*\.tool\.js$/, builtinRevision);
   if (dataDirectory) await removeLegacyBuiltinTools(resolve(dataDirectory, "tools"));
-  if (dataDirectory && nodesRoot) await initializePlugins(resolve(dataDirectory, "nodes"), nodesRoot, /^[a-z][a-zA-Z0-9]*\.umd\.js$/, builtinRevision);
+  if (dataDirectory && nodesRoot) {
+    await initializePlugins(resolve(dataDirectory, "nodes"), nodesRoot, /^[a-z][a-zA-Z0-9]*\.umd\.js$/, builtinRevision);
+    await removeRemovedBuiltinNodes(resolve(dataDirectory, "nodes"));
+  }
   if (dataDirectory && extRoot) {
     const { default: initializeExt } = await import("@/utils/plugins/initializeExt");
     await initializeExt(resolve(dataDirectory, "ext"), extRoot, builtinRevision);

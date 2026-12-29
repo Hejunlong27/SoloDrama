@@ -13,7 +13,6 @@ import * as mediaPreview from "@/utils/media/preview";
 import * as comfyHub from "@/utils/comfyHub";
 import * as production from "@/utils/production";
 import * as projectBudget from "@/utils/projectBudget";
-import * as longVideo from "@/utils/longVideo";
 import * as dreamina from "@/utils/dreamina";
 import * as ffmpeg from "@/utils/ffmpeg";
 import * as pluginInstall from "@/utils/plugins/install";
@@ -60,7 +59,6 @@ export default {
   comfyHub,
   production,
   projectBudget,
-  longVideo,
   dreamina,
   ffmpeg,
   pluginInstall,

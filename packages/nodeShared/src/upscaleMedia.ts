@@ -59,12 +59,13 @@ const workflowDefinitions: WorkflowDefinitions = {
       namePattern: /seedvr.*视频.*放大/i,
       resolutions: [{ value: "1080", label: "1080P" }, { value: "1440", label: "1440P" }, { value: "2160", label: "2160P" }],
     },
+    // ACT: 模式键 topaz 保留用于兼容已保存画布；实际调度已替换为 RelayVSR 2x + RIFE 补帧工作流。
     topaz: {
       id: "d8a4e2c6-1f7b-4c39-8a52-6e0d3b9f7c15",
-      label: "Topaz 视频高清放大",
-      description: "使用社区 TopazVideoAI 节点和已授权 Topaz Video，支持目标分辨率与可选补帧。",
-      namePattern: /topaz/i,
-      resolutions: [{ value: "1080", label: "1080P" }, { value: "1440", label: "1440P" }, { value: "2160", label: "2160P" }],
+      label: "RelayVSR 视频高清放大",
+      description: "RelayVSR 2x 超分 + RIFE 补帧，保留原音轨。",
+      namePattern: /relayvsr/i,
+      resolutions: [{ value: "2x", label: "2x（跟随源分辨率）" }],
     },
   },
 };
@@ -113,14 +114,6 @@ function targetDimensions(resolution: number, aspectRatio: number | undefined) {
     : { width: align(resolution), height: align(resolution / safeRatio) };
 }
 
-function topazUpscaleFactor(resolution: number, sourceWidth: number | undefined, sourceHeight: number | undefined) {
-  const width = Number(sourceWidth);
-  const height = Number(sourceHeight);
-  const sourceShortSide = Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 ? Math.min(width, height) : resolution / 2;
-  // ACT: Topaz 节点接受 1.0-4.0 的缩放倍数；最终仍由 ImageScale 精确校正到目标分辨率。
-  return Math.min(4, Math.max(1, Math.round(resolution / sourceShortSide * 2) / 2));
-}
-
 export function getUpscaleRequestConfig(mediaType: "image" | "video", mode: MediaUpscaleMode, resolution: string | number, options: UpscaleRequestOptions = {}) {
   const numericResolution = Number(resolution);
   if (mediaType === "image") {
@@ -147,19 +140,8 @@ export function getUpscaleRequestConfig(mediaType: "image" | "video", mode: Medi
     };
   }
   if (mode === "seedvr") return { resolution: numericResolution, maxResolution: Math.max(6000, numericResolution * 2) };
-  const dimensions = targetDimensions(numericResolution, options.aspectRatio);
-  const interpolation = options.interpolation === true;
-  const interpolationFps = Number(options.interpolationFps) === 45 ? 45 : 30;
-  return {
-    upscaleFactor: topazUpscaleFactor(numericResolution, options.sourceWidth, options.sourceHeight),
-    upscaleModel: "prob-4",
-    outputWidth: dimensions.width,
-    outputHeight: dimensions.height,
-    enableInterpolation: interpolation,
-    interpolationFps,
-    targetFrameRate: interpolation ? interpolationFps : 0,
-    interpolationModel: "apo-8",
-  };
+  // ACT: RelayVSR 固定按源分辨率放大 2 倍；interpolation 缺省开启 RIFE 2x 补帧，显式 false 时只做 2x 超分。
+  return { enableInterpolation: options.interpolation !== false, interpolationMultiplier: 2 };
 }
 
 export function useMediaUpscale(mediaType: "image" | "video", source: Readonly<Ref<NodeMediaValue | undefined>>) {
@@ -184,7 +166,7 @@ export function useMediaUpscale(mediaType: "image" | "video", source: Readonly<R
     const resolutionLabel = definition.resolutions.find(item => item.value === resolution)?.label ?? resolution;
     const sourceLabel = String(node.data.label || (mediaType === "video" ? "视频" : "图片"));
     const label = request.label?.trim() || `${sourceLabel} · ${definition.label} ${resolutionLabel}`;
-    const interpolation = request.mode === "topaz" && request.interpolation === true;
+    const interpolation = request.mode === "topaz" && request.interpolation !== false;
     const interpolationFps = Number(request.interpolationFps) === 45 ? 45 : 30;
     const width = 340;
     const height = 360;

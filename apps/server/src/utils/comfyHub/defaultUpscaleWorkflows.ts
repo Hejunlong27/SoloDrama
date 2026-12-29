@@ -1,7 +1,6 @@
 import type { RuntimeComfyWorkflow } from "./store";
 
 const createdAt = 1;
-const topazDefaultInstallPath = "C:\\Program Files\\Topaz Labs LLC\\Topaz Video";
 const rtxImageApiWorkflow = {
   "1": { class_type: "LoadImage", inputs: { image: "" }, _meta: { title: "加载原图" } },
   "2": { class_type: "SolodramaRtxImageUpscale", inputs: { image: ["1", 0], resolution: 1080, quality: "ULTRA" }, _meta: { title: "RTX 图像超分" } },
@@ -46,47 +45,44 @@ const seedvrVideoMapping = {
     { type: "inputNumber", field: "maxResolution", title: "最大输出边", value: 6000, props: { min: 1080, max: 12000, step: 64 } },
   ],
 };
-const topazVideoApiWorkflow = {
+const relayVsrVideoApiWorkflow = {
   "1": { class_type: "LoadVideo", inputs: { file: "" }, _meta: { title: "加载原视频" } },
   "2": { class_type: "GetVideoComponents", inputs: { video: ["1", 0] }, _meta: { title: "拆分视频组件" } },
-  "3": { class_type: "TopazVideoAI", inputs: { images: ["2", 0], audio: ["2", 1], enable_upscale: true, upscale_factor: 2, upscale_model: "prob-4", compression: 1, noise: 0, details: 0, halo: 0, blur: 0, preblur: 0, enable_interpolation: false, input_fps: 30, interpolation_multiplier: ["7", 0], interpolation_model: "apo-8", use_gpu: true, topaz_ffmpeg_path: topazDefaultInstallPath, force_topaz_ffmpeg: true, save_video: false, filename_prefix: "solodrama_topaz_upscale" }, _meta: { title: "Topaz 放大与补帧" } },
-  "4": { class_type: "ImageScale", inputs: { image: ["3", 0], upscale_method: "lanczos", width: 1080, height: 1920, crop: "disabled" }, _meta: { title: "校正到目标分辨率" } },
-  "5": { class_type: "ComfyMathExpression", inputs: { "values.a": ["2", 2], "values.b": 0, expression: "max(a, b)" }, _meta: { title: "校正输出帧率" } },
-  "6": { class_type: "VHS_VideoCombine", inputs: { images: ["4", 0], audio: ["2", 1], frame_rate: ["5", 0], loop_count: 0, filename_prefix: "solodrama_topaz_upscale", format: "video/h265-mp4", pingpong: false, save_output: true, pix_fmt: "yuv420p10le", crf: 18, save_metadata: true }, _meta: { title: "保存 Topaz 放大视频" } },
-  "7": { class_type: "ComfyMathExpression", inputs: { "values.a": ["2", 2], "values.b": 30, expression: "max(1, b / max(a, 1))" }, _meta: { title: "按源帧率计算补帧倍率" } },
+  "3": { class_type: "UNETLoader", inputs: { unet_name: "relayvsr_x2_lightx2v_int8_convrot.safetensors", weight_dtype: "default" }, _meta: { title: "RelayVSR 2x 模型" } },
+  "4": { class_type: "VAELoader", inputs: { vae_name: "relayvsr_flash_vae_x2_fp32.safetensors" }, _meta: { title: "RelayVSR Flash VAE" } },
+  "5": { class_type: "RelayVSRConditioning", inputs: { model: ["3", 0], images: ["2", 0] }, _meta: { title: "RelayVSR 条件与潜空间" } },
+  "6": { class_type: "KSampler", inputs: { model: ["3", 0], seed: 313772812650022, steps: 1, cfg: 1, sampler_name: "euler", scheduler: "simple", positive: ["5", 0], negative: ["5", 0], latent_image: ["5", 1], denoise: 1 }, _meta: { title: "RelayVSR 单步采样" } },
+  "7": { class_type: "VSRDecode", inputs: { vae: ["4", 0], samples: ["6", 0], images: ["2", 0], detail: 1 }, _meta: { title: "VSR 解码" } },
+  "8": { class_type: "CreateVideo", inputs: { images: ["7", 0], fps: ["2", 2], audio: ["2", 1], bit_depth: "auto", color_space: "sRGB", chroma_subsampling: "auto", codec: "none" }, _meta: { title: "合成 2x 放大视频" } },
+  "9": { class_type: "FrameInterpolationModelLoader", inputs: { model_name: "rife_v4.25.safetensors" }, _meta: { title: "加载 RIFE v4.25" } },
+  "10": { class_type: "GetVideoComponents", inputs: { video: ["8", 0] }, _meta: { title: "拆分放大结果" } },
+  "11": { class_type: "PrimitiveInt", inputs: { value: 2 }, _meta: { title: "补帧倍率" } },
+  "12": { class_type: "FrameInterpolate", inputs: { interp_model: ["9", 0], images: ["10", 0], multiplier: ["11", 0] }, _meta: { title: "RIFE 补帧" } },
+  "13": { class_type: "ComfyMathExpression", inputs: { expression: "min(abs(b), 16) * a", "values.a": ["10", 2], "values.b": ["11", 0] }, _meta: { title: "计算输出帧率" } },
+  "14": { class_type: "PrimitiveBoolean", inputs: { value: true }, _meta: { title: "按倍率调整帧率" } },
+  "15": { class_type: "ComfySwitchNode", inputs: { switch: ["14", 0], on_false: ["10", 2], on_true: ["13", 0] }, _meta: { title: "选择输出帧率" } },
+  "16": { class_type: "CreateVideo", inputs: { images: ["12", 0], fps: ["15", 0], audio: ["10", 1], bit_depth: "auto", color_space: "sRGB", chroma_subsampling: "auto", codec: "none" }, _meta: { title: "合成补帧视频" } },
+  "17": { class_type: "ComfySwitchNode", inputs: { switch: true, on_false: ["8", 0], on_true: ["16", 0] }, _meta: { title: "选择补帧输出" } },
+  "18": { class_type: "SaveVideo", inputs: { video: ["17", 0], filename_prefix: "solodrama_relayvsr", format: "auto" }, _meta: { title: "保存放大视频" } },
 };
-const topazVideoMapping = {
+const relayVsrVideoMapping = {
   videos: [["1", "file"]],
-  prefix: ["6", "filename_prefix"],
-  width: ["4", "width"],
-  height: ["4", "height"],
-  resolutionOptions: ["1080", "1440", "2160"],
+  prefix: ["18", "filename_prefix"],
   extra: {
-    upscaleFactor: ["3", "upscale_factor"],
-    upscaleModel: ["3", "upscale_model"],
-    enableInterpolation: ["3", "enable_interpolation"],
-    interpolationFps: ["7", "values.b"],
-    targetFrameRate: ["5", "values.b"],
-    outputWidth: ["4", "width"],
-    outputHeight: ["4", "height"],
-    compression: ["3", "compression"],
-    noise: ["3", "noise"],
-    details: ["3", "details"],
-    halo: ["3", "halo"],
-    blur: ["3", "blur"],
-    preblur: ["3", "preblur"],
-    topazInstallPath: ["3", "topaz_ffmpeg_path"],
+    enableInterpolation: ["17", "switch"],
+    interpolationMultiplier: ["11", "value"],
+    detail: ["7", "detail"],
   },
   configRules: [
-    { type: "select", field: "upscaleModel", title: "Topaz 模型", value: "prob-4", options: [{ label: "Proteus（prob-4）", value: "prob-4" }] },
-    { type: "switch", field: "enableInterpolation", title: "Topaz 补帧", value: false },
-    { type: "select", field: "interpolationFps", title: "目标帧率", value: 30, options: [{ label: "30 fps", value: 30 }, { label: "45 fps", value: 45 }] },
-    { type: "input", field: "topazInstallPath", title: "Topaz 安装目录", value: topazDefaultInstallPath, info: "目录中需包含 ffmpeg.exe；标准安装位置通常无需修改。", props: { placeholder: topazDefaultInstallPath } },
+    { type: "switch", field: "enableInterpolation", title: "RIFE 补帧（帧率×2）", value: true },
+    { type: "inputNumber", field: "interpolationMultiplier", title: "补帧倍率", value: 2, props: { min: 2, max: 4, step: 1 } },
+    { type: "inputNumber", field: "detail", title: "放大细节", value: 1, props: { min: 0, max: 1, step: 0.05 } },
   ],
-};const upscaleWorkflows: RuntimeComfyWorkflow[] = [
+};
+const upscaleWorkflows: RuntimeComfyWorkflow[] = [
   { id: "9f5c2f10-3d4b-4f8a-b7c1-2e6a8d0f4a31", name: "SoloDrama RTX 图像高清放大", description: "使用 NVIDIA RTX Video Super Resolution 处理单张图片，保留原构图和色彩，可按目标短边放大。", category: "高清放大", type: "image", format: "api", apiWorkflow: JSON.stringify(rtxImageApiWorkflow, null, 2), sourceWorkflow: JSON.stringify(rtxImageApiWorkflow, null, 2), mapping: JSON.stringify(rtxImageMapping, null, 2), requiredNodes: ["LoadImage", "SolodramaRtxImageUpscale", "SaveImage"], requiredModels: [], sourceType: "local", sourceRef: "SoloDrama 高清放大工作流", version: 1, versions: [], createdAt, updatedAt: createdAt },
   { id: "e5c7a1b3-9f4d-4c28-8a61-3b2e7d0f5c94", name: "SoloDrama RTX VSR 视频高清放大", description: "使用 NVIDIA RTX Video Super Resolution 流式放大视频，保留原音轨，支持 1080P、1440P 和 2160P 输出。", category: "高清放大", type: "video", format: "api", apiWorkflow: JSON.stringify(rtxVideoApiWorkflow, null, 2), sourceWorkflow: JSON.stringify(rtxVideoApiWorkflow, null, 2), mapping: JSON.stringify(rtxVideoMapping, null, 2), requiredNodes: ["SolodramaRtxVsr"], requiredModels: [], sourceType: "local", sourceRef: "SoloDrama RTX VSR 工作流", version: 2, versions: [], createdAt, updatedAt: createdAt },
   { id: "b6f1a7d2-8c4e-4a19-9e3b-7d5c0a2f6b84", name: "SoloDrama SeedVR2 视频高清放大", description: "使用 SeedVR2 3B FP8 与 FP16 VAE 放大视频，保留音轨并输出 H.265 视频，支持 1080P、1440P 和 2160P。", category: "高清放大", type: "video", format: "api", apiWorkflow: JSON.stringify(seedvrVideoApiWorkflow, null, 2), sourceWorkflow: JSON.stringify(seedvrVideoApiWorkflow, null, 2), mapping: JSON.stringify(seedvrVideoMapping, null, 2), requiredNodes: ["LoadVideo", "GetVideoComponents", "SeedVR2LoadDiTModel", "SeedVR2LoadVAEModel", "SeedVR2VideoUpscaler", "VHS_VideoCombine"], requiredModels: ["seedvr2_ema_3b_fp8_e4m3fn.safetensors", "ema_vae_fp16.safetensors"], sourceType: "local", sourceRef: "SoloDrama SeedVR2 视频放大工作流", version: 2, versions: [], createdAt, updatedAt: createdAt },
-  { id: "d8a4e2c6-1f7b-4c39-8a52-6e0d3b9f7c15", name: "SoloDrama Topaz 视频高清放大", description: "使用社区 ComfyUI-TopazVideoAI 节点调用已授权的 Topaz Video，支持 1080P、1440P、2160P 目标分辨率，以及可选 30fps/45fps 补帧。", category: "高清放大", type: "video", format: "api", apiWorkflow: JSON.stringify(topazVideoApiWorkflow, null, 2), sourceWorkflow: JSON.stringify(topazVideoApiWorkflow, null, 2), mapping: JSON.stringify(topazVideoMapping, null, 2), requiredNodes: ["LoadVideo", "GetVideoComponents", "TopazVideoAI", "ImageScale", "ComfyMathExpression", "VHS_VideoCombine"], requiredModels: [], sourceType: "local", sourceRef: "https://github.com/sh570655308/ComfyUI-TopazVideoAI", version: 7, versions: [], createdAt, updatedAt: createdAt },
+  { id: "d8a4e2c6-1f7b-4c39-8a52-6e0d3b9f7c15", name: "SoloDrama RelayVSR 视频高清放大", description: "使用 RelayVSR 2x（LightX2V INT8）与 Flash VAE 放大视频并保留原音轨，可选用 RIFE v4.25 补帧并同步提升输出帧率。", category: "高清放大", type: "video", format: "api", apiWorkflow: JSON.stringify(relayVsrVideoApiWorkflow, null, 2), sourceWorkflow: JSON.stringify(relayVsrVideoApiWorkflow, null, 2), mapping: JSON.stringify(relayVsrVideoMapping, null, 2), requiredNodes: ["LoadVideo", "GetVideoComponents", "UNETLoader", "VAELoader", "RelayVSRConditioning", "KSampler", "VSRDecode", "CreateVideo", "FrameInterpolationModelLoader", "PrimitiveInt", "FrameInterpolate", "ComfyMathExpression", "PrimitiveBoolean", "ComfySwitchNode", "SaveVideo"], requiredModels: ["relayvsr_x2_lightx2v_int8_convrot.safetensors", "relayvsr_flash_vae_x2_fp32.safetensors", "rife_v4.25.safetensors"], sourceType: "local", sourceRef: "用户提供：RelayVSR_2x4x_补帧.json", version: 8, versions: [], createdAt, updatedAt: createdAt },
 ];
 export default upscaleWorkflows;

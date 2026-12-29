@@ -2,7 +2,7 @@
   <img src="./packages/assets/logo.svg" width="116" height="116" alt="SoloDrama" />
   <h1>SoloDrama</h1>
   <p><strong>A local-first AI workspace for short-drama creation and production</strong></p>
-  <p>Script · Assets · Storyboard · Tela Workflow Video · First Frame · Long-Video Continuity · Takes · Sound · Timeline · Final Cut</p>
+  <p>Script · Assets · Storyboard · ComfyUI Workflow Video · First Frame · Long-Video Continuity · Takes · Sound · Timeline · Final Cut</p>
   <p><strong>English</strong> | <a href="./README.md">简体中文</a></p>
 </div>
 
@@ -11,7 +11,7 @@ SoloDrama is a desktop AI production platform for vertical short dramas, comic d
 You can create a single short episode or maintain stable assets and production records across a full series. Project files, references, generated outputs, model parameters, task state, and human confirmations all remain in the workspace instead of depending on any single model call. The current branch also adds production governance, batch execution, project budgets, single-user remote control, and external Agent MCP control.
 
 > Current version 2.3.1: unifies Closed Model APIs and the ComfyUI Connection Center, adds Zhenzhen AI LLM, multi-key API management, Seedance 2.6 Flash Lowprice, and optimized Moss default workflows; embeds the canvas in the short-drama workbench and fixes grouped Take previews and standard deliverable paths. Read the [SoloDrama 2.3.1 release article](./docs/updates/solodramaV231Update.md) for the full update notes.
-> The release also retains Tela workflow video, long-video stitching, single-user local creation, paired-device remote control, and external Agent MCP control for WorkBuddy, Codex, and other clients.
+> The release also retains long-video continuity, single-user local creation, paired-device remote control, and external Agent MCP control for WorkBuddy, Codex, and other clients.
 
 ## Release Focus
 
@@ -179,7 +179,7 @@ The Long-Form Drama Skill (`longDramaWorkflow`) writes video prompts per confirm
 ## Continuous Short-Drama Pipeline
 
 - The pipeline starts from the user-provided script text, file, or directory, then the Agent reads `longDramaWorkflow` to create the plan. The plugin does not replace Agent creation or start production before the plan is saved.
-- After the Agent completes scripts, episodes, assets, storyboards, and video prompts, the pipeline manages scheduling, Tela / ComfyUI media execution, retries, checkpoint recovery, workbench synchronization, and delivery.
+- After the Agent completes scripts, episodes, assets, storyboards, and video prompts, the pipeline manages scheduling, ComfyUI media execution, retries, checkpoint recovery, workbench synchronization, and delivery.
 - Review checklists and pacing guidance are advisory rather than blocking gates: roughly 65 seconds per episode, no more than 6 seconds per shot, a 2–3 second average, and 8–12 second video task groups.
 - Each tool response returns the next action. A single failed task does not stop other executable tasks; only configuration, permission, or user-stop conditions block the loop.
 
@@ -193,23 +193,11 @@ The ComfyUI center manages instances, workflows, node capabilities, model depend
 - Supports reference-image, first-frame, last-frame, video, and audio input mappings.
 - Video workflows expose duration, resolution, and sampler steps in the node.
 - Resolution is converted from the selected ratio and aligned to 64-pixel multiples for compatible video dimensions.
-- Built-in workflows include MiniMax H3 Image, Moss, Qwen Image, SeedVR2, RTX VSR, and MiniMax H3 short-drama video.
-- `MiniMax H3 短剧视频 Pika 6步加速（种子锁定版）` uses nine image slots, editable resolution and sampler steps, a locked seed, and an output prefix.
+- Built-in workflows include Moss text-to-image, optimized Moss text-to-image, Moss MJ optimized text-to-image, Qwen Image editing, MiniMax H3 short-drama video (Pika accelerated stable), SeedVR2 reference upscaling, RTX VSR, SeedVR2 and RelayVSR upscaling.
+- `MiniMax H3 短剧视频（Pika 加速稳定版）` supports up to six reference images and three reference audios, with 9:16/16:9, 1MP/0.8MP/0.5MP, 5–15 second durations, seed, sampler steps, and an output prefix.
 
 Instance health checks inspect available nodes and models. Queued tasks can be cancelled precisely; when a running task has no reliable targeted cancellation capability, SoloDrama only stops local waiting and does not issue a global interrupt without a target ID.
 
-
-## Tela Workflow Video
-
-Tela is available as an optional Workflow Video engine in canvas video nodes, storyboard shot groups, episode first-frame generation, and continuous video flows. Its default resolution is 768P.
-
-- Display name: `MiniMax H3 Balanced Accelerated (Tela)`, category `Workflow Video`.
-- Resolutions: default `768P`, with `480P / 768P / 1088P`.
-- Preset: reuses the ONEDRAMA cloud-image configuration with 8-step turbo, Spark, 24fps, `sampler=euler`, `cfg=1.0`, `shift=6/3`, `dit=int8`, and `vae-video-dec=int8`.
-- Base model: prefers the balanced `minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors`, avoiding an additional H3 base model in the Xiangong Cloud image.
-- Inputs: text, first frame, up to 9 reference images, 3 video references, and 3 audio references as declared by the model. The primary workflow currently uses storyboard images, characters, locations, props, and voice references.
-- Deployment: `TELA_HOME`, `TELA_MODELS`, `TELA_CACHE`, and `TELA_QUANT_TEXT` configure installation, model, cache, and text-encoder quantization paths.
-- Next step: video-reference input is reserved; video editing, re-creation, and reproduction workflows will build on this foundation.
 
 ## Providers and Models
 
@@ -217,13 +205,10 @@ Tela is available as an optional Workflow Video engine in canvas video nodes, st
 | --- | --- |
 | Language models | OpenCode Go, Command Code, DeepSeek, Zhenzhen AI LLM, OpenAI Chat Completions-compatible services, Ollama, and local models |
 | ComfyUI | Local, LAN, and cloud instances; UI/API workflows; multi-instance scheduling; image, video, and audio tasks |
-| Tela | Local MiniMax H3 balanced accelerated workflow; 480P / 768P / 1088P; image, video, and voice references |
 | RunningHub | AI Apps, closed-source models, China/international sites, task recovery, and balance queries |
 | Zhenzhen AI | Image, Muse Video, MiniMax H3 ComfyUI Max, capability probing, and cost limits |
 | TTS | OpenAI TTS-compatible endpoints, local/self-hosted IndexTTS, and third-party speech APIs |
 | Post-production | FFmpeg, NVIDIA RTX VSR, Jianying drafts, cover design, and pipeline rendering |
-
-`REST Video Model` / `REST Image Model` is the built-in `solodramaRest` declarative REST adapter placeholder, not a specific model. It is disabled by default and stays out of model selectors until explicitly enabled with a `baseUrl`.
 
 Provider registration links:
 
@@ -244,10 +229,6 @@ Provider registration links:
 ### Storyboard and Video Prompts
 
 ![SoloDrama storyboard and video prompts](./docs/images/solodrama/workbench.png)
-
-### Tela Workflow Video and Resolution Selection
-
-![SoloDrama Tela workflow video](./docs/images/solodrama/shotStudio.png)
 
 ### Characters and Asset Design
 

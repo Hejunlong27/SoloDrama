@@ -82,7 +82,6 @@ modelGateway.enabled()
 - `utils/production/ai.ts` 的 `generateText` 直接调用 `streamAi`，没有经过 `modelGateway.run`，在路由模式/本地模式下都没有统一 Project Budget ledger；这是需要优先修复的文本费用缺口。
 - `apps/server/src/routes/ai/media/generate.ts` 不带 taskId 且 modelGateway 关闭时直接调用 `generateMedia`，不进入 `mediaTasks`。
 - `apps/server/src/agent/tools/index.ts` 在 modelGateway 关闭时直接调用 `generateMedia`。
-- `utils/production/longVideo/executor.ts` 使用 Tela serve session 的 `session.render`，是本地 GPU 执行路径，不经过 `mediaTasks`/Wallet，也没有项目预算记录。
 - Canvas 节点的媒体生成最终通过 `/api/ai/media/generate` 或 Agent 工具进入，但当前没有统一项目预算服务，因此无法保证所有来源都被同一门禁覆盖。
 - `packages/nodeShared/src/components/budgetControl.vue` 与 Agent `projectBudget` 工具直接修改项目预算文件，不属于服务端统一预算服务。
 
@@ -447,7 +446,6 @@ Project Budget 和 Wallet 各自记录独立状态，不共享账本。
 | Production 单项媒体生成 | `mediaTasks.start` | mediaTasks 统一预算适配器，传入 production target/batch 关联 |
 | Batch Worker 媒体项 | `mediaTasks.start` | BatchBudgetPort 转真实 ProjectBudgetService，使用 batchId/batchItemId/attemptId |
 | 多分集逐镜视频 | `startProductionGeneration` → mediaTasks | 每段 Attempt 独立 Project Budget 预占，父 episodeVideoJob 关联 |
-| Tela 长视频 | `tela` serve session 直接渲染 | 新增 LongVideoBudgetAdapter：分段渲染前后预留/结算/释放，关联 jobId/segmentIndex |
 | Canvas 媒体节点 | `/api/ai/media/generate` 或 Agent | 统一进入 mediaTasks 或预算适配器，传 canvasPath/nodeId |
 | Agent 媒体生成 | `mediaTasks` 或本地 `generateMedia` | 移除直接 `generateMedia` 绕过，全部经过统一媒体预算适配器 |
 | `/api/ai/media/generate` | mediaTasks 或本地 generateMedia | 不带 taskId 也走统一 mediaTasks/预算路径 |
@@ -533,8 +531,7 @@ GET  /api/production/budget/ledger?directory=...&batchId=...&limit=...&offset=..
 1. 当前本地文件锁不是分布式锁；多实例部署前必须替换为数据库事务/条件更新。
 2. Wallet 与预算文件是跨存储协调，存在可恢复窗口，不宣称跨 Store ACID。
 3. 价格能力因 provider 而异；无可靠金额必须进入 unknown/pendingReview，不能强行用报价替代实际结算。
-4. Tela 本地 GPU、本地 TTS 等本地执行器可能是 0 成本或未知成本，必须依据 provider 真实价格声明，不按“未调用 Wallet”推导 0。
-5. 长视频当前执行器直接使用 Tela，不是 mediaTasks；必须通过专用预算适配器接入，不得直接放过。
+4. 本地 TTS 等本地执行器可能是 0 成本或未知成本，必须依据 provider 真实价格声明，不按“未调用 Wallet”推导 0。
 6. 文本模型 `generateText` 当前绕过 `modelGateway.run`，需要作为 PB-05 的硬修复项。
 7. 旧 Agent `projectBudget` 工具和 `budgetControl.vue` 的直写路径必须在 PB-05/PB-07 收口，否则仍存在绕过。
 8. 预算文件 ledger 会随历史增长，本阶段采用有界/可审计读取和分页；不通过删除历史控制文件大小。

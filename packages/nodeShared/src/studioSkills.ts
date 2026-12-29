@@ -113,7 +113,7 @@ export const studioSkillRegistry: StudioSkillRegistryEntry[] = [{
   execution: "localSkill",
   localSkillName: "longDramaWorkflow",
   sceneScopes: ["script", "assets", "storyboard", "director", "production"],
-  version: "1.1.1.8",
+  version: "1.1",
   parameters: scriptParameters,
   outputContract: {
     kind: "productionPatch",
