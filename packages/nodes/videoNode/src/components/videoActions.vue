@@ -14,7 +14,12 @@
     <div class="videoActionPanel nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop>
       <template v-if="action === 'trim' || action === 'removeSubtitles'">
         <p v-if="preparingPreview || previewError" class="actionHint" role="status">{{ preparingPreview ? '正在生成兼容预览…' : previewError }}</p>
-        <video ref="preview" class="clipPreview" :src="playbackSrc" controls playsinline preload="auto" :aria-label="action === 'trim' ? '裁剪片段预览' : '去除字幕预览'" @loadeddata="readDuration" @timeupdate="readTime" @play="playSelection" @error="duration = 0; handleError($event)" />
+        <div ref="previewShell" class="previewShell">
+          <video ref="preview" class="clipPreview" :src="playbackSrc" controls playsinline preload="auto" :aria-label="action === 'trim' ? '裁剪片段预览' : '去除字幕预览'" @loadeddata="onPreviewLoaded" @timeupdate="readTime" @play="playSelection" @error="duration = 0; handleError($event)" />
+          <div v-if="action === 'removeSubtitles' && subtitleMode === 'ai' && subtitleDetect === 'manual'" class="subtitleOverlay" :class="{ disabled: processing || disabled }" @pointerdown="beginRegionDraw" @pointermove="moveRegionDraw" @pointerup="endRegionDraw" @pointercancel="endRegionDraw">
+            <div v-if="displayRegion" class="subtitleRegion" :style="displayRegionStyle" aria-hidden="true" />
+          </div>
+        </div>
         <div v-if="action === 'trim'" class="clipTimeline" :class="{ unavailable: processing || !duration }">
           <div class="timelineHeader">
             <span>拖动左右边界，选择保留的片段</span>
@@ -66,22 +71,48 @@
         <div v-else class="subtitleOptions">
           <div class="sectionLabel">处理方式</div>
           <el-radio-group v-model="subtitleMode" :disabled="processing" aria-label="字幕去除方式">
+            <el-radio-button value="ai">AI 智能修复</el-radio-button>
             <el-radio-button value="repair">边缘修复</el-radio-button>
             <el-radio-button value="crop">裁掉底部</el-radio-button>
           </el-radio-group>
-          <label class="subtitleHeight"><span>字幕区域高度</span><el-input-number v-model="subtitleHeight" :min="5" :max="35" :step="1" controlsPosition="right" :disabled="processing" aria-label="字幕区域高度百分比" /><span>%</span></label>
-          <p class="optionHint">{{ subtitleMode === 'repair' ? '用邻近画面修复底部字幕区域，保留原画幅；复杂背景下可能有轻微涂抹感。' : '直接裁掉底部字幕区域并适配回原分辨率，字幕最干净，但会损失少量画面。' }}</p>
+          <template v-if="subtitleMode === 'ai'">
+            <div class="aiOptions">
+              <label class="optionField"><span>识别方式</span>
+                <el-radio-group v-model="subtitleDetect" :disabled="processing" size="small" aria-label="字幕识别方式">
+                  <el-radio-button value="manual">框选区域</el-radio-button>
+                  <el-radio-button value="auto">自动识别</el-radio-button>
+                </el-radio-group>
+              </label>
+              <label class="optionField"><span>修复算法</span>
+                <el-select v-model="subtitleAlgorithm" :disabled="processing" size="small" aria-label="字幕修复算法">
+                  <el-option label="快速智能（MI-GAN）" value="migan" :disabled="engineStatus ? !engineStatus.miganReady : false" />
+                  <el-option label="高画质（LaMa）" value="lama" :disabled="engineStatus ? !engineStatus.lamaReady : false" />
+                </el-select>
+              </label>
+            </div>
+            <p v-if="engineChecking" class="optionHint">正在检测本机去字幕引擎…</p>
+            <p v-else-if="engineStatus && !engineStatus.available" class="optionHint errorHint">{{ engineStatus.message || '本机去字幕引擎不可用' }}</p>
+            <p v-else-if="engineStatus" class="optionHint">{{ engineStatus.message }}。{{ subtitleDetect === 'manual' ? '在预览画面拖拽框选字幕区域（点击画面可播放/暂停定位字幕帧）；只处理框内亮色描边字幕，速度更快，也不会误删框外文字。' : '自动 OCR 定位亮色描边字幕并修复；若画面中还有其他文字，建议改用框选区域。' }}</p>
+            <div v-if="subtitleDetect === 'manual'" class="regionTools">
+              <span>{{ subtitleRegion ? '已框选字幕区域' : '请在预览画面上拖拽框选字幕区域；点击画面可播放/暂停' }}</span>
+              <el-button v-if="subtitleRegion" text size="small" :disabled="processing" @click="subtitleRegion = undefined">清除区域</el-button>
+            </div>
+          </template>
+          <template v-else>
+            <label class="subtitleHeight"><span>字幕区域高度</span><el-input-number v-model="subtitleHeight" :min="5" :max="35" :step="1" controlsPosition="right" :disabled="processing" aria-label="字幕区域高度百分比" /><span>%</span></label>
+            <p class="optionHint">{{ subtitleMode === 'repair' ? '用邻近画面修复底部字幕区域，保留原画幅；复杂背景下可能有轻微涂抹感。' : '直接裁掉底部字幕区域并保留裁切后的画面比例，字幕最干净，但会损失少量画面。' }}</p>
+          </template>
         </div>
         <p class="actionHint">{{ action === 'trim' ? (validRange ? '截取后生成新视频节点，原视频会保留。' : '请选择有效的起止时间。') : '处理完成后生成新的视频节点，原视频和音轨都会保留。' }}</p>
       </template>
       <p v-else class="actionHint">{{ action === 'extractAudio' ? '提取音轨并生成音频节点，保留原视频。' : '生成静音视频和音频两个节点，保留原视频。' }}</p>
       <div v-if="processing" class="processingStatus" role="status" aria-live="polite">
-        <el-progress :percentage="100" :indeterminate="true" :showText="false" />
-        <span>{{ cancelling ? '正在取消并清理文件…' : '正在处理视频…' }}</span>
+        <el-progress :percentage="processingPercent ?? 100" :indeterminate="processingPercent === null" :showText="false" />
+        <span>{{ cancelling ? '正在取消并清理文件…' : processingMessage || '正在处理视频…' }}</span>
       </div>
       <div class="panelActions">
         <el-button :disabled="cancelling" @click="processing ? cancel() : visible = false">{{ processing ? '取消处理' : '取消' }}</el-button>
-        <el-button type="primary" :loading="processing" :disabled="disabled || !file || (action === 'trim' && !validRange)" @click="run">{{ actionLabels[action] }}</el-button>
+        <el-button type="primary" :loading="processing" :disabled="disabled || !file || (action === 'trim' && !validRange) || (action === 'removeSubtitles' && subtitleMode === 'ai' && (engineChecking || !aiReady || (subtitleDetect === 'manual' && !subtitleRegion)))" @click="run">{{ actionLabels[action] }}</el-button>
       </div>
     </div>
   </el-dialog>
@@ -90,7 +121,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useNode, useVueFlow, type Node } from "@vue-flow/core";
-import { ElButton, ElDialog, ElInputNumber, ElMessage, ElProgress, ElRadioButton, ElRadioGroup } from "element-plus";
+import { ElButton, ElDialog, ElInputNumber, ElMessage, ElOption, ElProgress, ElRadioButton, ElRadioGroup, ElSelect } from "element-plus";
 import { useNodeFiles, useNodeFfmpeg, useNodeEvent, type WorkspaceFiles, type NodeMediaValue } from "@solodrama/nodes-scaffold/runtime";
 import { showNodeError } from "@solodrama/node-shared/showNodeError";
 import { processVideo } from "../videoProcessing";
@@ -103,6 +134,7 @@ const files = useNodeFiles();
 const loadFfmpeg = useNodeFfmpeg();
 const nodeEvent = useNodeEvent();
 const getCanvas = inject<(() => { id: string } | undefined) | undefined>("canvas", undefined);
+const getWorkspaceDirectory = inject<(() => string) | undefined>("workspaceDirectory", undefined);
 const batchHistory = inject<(action: () => Promise<void>) => Promise<void>>("batchCanvasHistory", action => action());
 const actionLabels = { extractAudio: "提取音轨", separate: "分离音视频", trim: "裁剪片段", removeSubtitles: "去除字幕" };
 const action = ref<keyof typeof actionLabels>("trim");
@@ -120,8 +152,33 @@ const currentTime = ref(0);
 const frames = ref<string[]>([]);
 const frameCount = 10;
 const dragging = ref<"start" | "end">();
-const subtitleMode = ref<"repair" | "crop">("repair");
+const previewShell = ref<HTMLDivElement>();
+const previewBox = ref({ left: 0, top: 0, width: 0, height: 0 });
+type SubtitleRemovalStatus = { available: boolean; engineVersion: string; protocolVersion: number | null; cuda: boolean; miganReady: boolean; lamaReady: boolean; message: string };
+type SubtitleRemovalStreamEvent = { type?: string; progress?: number; message?: string; width?: number; height?: number; duration?: number };
+const subtitleMode = ref<"ai" | "repair" | "crop">("ai");
+const subtitleAlgorithm = ref<"migan" | "lama">("migan");
+const subtitleDetect = ref<"auto" | "manual">("manual");
+const subtitleRegion = ref<{ x: number; y: number; width: number; height: number }>();
+const regionDraft = ref<{ x: number; y: number; width: number; height: number }>();
+const engineStatus = ref<SubtitleRemovalStatus>();
+const engineChecking = ref(false);
+const aiReady = computed(() => {
+  const status = engineStatus.value;
+  if (!status?.available) return false;
+  return subtitleAlgorithm.value === "migan" ? status.miganReady : status.lamaReady;
+});
+const processingPercent = ref<number | null>(null);
+const processingMessage = ref("");
 const subtitleHeight = ref(16);
+const displayRegion = computed(() => regionDraft.value ?? subtitleRegion.value);
+const displayRegionStyle = computed(() => {
+  const region = displayRegion.value;
+  const box = previewBox.value;
+  if (!region || !box.width || !box.height) return {};
+  return { left: `${box.left + region.x * box.width}px`, top: `${box.top + region.y * box.height}px`, width: `${region.width * box.width}px`, height: `${region.height * box.height}px` };
+});
+let regionDrawStart: { pointerId: number; target: HTMLElement; x: number; y: number } | undefined;
 const clipLimit = computed(() => duration.value < 0.01 ? duration.value : Math.floor(duration.value * 100) / 100);
 const minimumLength = computed(() => Math.min(0.01, clipLimit.value));
 const startPercent = computed(() => duration.value && Number.isFinite(start.value) ? Math.min(100, Math.max(0, start.value / duration.value * 100)) : 0);
@@ -144,6 +201,9 @@ function reset() {
   clearPreview();
   visible.value = false;
   duration.value = 0;
+  subtitleRegion.value = undefined;
+  regionDraft.value = undefined;
+  regionDrawStart = undefined;
 }
 
 watch(() => props.file?.url, reset, { flush: "sync" });
@@ -164,8 +224,171 @@ function open(value: keyof typeof actionLabels) {
   duration.value = start.value = end.value = 0;
   currentTime.value = 0;
   frames.value = [];
+  subtitleRegion.value = undefined;
+  regionDraft.value = undefined;
+  regionDrawStart = undefined;
   visible.value = true;
+  if (value === "removeSubtitles") void refreshEngineStatus();
   if (value !== "trim" && value !== "removeSubtitles") run();
+}
+
+function onPreviewLoaded(event: Event) {
+  readDuration(event);
+  refreshPreviewBox();
+}
+
+function refreshPreviewBox() {
+  const video = preview.value;
+  const shell = previewShell.value;
+  if (!video || !shell || !video.videoWidth || !video.videoHeight) {
+    previewBox.value = { left: 0, top: 0, width: 0, height: 0 };
+    return;
+  }
+  const scale = Math.min(shell.clientWidth / video.videoWidth, shell.clientHeight / video.videoHeight);
+  const width = video.videoWidth * scale;
+  const height = video.videoHeight * scale;
+  previewBox.value = { left: (shell.clientWidth - width) / 2, top: (shell.clientHeight - height) / 2, width, height };
+}
+
+function normalizedPoint(event: PointerEvent) {
+  const shell = previewShell.value;
+  if (!shell) return undefined;
+  const box = previewBox.value;
+  if (!box.width || !box.height) return undefined;
+  const rect = shell.getBoundingClientRect();
+  return {
+    x: Math.min(1, Math.max(0, (event.clientX - rect.left - box.left) / box.width)),
+    y: Math.min(1, Math.max(0, (event.clientY - rect.top - box.top) / box.height)),
+  };
+}
+
+function beginRegionDraw(event: PointerEvent) {
+  if (event.button !== 0 || processing.value || props.disabled || action.value !== "removeSubtitles" || subtitleMode.value !== "ai" || subtitleDetect.value !== "manual") return;
+  refreshPreviewBox();
+  const point = normalizedPoint(event);
+  if (!point) return;
+  event.preventDefault();
+  event.stopPropagation();
+  preview.value?.pause();
+  const target = event.currentTarget as HTMLElement;
+  target.setPointerCapture(event.pointerId);
+  regionDrawStart = { pointerId: event.pointerId, target, x: point.x, y: point.y };
+  regionDraft.value = { x: point.x, y: point.y, width: 0, height: 0 };
+}
+
+function moveRegionDraw(event: PointerEvent) {
+  if (!regionDrawStart || event.pointerId !== regionDrawStart.pointerId) return;
+  const point = normalizedPoint(event);
+  if (!point) return;
+  regionDraft.value = {
+    x: Math.min(regionDrawStart.x, point.x),
+    y: Math.min(regionDrawStart.y, point.y),
+    width: Math.abs(point.x - regionDrawStart.x),
+    height: Math.abs(point.y - regionDrawStart.y),
+  };
+}
+
+function endRegionDraw(event: PointerEvent) {
+  if (!regionDrawStart || event.pointerId !== regionDrawStart.pointerId) return;
+  const draft = regionDraft.value;
+  const start = regionDrawStart;
+  regionDrawStart = undefined;
+  if (start.target.hasPointerCapture(event.pointerId)) start.target.releasePointerCapture(event.pointerId);
+  regionDraft.value = undefined;
+  if (draft && draft.width >= 0.01 && draft.height >= 0.01) {
+    subtitleRegion.value = draft;
+  } else if (preview.value) {
+    if (preview.value.paused) void preview.value.play().catch(() => {});
+    else preview.value.pause();
+  }
+}
+
+async function refreshEngineStatus() {
+  if (engineChecking.value) return;
+  engineChecking.value = true;
+  try {
+    const response = await fetch("/api/media/subtitleRemoval/status", { headers: { "x-solodrama-workspace": "1" } });
+    const payload = await response.json().catch(() => undefined) as { data?: SubtitleRemovalStatus; message?: string } | undefined;
+    if (!response.ok || !payload?.data) throw new Error(payload?.message || "读取去字幕引擎状态失败");
+    engineStatus.value = payload.data;
+    if (!payload.data.miganReady && subtitleAlgorithm.value === "migan") subtitleAlgorithm.value = payload.data.lamaReady ? "lama" : "migan";
+    if (!payload.data.lamaReady && subtitleAlgorithm.value === "lama") subtitleAlgorithm.value = payload.data.miganReady ? "migan" : "lama";
+  } catch (error) {
+    engineStatus.value = { available: false, engineVersion: "", protocolVersion: null, cuda: false, miganReady: false, lamaReady: false, message: error instanceof Error ? error.message : "本机去字幕引擎不可用" };
+  } finally {
+    engineChecking.value = false;
+    if (subtitleMode.value === "ai" && !aiReady.value) subtitleMode.value = "repair";
+  }
+}
+
+async function processAiSubtitleRemoval(input: { source: string; output: string; signal: AbortSignal }) {
+  const directory = getWorkspaceDirectory?.();
+  if (!directory) throw new Error("当前画布未提供工作区目录");
+  const region = subtitleDetect.value === "manual" ? subtitleRegion.value : undefined;
+  if (subtitleDetect.value === "manual" && !region) throw new Error("请先在预览画面框选字幕区域");
+  processingPercent.value = 0;
+  processingMessage.value = "正在启动本机去字幕引擎…";
+  const response = await fetch("/api/media/subtitleRemoval/execute", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-solodrama-workspace": "1" },
+    body: JSON.stringify({
+      directory,
+      source: input.source,
+      output: input.output,
+      options: {
+        mode: subtitleAlgorithm.value,
+        detection: subtitleDetect.value,
+        ...(region ? { regions: [region] } : {}),
+      },
+    }),
+    signal: input.signal,
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => undefined) as { message?: string } | undefined;
+    throw new Error(payload?.message || `去字幕请求失败（HTTP ${response.status}）`);
+  }
+  if (!response.body) throw new Error("去字幕任务没有返回进度流");
+  const completion: { width?: number; height?: number; duration?: number } = {};
+  const handleEvent = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let event: SubtitleRemovalStreamEvent;
+    try { event = JSON.parse(trimmed) as SubtitleRemovalStreamEvent; }
+    catch { return; }
+    if (event.type === "progress") {
+      processingPercent.value = Math.round(Math.max(0, Math.min(1, Number(event.progress) || 0)) * 100);
+      if (event.message) processingMessage.value = event.message;
+    } else if (event.type === "warning") {
+      if (event.message) ElMessage.warning(event.message);
+    } else if (event.type === "complete") {
+      completion.width = Number(event.width) || 0;
+      completion.height = Number(event.height) || 0;
+      completion.duration = Number(event.duration) || 0;
+    } else if (event.type === "error") {
+      throw new Error(event.message || "去字幕处理失败");
+    }
+  };
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let index = buffer.indexOf("\n");
+      while (index >= 0) {
+        handleEvent(buffer.slice(0, index));
+        buffer = buffer.slice(index + 1);
+        index = buffer.indexOf("\n");
+      }
+    }
+    if (buffer.trim()) handleEvent(buffer);
+  } finally {
+    reader.releaseLock();
+  }
+  input.signal.throwIfAborted();
+  if (!completion.width || !completion.height) throw new Error("去字幕任务已结束，但没有返回有效结果");
+  return { width: completion.width, height: completion.height, duration: completion.duration ?? 0 };
 }
 
 async function createFrameAnalysis() {
@@ -364,6 +587,8 @@ async function process() {
   const current = controller = new AbortController();
   processing.value = true;
   cancelling.value = false;
+  processingPercent.value = null;
+  processingMessage.value = "";
   preview.value?.pause();
   const outputs = requiredTypes.map(type => {
     const id = crypto.randomUUID();
@@ -373,9 +598,10 @@ async function process() {
   const createdDirectories: string[] = [];
   let workspace: WorkspaceFiles | undefined;
   let committed = false;
+  const useAi = operation === "removeSubtitles" && subtitleMode.value === "ai";
   try {
     workspace = files.getWorkspaceFiles();
-    const ffmpeg = await loadFfmpeg(current.signal);
+    const ffmpeg = useAi ? undefined : await loadFfmpeg(current.signal);
     current.signal.throwIfAborted();
     await workspace.mkdir("assets").catch(error => { if (error?.response?.data?.data?.code !== "EEXIST") throw error; });
     for (const output of outputs) {
@@ -385,15 +611,17 @@ async function process() {
       createdDirectories.push(directory);
     }
     current.signal.throwIfAborted();
-    const media = await processVideo(ffmpeg, source, {
-      action: operation,
-      audioPath: outputs.find(output => output.audio)?.path,
-      videoPath: outputs.find(output => !output.audio)?.path,
-      start: clipStart,
-      end: clipEnd,
-      subtitleMode: subtitleMode.value,
-      subtitleHeight: subtitleHeight.value / 100,
-    }, current.signal);
+    const media = useAi
+      ? await processAiSubtitleRemoval({ source, output: outputs[0]!.path, signal: current.signal })
+      : await processVideo(ffmpeg!, source, {
+        action: operation,
+        audioPath: outputs.find(output => output.audio)?.path,
+        videoPath: outputs.find(output => !output.audio)?.path,
+        start: clipStart,
+        end: clipEnd,
+        subtitleMode: subtitleMode.value === "ai" ? "repair" : subtitleMode.value,
+        subtitleHeight: subtitleHeight.value / 100,
+      }, current.signal);
     current.signal.throwIfAborted();
     const width = Math.max(320, media.width && media.height ? 240 * media.width / media.height + 18 : 320);
     const x = node.computedPosition.x + node.dimensions.width + 80;
@@ -428,6 +656,8 @@ async function process() {
       if (results.some(result => result.status === "rejected" && result.reason?.response?.data?.data?.code !== "ENOENT")) ElMessage.error("部分临时媒体文件清理失败，未能全部删除。");
     }
     if (current.signal.aborted) visible.value = false;
+    processingPercent.value = null;
+    processingMessage.value = "";
     processing.value = cancelling.value = false;
     controller = undefined;
   }
@@ -436,7 +666,25 @@ async function process() {
 
 <style scoped lang="scss">
 .videoActionPanel {
+  .previewShell { position: relative; }
   .clipPreview { display: block; width: 100%; height: min(30vh, 300px); background: #0c0e13; border-radius: 12px; object-fit: contain; }
+  .subtitleOverlay {
+    position: absolute;
+    inset: 0;
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+    &.disabled { cursor: default; pointer-events: none; }
+    .subtitleRegion {
+      position: absolute;
+      box-sizing: border-box;
+      border: 2px solid var(--el-color-primary);
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--el-color-primary) 18%, transparent);
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+    }
+  }
   .clipTimeline {
     margin-top: 20px;
     padding: 16px 18px 12px;
@@ -552,7 +800,19 @@ async function process() {
     margin-top: 16px;
     .sectionLabel { color: var(--el-text-color-secondary); font-size: 12px; }
     .subtitleHeight { display: flex; align-items: center; gap: 10px; color: var(--el-text-color-regular); font-size: 13px; }
+    .aiOptions { display: grid; gap: 10px; }
+    .optionField {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--el-text-color-regular);
+      font-size: 13px;
+      :deep(.el-select) { width: 176px; }
+    }
+    .regionTools { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--el-text-color-secondary); font-size: 12px; }
     .optionHint { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
+    .errorHint { color: var(--el-color-danger); }
   }
   .actionHint { margin: 16px 0; color: var(--el-text-color-secondary); font-size: 13px; }
   .processingStatus {

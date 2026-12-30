@@ -15,6 +15,7 @@ import * as production from "@/utils/production";
 import * as projectBudget from "@/utils/projectBudget";
 import * as dreamina from "@/utils/dreamina";
 import * as ffmpeg from "@/utils/ffmpeg";
+import * as subtitleRemoval from "@/utils/subtitleRemoval";
 import * as pluginInstall from "@/utils/plugins/install";
 import * as pluginDevelopment from "@/utils/plugins/development";
 import conf, { cleanNodeMenuSettings, removeLegacySettings } from "@/utils/conf";
@@ -61,6 +62,7 @@ export default {
   projectBudget,
   dreamina,
   ffmpeg,
+  subtitleRemoval,
   pluginInstall,
   pluginDevelopment,
   conf,

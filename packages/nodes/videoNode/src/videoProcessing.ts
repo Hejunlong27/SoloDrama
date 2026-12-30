@@ -80,7 +80,7 @@ export async function processVideo(ffmpeg: BrowserFfmpegFactory, source: string,
     const bandHeight = Math.max(2, Math.round(height * subtitleHeight));
     const filter = options.action === "removeSubtitles"
       ? options.subtitleMode === "crop"
-        ? `crop=${width}:${height - bandHeight}:0:0,scale=${width}:${height}:flags=lanczos,pad=ceil(iw/2)*2:ceil(ih/2)*2`
+        ? `crop=${width}:${height - bandHeight}:0:0,pad=ceil(iw/2)*2:ceil(ih/2)*2`
         : `pad=ceil(iw/2)*2:ceil(ih/2)*2,delogo=x=2:y=${Math.max(1, height - bandHeight)}:w=${Math.max(2, width - 4)}:h=${Math.max(2, bandHeight - 2)}:show=0`
       : "pad=ceil(iw/2)*2:ceil(ih/2)*2";
     // ACT: 重编码到 H.264，按帧精度截取并兼容播放器；奇数边长只补齐到偶数，不拉伸画面。
