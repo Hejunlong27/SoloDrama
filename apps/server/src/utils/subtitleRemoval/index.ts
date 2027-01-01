@@ -3,23 +3,20 @@ import { existsSync, mkdir, realpath, rm, stat, statSync, writeAtomic } from "@s
 import conf from "@/utils/conf";
 import { prepareWorkspaceFfmpeg } from "@/utils/ffmpeg";
 
-const engineVersion = "3.42.0";
-const jobProtocolVersion = 1;
-const maxRegionCount = 8;
+const engineVersion = "lamaTorchscript";
+const maxRegionCount = 32;
 
 export type SubtitleRegion = {
   x: number;
   y: number;
   width: number;
   height: number;
+  start?: number;
+  end?: number;
 };
 
 export type SubtitleRemovalOptions = {
-  mode: "migan" | "lama";
-  detection: "auto" | "manual";
-  regions?: SubtitleRegion[];
-  maskDilate?: number;
-  maskFeather?: number;
+  regions: SubtitleRegion[];
 };
 
 export type SubtitleRemovalInput = {
@@ -31,36 +28,35 @@ export type SubtitleRemovalInput = {
 export type SubtitleRemovalEvent =
   | { type: "progress"; progress: number; message: string }
   | { type: "warning"; message: string }
-  | { type: "complete"; width: number; height: number; duration: number; elapsedMs: number; mode: string; detection: string }
+  | { type: "complete"; width: number; height: number; duration: number; elapsedMs: number }
   | { type: "error"; message: string };
 
 export type SubtitleRemovalStatus = {
   available: boolean;
   engineVersion: string;
-  protocolVersion: number | null;
   cuda: boolean;
-  miganReady: boolean;
-  lamaReady: boolean;
+  modelReady: boolean;
   message: string;
 };
 
 type ToolPaths = {
   toolHome: string;
-  vsrDir: string;
   pythonPath: string;
-  appData: string;
+  workerPath: string;
   modelPath: string;
-  miganModelPath: string;
   workRoot: string;
 };
 
 type EngineProbe = SubtitleRemovalStatus & {
-  device: "cuda:0" | "cpu";
-  torchLibDir: string;
+  device: "cuda" | "cpu";
   paths: ToolPaths;
 };
 
-type JobConfig = Record<string, unknown>;
+type WorkerRegion = {
+  start: number;
+  end: number;
+  boxes: [number, number, number, number][];
+};
 
 let cachedProbe: { at: number; value: EngineProbe } | undefined;
 
@@ -70,14 +66,6 @@ function errorStatus(message: string, status: number) {
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
-}
-
-function readConfiguredHome(): string {
-  const settings = conf.get("settings", {});
-  const section = settings.subtitleRemoval;
-  if (!section || typeof section !== "object" || Array.isArray(section)) return "";
-  const home = (section as Record<string, unknown>).home;
-  return typeof home === "string" ? home.trim() : "";
 }
 
 function isDirectory(path: string) {
@@ -90,43 +78,31 @@ function isDirectory(path: string) {
 
 export function resolveSubtitleRemovalPaths(): ToolPaths {
   const envHome = process.env.SOLODRAMA_SUBTITLE_REMOVAL_HOME?.trim() ?? "";
-  const configuredHome = readConfiguredHome();
   const dataParent = dirname(dirname(conf.path));
   const candidates = [
     envHome,
-    configuredHome,
     join(dataParent, "tools", "subtitleRemover"),
     join(process.cwd(), "tools", "subtitleRemover"),
     join(dirname(conf.path), "subtitleRemover"),
   ].filter(Boolean);
   const toolHome = resolve(candidates.find(isDirectory) ?? candidates[0] ?? join(process.cwd(), "tools", "subtitleRemover"));
   const envPython = process.env.SOLODRAMA_SUBTITLE_REMOVAL_PYTHON?.trim() ?? "";
-  const appData = join(toolHome, "appData");
   return {
     toolHome,
-    vsrDir: join(toolHome, "vsrPro"),
     pythonPath: envPython || (process.platform === "win32" ? join(toolHome, "venv", "Scripts", "python.exe") : join(toolHome, "venv", "bin", "python")),
-    appData,
-    modelPath: join(appData, "VideoSubtitleRemoverPro", "models", "lama_fp32.onnx"),
-    miganModelPath: join(appData, "VideoSubtitleRemoverPro", "models", "migan_pipeline_v2.onnx"),
+    workerPath: join(toolHome, "lamaInpaintWorker.py"),
+    modelPath: join(toolHome, "models", "lamaTorchscript.pt"),
     workRoot: join(toolHome, "work"),
   };
 }
 
-function workerEnv(paths: ToolPaths, torchLibDir = "", ffmpegDir = "") {
+function workerEnv(paths: ToolPaths, ffmpegDir = "") {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === "string") env[key] = value;
   }
-  delete env.VSR_LAMA_ONNX;
-  delete env.VSR_OPENCV_LAMA;
   Object.assign(env, {
-    VSR_MIGAN_ONNX: paths.miganModelPath,
-    VSR_GLYPH_MASK: "1",
-    APPDATA: paths.appData,
-    LOCALAPPDATA: join(paths.toolHome, "cache", "localAppData"),
     TORCH_HOME: join(paths.toolHome, "cache", "torch"),
-    HF_HOME: join(paths.toolHome, "cache", "huggingface"),
     XDG_CACHE_HOME: join(paths.toolHome, "cache"),
     TEMP: join(paths.toolHome, "temp"),
     TMP: join(paths.toolHome, "temp"),
@@ -134,20 +110,12 @@ function workerEnv(paths: ToolPaths, torchLibDir = "", ffmpegDir = "") {
     PYTHONIOENCODING: "utf-8",
   });
   const pathKey = Object.keys(env).find(key => key.toLowerCase() === "path") ?? "PATH";
-  env[pathKey] = [ffmpegDir, torchLibDir, env[pathKey]].filter(Boolean).join(delimiter);
+  env[pathKey] = [ffmpegDir, env[pathKey]].filter(Boolean).join(delimiter);
   return env;
 }
 
 async function ensureRuntimeDirectories(paths: ToolPaths) {
-  for (const directory of [
-    paths.appData,
-    join(paths.toolHome, "cache", "localAppData"),
-    join(paths.toolHome, "cache", "torch"),
-    join(paths.toolHome, "cache", "huggingface"),
-    join(paths.toolHome, "cache"),
-    join(paths.toolHome, "temp"),
-    paths.workRoot,
-  ]) {
+  for (const directory of [join(paths.toolHome, "cache", "torch"), join(paths.toolHome, "cache"), join(paths.toolHome, "temp"), paths.workRoot]) {
     await mkdir(directory, { recursive: true });
   }
 }
@@ -172,17 +140,10 @@ async function readTextTail(stream: ReadableStream<Uint8Array>, limit = 16000) {
 
 function probeScript() {
   return [
-    "import json, pathlib",
-    "from backend.job_worker import JOB_PROTOCOL_VERSION, JOB_PROTOCOL_SCHEMA",
-    "import onnxruntime as ort",
-    "import torch",
-    "print(json.dumps({",
-    "  'protocolVersion': JOB_PROTOCOL_VERSION,",
-    "  'schema': JOB_PROTOCOL_SCHEMA,",
-    "  'cuda': bool(torch.cuda.is_available()),",
-    "  'torchLibDir': str(pathlib.Path(torch.__file__).parent / 'lib'),",
-    "  'providers': list(ort.get_available_providers()),",
-    "}))",
+    "import json",
+    "import torch, cv2, numpy",
+    "cuda = bool(torch.cuda.is_available())",
+    "print(json.dumps({'cuda': cuda, 'torch': torch.__version__, 'device': torch.cuda.get_device_name(0) if cuda else ''}))",
   ].join("\n");
 }
 
@@ -190,28 +151,23 @@ async function probeEngine(): Promise<EngineProbe> {
   const paths = resolveSubtitleRemovalPaths();
   const base = {
     engineVersion,
-    protocolVersion: null,
     cuda: false,
-    miganReady: existsSync(paths.miganModelPath),
-    lamaReady: existsSync(paths.modelPath),
+    modelReady: existsSync(paths.modelPath),
     device: "cpu" as const,
-    torchLibDir: "",
     paths,
   };
   const missing = [
-    !existsSync(paths.vsrDir) ? "主程序目录" : "",
     !existsSync(paths.pythonPath) ? "Python 环境" : "",
-    !existsSync(join(paths.vsrDir, "backend", "job_worker.py")) ? "任务协议模块" : "",
+    !existsSync(paths.workerPath) ? "LaMa 推理脚本" : "",
+    !existsSync(paths.modelPath) ? "LaMa TorchScript 模型" : "",
   ].filter(Boolean);
-  if (missing.length) {
-    return { ...base, available: false, message: `本机去字幕引擎缺少${missing.join("、")}` };
-  }
+  if (missing.length) return { ...base, available: false, message: `本机 LaMa 引擎缺少${missing.join("、")}` };
   await ensureRuntimeDirectories(paths);
   let proc: ReturnType<typeof Bun.spawn> | undefined;
   try {
     proc = Bun.spawn({
       cmd: [paths.pythonPath, "-c", probeScript()],
-      cwd: paths.vsrDir,
+      cwd: paths.toolHome,
       env: workerEnv(paths),
       stdin: "ignore",
       stdout: "pipe",
@@ -225,27 +181,20 @@ async function probeEngine(): Promise<EngineProbe> {
       proc.exited,
     ]);
     clearTimeout(timer);
-    if (exitCode !== 0) {
-      return { ...base, available: false, message: `探测去字幕引擎失败：${stderr.trim().slice(-500) || `退出码 ${exitCode}`}` };
-    }
+    if (exitCode !== 0) return { ...base, available: false, message: `探测 LaMa 引擎失败：${stderr.trim().slice(-500) || `退出码 ${exitCode}`}` };
     const line = stdout.split(/\r?\n/).reverse().find(item => item.trim().startsWith("{"));
-    if (!line) return { ...base, available: false, message: "去字幕引擎没有返回有效探测结果" };
-    const data = JSON.parse(line) as { protocolVersion?: number; schema?: string; cuda?: boolean; torchLibDir?: string; providers?: string[] };
-    if (data.protocolVersion !== jobProtocolVersion || data.schema !== "vsr.job_protocol.v1") {
-      return { ...base, available: false, protocolVersion: data.protocolVersion ?? null, message: "去字幕引擎任务协议版本不兼容" };
-    }
-    const cudaReady = data.cuda === true && Array.isArray(data.providers) && data.providers.includes("CUDAExecutionProvider");
+    if (!line) return { ...base, available: false, message: "LaMa 引擎没有返回有效探测结果" };
+    const data = JSON.parse(line) as { cuda?: boolean; torch?: string; device?: string };
+    const cuda = data.cuda === true;
     return {
       ...base,
       available: true,
-      protocolVersion: data.protocolVersion,
-      cuda: cudaReady,
-      device: cudaReady ? "cuda:0" : "cpu",
-      torchLibDir: typeof data.torchLibDir === "string" ? data.torchLibDir : "",
-      message: cudaReady ? "本机 GPU 加速可用" : "本机 GPU 未启用，将使用 CPU 运行",
+      cuda,
+      device: cuda ? "cuda" : "cpu",
+      message: cuda ? `LaMa 本机 GPU 可用${data.device ? `（${data.device}）` : ""}` : "LaMa 本机 CPU 模式，速度较慢",
     };
   } catch (error) {
-    return { ...base, available: false, message: `探测去字幕引擎失败：${errorMessage(error)}` };
+    return { ...base, available: false, message: `探测 LaMa 引擎失败：${errorMessage(error)}` };
   }
 }
 
@@ -261,10 +210,8 @@ export async function getSubtitleRemovalStatus(): Promise<SubtitleRemovalStatus>
   return {
     available: probe.available,
     engineVersion: probe.engineVersion,
-    protocolVersion: probe.protocolVersion,
     cuda: probe.cuda,
-    miganReady: probe.miganReady,
-    lamaReady: probe.lamaReady,
+    modelReady: probe.modelReady,
     message: probe.message,
   };
 }
@@ -311,9 +258,19 @@ async function resolveOutputPath(cwd: string, relativePath: string) {
   return candidate;
 }
 
+function parseFrameRate(value: unknown) {
+  const text = String(value ?? "").trim();
+  if (!text) return 0;
+  const [numerator, denominator] = text.split("/");
+  if (denominator === undefined) return Number(text) || 0;
+  const top = Number(numerator);
+  const bottom = Number(denominator);
+  return Number.isFinite(top) && Number.isFinite(bottom) && bottom > 0 ? top / bottom : 0;
+}
+
 async function probeMedia(ffprobe: string, file: string, label: string) {
   const proc = Bun.spawn({
-    cmd: [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", file],
+    cmd: [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate,avg_frame_rate,duration:format=duration", "-of", "json", file],
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -325,29 +282,46 @@ async function probeMedia(ffprobe: string, file: string, label: string) {
     proc.exited,
   ]);
   if (exitCode !== 0) throw errorStatus(`${label}画面信息读取失败：${stderr.trim().slice(-300) || `退出码 ${exitCode}`}`, 400);
-  let data: { streams?: { width?: number; height?: number }[]; format?: { duration?: string } };
+  let data: { streams?: { width?: number; height?: number; r_frame_rate?: string; avg_frame_rate?: string; duration?: string }[]; format?: { duration?: string } };
   try { data = JSON.parse(stdout); }
   catch { throw errorStatus(`${label}画面信息格式无效`, 400); }
-  const width = Number(data.streams?.[0]?.width);
-  const height = Number(data.streams?.[0]?.height);
-  const duration = Number(data.format?.duration);
-  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
-    throw errorStatus(`${label}不包含有效视频画面`, 400);
-  }
-  return { width, height, duration: Number.isFinite(duration) && duration > 0 ? duration : 0 };
+  const stream = data.streams?.[0];
+  const width = Number(stream?.width);
+  const height = Number(stream?.height);
+  const duration = Number(data.format?.duration ?? stream?.duration);
+  const fps = parseFrameRate(stream?.avg_frame_rate) || parseFrameRate(stream?.r_frame_rate);
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) throw errorStatus(`${label}不包含有效视频画面`, 400);
+  return { width, height, duration: Number.isFinite(duration) && duration > 0 ? duration : 0, fps: Number.isFinite(fps) && fps > 0 ? fps : 0 };
 }
 
-function toPixelRegions(regions: SubtitleRegion[] | undefined, width: number, height: number) {
-  if (!regions?.length) throw errorStatus("手动识别模式需要先框选字幕区域", 400);
+function toWorkerRegions(regions: SubtitleRegion[], width: number, height: number, duration: number): WorkerRegion[] {
+  if (!regions.length) throw errorStatus("请先框选字幕区域", 400);
   if (regions.length > maxRegionCount) throw errorStatus(`字幕区域不能超过 ${maxRegionCount} 个`, 400);
-  return regions.map((region, index) => {
-    const x1 = Math.max(0, Math.min(width - 1, Math.round(region.x * width)));
-    const y1 = Math.max(0, Math.min(height - 1, Math.round(region.y * height)));
-    const x2 = Math.max(0, Math.min(width, Math.round((region.x + region.width) * width)));
-    const y2 = Math.max(0, Math.min(height, Math.round((region.y + region.height) * height)));
-    if (x2 - x1 < 2 || y2 - y1 < 2) throw errorStatus(`第 ${index + 1} 个字幕区域过小`, 400);
-    return [x1, y1, x2, y2];
+  const padding = Math.max(4, Math.round(width * 0.008));
+  const groups = new Map<string, WorkerRegion>();
+  regions.forEach((region, index) => {
+    const rawX1 = Math.max(0, Math.min(width - 1, Math.round(region.x * width)));
+    const rawY1 = Math.max(0, Math.min(height - 1, Math.round(region.y * height)));
+    const rawX2 = Math.max(0, Math.min(width, Math.round((region.x + region.width) * width)));
+    const rawY2 = Math.max(0, Math.min(height, Math.round((region.y + region.height) * height)));
+    if (rawX2 - rawX1 < 2 || rawY2 - rawY1 < 2) throw errorStatus(`第 ${index + 1} 个字幕区域过小`, 400);
+    const start = Number(region.start ?? 0);
+    const rawEnd = Number(region.end ?? 0);
+    if (!Number.isFinite(start) || start < 0) throw errorStatus(`第 ${index + 1} 个字幕区域开始时间无效`, 400);
+    if (!Number.isFinite(rawEnd) || rawEnd < 0) throw errorStatus(`第 ${index + 1} 个字幕区域结束时间无效`, 400);
+    if (start >= duration) throw errorStatus(`第 ${index + 1} 个字幕区域开始时间超出视频时长`, 400);
+    const end = rawEnd > 0 ? Math.min(duration, rawEnd) : duration;
+    if (end <= start) throw errorStatus(`第 ${index + 1} 个字幕区域结束时间必须大于开始时间`, 400);
+    const x1 = Math.max(0, rawX1 - padding);
+    const y1 = Math.max(0, rawY1 - padding);
+    const x2 = Math.min(width, rawX2 + padding);
+    const y2 = Math.min(height, rawY2 + padding);
+    const key = `${start.toFixed(3)}:${end.toFixed(3)}`;
+    const group = groups.get(key) ?? { start, end, boxes: [] };
+    group.boxes.push([x1, y1, x2, y2]);
+    groups.set(key, group);
   });
+  return [...groups.values()];
 }
 
 async function terminateTree(proc: ReturnType<typeof Bun.spawn>) {
@@ -370,8 +344,8 @@ async function terminateTree(proc: ReturnType<typeof Bun.spawn>) {
 function summarizeWorkerError(resultError: unknown, stderrTail: string, exitCode: number) {
   const raw = typeof resultError === "string" && resultError.trim()
     ? resultError.trim()
-    : stderrTail.trim().split(/\r?\n/).slice(-6).join("\n") || `任务退出码 ${exitCode}`;
-  return raw.length > 1200 ? raw.slice(-1200) : raw;
+    : stderrTail.trim().split(/\r?\n/).slice(-8).join("\n") || `任务退出码 ${exitCode}`;
+  return raw.length > 1500 ? raw.slice(-1500) : raw;
 }
 
 export async function runSubtitleRemoval(
@@ -382,63 +356,32 @@ export async function runSubtitleRemoval(
 ) {
   signal.throwIfAborted();
   const probe = await getEngineProbe();
-  if (!probe.available) throw errorStatus(probe.message || "本机去字幕引擎未就绪", 424);
+  if (!probe.available) throw errorStatus(probe.message || "本机 LaMa 引擎未就绪", 424);
   const paths = probe.paths;
   const ffmpegPaths = await prepareWorkspaceFfmpeg(signal);
   const sourcePath = await resolveSourcePath(cwd, input.source);
   const outputPath = await resolveOutputPath(cwd, input.output);
   if (sourcePath === outputPath) throw errorStatus("输出文件不能覆盖源视频", 400);
   const sourceMedia = await probeMedia(ffmpegPaths.ffprobe, sourcePath, "源视频");
-  if (input.options.mode === "migan" && !probe.miganReady) {
-    throw errorStatus("MI-GAN 快速修复模型尚未安装，请改用画质修复或补齐本地模型", 424);
-  }
-  if (input.options.mode === "lama" && !probe.lamaReady) {
-    throw errorStatus("LaMa 画质修复模型尚未安装，请改用快速修复或补齐本地模型", 424);
-  }
-  if (input.options.mode === "lama" && (sourceMedia.width < 512 || sourceMedia.height < 512)) {
-    throw errorStatus("LaMa 画质修复要求视频宽高均不小于 512 像素，请改用快速修复", 400);
-  }
-  const manual = input.options.detection === "manual";
-  const pixelRegions = manual ? toPixelRegions(input.options.regions, sourceMedia.width, sourceMedia.height) : undefined;
+  if (sourceMedia.duration <= 0) throw errorStatus("无法读取源视频时长", 400);
+  const regions = toWorkerRegions(input.options.regions, sourceMedia.width, sourceMedia.height, sourceMedia.duration);
   const startedAt = Date.now();
   const workDirectory = join(paths.workRoot, crypto.randomUUID());
   const requestPath = join(workDirectory, "request.json");
   const controlPath = join(workDirectory, "control.json");
-  const workerWorkDirectory = join(workDirectory, "work");
   await mkdir(workDirectory, { recursive: true });
-  await writeAtomic(controlPath, JSON.stringify({ cancel: false, pause: false }));
-  const glyphDilate = Math.max(10, Math.min(32, Math.round(sourceMedia.width * 0.022)));
-  const config: JobConfig = {
-    mode: input.options.mode,
-    device: probe.device,
-    detection_lang: "en",
-    detection_engine: "auto",
-    sttn_skip_detection: manual,
-    mask_dilate_px: input.options.maskDilate ?? glyphDilate,
-    mask_feather_px: input.options.maskFeather ?? 3,
-    output_format: "mp4",
-    output_codec: "h264",
-    output_quality: 20,
-    preserve_audio: true,
-    preserve_color_metadata: false,
-    use_hw_encode: true,
-    tbe_enable: true,
-    work_directory: workerWorkDirectory,
-  };
-  if (manual) config.subtitle_areas = pixelRegions;
+  await writeAtomic(controlPath, JSON.stringify({ cancel: false }));
   const request = {
-    schema: "vsr.job_protocol.v1",
-    version: jobProtocolVersion,
-    input_path: sourcePath,
-    output_path: outputPath,
-    is_image: false,
-    preview_dir: "",
-    control_path: controlPath,
-    resume_checkpoint: false,
-    selective_rerun_from: "",
-    selective_rerun_ranges: null,
-    auto_band: false,
-    config,
+    inputPath: sourcePath,
+    outputPath,
+    modelPath: paths.modelPath,
+    device: probe.device,
+    fps: sourceMedia.fps || undefined,
+    regions,
+    preset: "veryfast",
+    crf: 16,
+    ffmpegPath: ffmpegPaths.ffmpeg,
+    controlPath,
   };
   await writeAtomic(requestPath, JSON.stringify(request));
   let proc: ReturnType<typeof Bun.spawn> | undefined;
@@ -447,23 +390,22 @@ export async function runSubtitleRemoval(
   let resultEvent: { status?: string; error?: unknown } | undefined;
   try {
     proc = Bun.spawn({
-      cmd: [paths.pythonPath, "-m", "backend.job_worker", "--request", requestPath],
-      cwd: paths.vsrDir,
-      env: workerEnv(paths, probe.torchLibDir, dirname(ffmpegPaths.ffmpeg)),
+      cmd: [paths.pythonPath, paths.workerPath, "--request", requestPath],
+      cwd: paths.toolHome,
+      env: workerEnv(paths, dirname(ffmpegPaths.ffmpeg)),
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
       windowsHide: true,
     });
     const abort = () => {
-      void writeAtomic(controlPath, JSON.stringify({ cancel: true, pause: false })).catch(() => {});
+      void writeAtomic(controlPath, JSON.stringify({ cancel: true })).catch(() => {});
       cancelTimer = setTimeout(() => { if (proc && !finished) void terminateTree(proc); }, 8000);
     };
     if (signal.aborted) abort();
     else signal.addEventListener("abort", abort, { once: true });
     const stderrPromise = readTextTail(proc.stderr as ReadableStream<Uint8Array>);
-    const stdout = proc.stdout as ReadableStream<Uint8Array>;
-    const reader = stdout.getReader();
+    const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     const handleLine = (line: string) => {
@@ -472,13 +414,12 @@ export async function runSubtitleRemoval(
       let event: Record<string, unknown>;
       try { event = JSON.parse(trimmed) as Record<string, unknown>; }
       catch { return; }
-      if (event.schema !== "vsr.job_protocol.v1") return;
-      if (event.event === "progress") {
+      if (event.type === "progress") {
         const progress = Math.max(0, Math.min(1, Number(event.progress) || 0));
         emit({ type: "progress", progress, message: typeof event.message === "string" ? event.message : "" });
-      } else if (event.event === "warning") {
+      } else if (event.type === "warning") {
         emit({ type: "warning", message: typeof event.message === "string" ? event.message : "处理过程中出现警告" });
-      } else if (event.event === "result") {
+      } else if (event.type === "result") {
         resultEvent = { status: typeof event.status === "string" ? event.status : undefined, error: event.error };
       }
     };
@@ -516,8 +457,6 @@ export async function runSubtitleRemoval(
       height: outputMedia.height,
       duration: outputMedia.duration,
       elapsedMs: Date.now() - startedAt,
-      mode: input.options.mode,
-      detection: input.options.detection,
     });
     return outputMedia;
   } catch (error) {

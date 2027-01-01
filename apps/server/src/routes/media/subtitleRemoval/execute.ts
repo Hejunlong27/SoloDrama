@@ -9,20 +9,20 @@ const regionSchema = z.object({
   y: z.number().finite().min(0).max(1),
   width: z.number().finite().positive().max(1),
   height: z.number().finite().positive().max(1),
-}).strict().refine(region => region.x + region.width <= 1.0001 && region.y + region.height <= 1.0001, {
-  message: "字幕框选区域超出画面范围",
-});
+  start: z.number().finite().min(0).max(86400).optional(),
+  end: z.number().finite().min(0).max(86400).optional(),
+}).strict()
+  .refine(region => region.x + region.width <= 1.0001 && region.y + region.height <= 1.0001, {
+    message: "字幕框选区域超出画面范围",
+  })
+  .refine(region => region.end === undefined || region.end === 0 || region.start === undefined || region.end > region.start, {
+    message: "字幕区域结束时间必须大于开始时间",
+    path: ["end"],
+  });
 
 const optionsSchema = z.object({
-  mode: z.enum(["migan", "lama"]),
-  detection: z.enum(["auto", "manual"]),
-  regions: z.array(regionSchema).max(8).optional(),
-  maskDilate: z.number().int().min(0).max(100).optional(),
-  maskFeather: z.number().int().min(0).max(100).optional(),
-}).strict().refine(value => value.detection !== "manual" || (value.regions?.length ?? 0) > 0, {
-  message: "手动识别需要先框选字幕区域",
-  path: ["regions"],
-});
+  regions: z.array(regionSchema).min(1).max(32),
+}).strict();
 
 const inputSchema = z.object({
   directory: z.string().min(1).max(4096),

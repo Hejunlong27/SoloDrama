@@ -34,4 +34,10 @@ __pycache__/
 *.py[cod]
 .playwright-cli/
 /output/
-/tools/subtitleRemover/
+/tools/subtitleRemover/venv/
+/tools/subtitleRemover/models/
+/tools/subtitleRemover/cache/
+/tools/subtitleRemover/temp/
+/tools/subtitleRemover/work/
+/tools/subtitleRemover/test/
+/tools/subtitleRemover/testWorkspace/

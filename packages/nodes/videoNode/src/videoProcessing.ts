@@ -1,13 +1,11 @@
 import type { BrowserFfmpegCommand, BrowserFfmpegFactory, FfprobeData } from "@solodrama/ffmpeg/browser";
 
 export type VideoProcessingOptions = {
-  action: "extractAudio" | "separate" | "trim" | "removeSubtitles";
+  action: "extractAudio" | "separate" | "trim";
   audioPath?: string;
   videoPath?: string;
   start?: number;
   end?: number;
-  subtitleMode?: "repair" | "crop";
-  subtitleHeight?: number;
 };
 
 function normalizePath(path: string) {
@@ -47,7 +45,7 @@ function runCommand(command: BrowserFfmpegCommand, signal?: AbortSignal) {
 export async function processVideo(ffmpeg: BrowserFfmpegFactory, source: string, options: VideoProcessingOptions, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const sourcePath = normalizePath(source);
-  if (!["extractAudio", "separate", "trim", "removeSubtitles"].includes(options.action)) throw new Error("未知的视频处理操作");
+  if (!["extractAudio", "separate", "trim"].includes(options.action)) throw new Error("未知的视频处理操作");
   const needsAudio = options.action === "extractAudio" || options.action === "separate";
   const needsVideo = options.action !== "extractAudio";
   if (needsAudio && !options.audioPath) throw new Error("缺少音轨输出路径");
@@ -74,18 +72,9 @@ export async function processVideo(ffmpeg: BrowserFfmpegFactory, source: string,
       .outputOptions("-map", "0:a:0", "-movflags", "+faststart");
   }
   if (needsVideo) {
-    const width = Math.max(2, Math.floor(Number(video.width || 0) / 2) * 2);
-    const height = Math.max(2, Math.floor(Number(video.height || 0) / 2) * 2);
-    const subtitleHeight = Math.min(0.35, Math.max(0.05, options.subtitleHeight ?? 0.16));
-    const bandHeight = Math.max(2, Math.round(height * subtitleHeight));
-    const filter = options.action === "removeSubtitles"
-      ? options.subtitleMode === "crop"
-        ? `crop=${width}:${height - bandHeight}:0:0,pad=ceil(iw/2)*2:ceil(ih/2)*2`
-        : `pad=ceil(iw/2)*2:ceil(ih/2)*2,delogo=x=2:y=${Math.max(1, height - bandHeight)}:w=${Math.max(2, width - 4)}:h=${Math.max(2, bandHeight - 2)}:show=0`
-      : "pad=ceil(iw/2)*2:ceil(ih/2)*2";
     // ACT: 重编码到 H.264，按帧精度截取并兼容播放器；奇数边长只补齐到偶数，不拉伸画面。
     command.output(options.videoPath!).videoCodec("libx264").format("mp4")
-      .videoFilters(filter)
+      .videoFilters("pad=ceil(iw/2)*2:ceil(ih/2)*2")
       .outputOptions("-map", `0:${video.index}`, "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart");
     if (options.action === "separate") command.noAudio();
     else {
